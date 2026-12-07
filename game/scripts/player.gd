@@ -78,6 +78,8 @@ func _physics_process(delta: float) -> void:
 			if _stuck_time > 0.35:
 				_try_detour(to / dist)
 	var speed := RUN_SPEED if running else WALK_SPEED
+	if Game.barrow.held:
+		speed *= 0.85
 
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed

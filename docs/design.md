@@ -48,8 +48,14 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 - **Energy:** 100 per day; tools cost 2–4; eating restores.
 - **Farm grid:** 0.5 m tiles on tillable soil. Tile states: grass → tilled → seeded → watered → growing stages → ripe.
 - **Crops (start):** Turnip (3 days), Carrot (4), Wheat (5, regrows), Pumpkin (8). Each has seed cost / sell price.
-- **Animals:** 2 cows (Daisy, Bella) + 4 hens wander the pen. Fill the trough by the gate with hay (market, 5 each) or your own wheat — 1 per animal per day. Fed hens lay an egg each by the coop overnight; fed cows can be milked next day (click the cow). Petting once a day and feeding raise hearts (0-5); hungry nights lower them. Egg sells 15, milk 45.
+- **Animals:** 2 cows (Daisy, Bella) + 4 hens wander the pen. They need **hay** (hay feeder along the west fence; hay from the market at 5 each, or your own wheat) **and water** (water trough just inside the gate; click to refill, 2 energy) — 1 of each per animal per night. Both markers bob over the feeder/trough until they're full. Fed hens lay an egg each by the coop overnight; fed cows can be milked next day (click the cow). Petting once a day and feeding raise hearts (0-5); hungry nights lower them. Egg sells 15, milk 45.
 - **Hana (neighbour):** visits by the pen gate 9 AM-5 PM. First chat: intro + 12 hay. Daily chat gives friendship and a contextual tip.
+- **Carrying & the wheelbarrow (decided 2026-12-06):**
+  - By hand the farmer carries 12 items (seeds don't count). Heavy items (pumpkins, hay) can only be carried in the wheelbarrow.
+  - The wheelbarrow (parked by the wheat field) carries 40. Click it or press Q to grab/park; the farmer pushes it in front of him at 85% speed; the load shows in the tray.
+  - You can only park it if what's left fits in your hands and nothing heavy is in it.
+  - Hay you buy (and Hana's gift) stays in the truck until you bring the wheelbarrow to unload it. Seeds unload automatically.
+- **Chores panel:** clicking a chore pans the camera to where it's done, with a hint. The farmer doesn't move; WASD or a click brings the camera back.
 - **Economy:** Start with 500 coins. No shipping bin — selling and buying happen only through the truck + market trip.
 - **Farm truck (decided 2026-12-06):**
   - Parked at the east end of the farm path (where the road leaves the island).

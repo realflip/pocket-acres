@@ -101,6 +101,11 @@ func use_item(t: Vector2i, item: String) -> String:
 	if act == "":
 		return ""
 	var d: Dictionary = tiles[t]
+	if act == "harvest":
+		var why := Game.can_carry(Game.CROPS[d.crop].item, 1)
+		if why != "":
+			Game.toast.emit(why, "wheelbarrow")
+			return ""
 	match act:
 		"harvest":
 			var crop: String = d.crop

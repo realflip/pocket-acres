@@ -17,6 +17,7 @@ const AnimalsScript := preload("res://scripts/animals.gd")
 const HanaScript := preload("res://scripts/npc_hana.gd")
 const DialogueScript := preload("res://scripts/dialogue_panel.gd")
 const TitleScript := preload("res://scripts/title_screen.gd")
+const WheelbarrowScript := preload("res://scripts/wheelbarrow.gd")
 
 const BACKDROP_COLOR := Color("f4e7cb")
 const AMBIENT_COLOR := Color("fff1dc")
@@ -37,6 +38,7 @@ var markers: Node3D
 var hud: CanvasLayer
 var truck: Node3D
 var animals: Node3D
+var barrow: Node3D
 var hana: Node3D
 var title_layer: CanvasLayer
 var _title_t := 0.0
@@ -125,6 +127,10 @@ func _ready() -> void:
 	animals = AnimalsScript.new()
 	animals.name = "Animals"
 	add_child(animals)
+	barrow = WheelbarrowScript.new()
+	barrow.name = "Wheelbarrow"
+	barrow.player = player
+	add_child(barrow)
 	hana = HanaScript.new()
 	hana.name = "Hana"
 	add_child(hana)
@@ -236,6 +242,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed("use"):
 		use_pressed()
+	elif event.is_action_pressed("barrow"):
+		if Game.barrow.held or barrow.near(player.global_position):
+			_do_interact({"kind": "barrow", "id": ""})
 	elif event.is_action_pressed("tool_next"):
 		Game.select_slot(Game.selected_slot + 1)
 	elif event.is_action_pressed("tool_prev"):
@@ -247,6 +256,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _on_left_press(shift: bool) -> void:
+	camera.release()
 	if _mouse_ground == Vector3.INF:
 		return
 	var raw: Vector2i = plot.world_to_tile_raw(_mouse_ground)
@@ -301,7 +311,10 @@ func use_pressed() -> void:
 		_begin_interact({"kind": "animal", "id": a})
 		return
 	if _flat(here - animals.TROUGH_STAND) < 0.8:
-		_begin_interact({"kind": "trough", "id": ""})
+		_begin_interact({"kind": "water", "id": ""})
+		return
+	if _flat(here - animals.FEEDER_STAND) < 0.8:
+		_begin_interact({"kind": "feeder", "id": ""})
 		return
 	if Game.eggs_waiting > 0 and _flat(here - animals.COOP_EGGS) < 1.0:
 		_begin_interact({"kind": "eggs", "id": ""})
@@ -518,13 +531,17 @@ func go_to(p: Vector3, stop: float) -> void:
 
 # ---------- animals, trough, eggs, Hana ----------
 func _thing_at(p: Vector3) -> Dictionary:
+	if barrow.hit(p):
+		return {"kind": "barrow", "id": ""}
 	if hana.hit(p):
 		return {"kind": "hana", "id": ""}
 	var a: String = animals.animal_at(p)
 	if a != "":
 		return {"kind": "animal", "id": a}
-	if animals.trough_hit(p):
-		return {"kind": "trough", "id": ""}
+	if animals.water_hit(p):
+		return {"kind": "water", "id": ""}
+	if animals.feeder_hit(p):
+		return {"kind": "feeder", "id": ""}
 	if animals.eggs_hit(p):
 		return {"kind": "eggs", "id": ""}
 	return {}
@@ -542,8 +559,12 @@ func _thing_prompt(t: Dictionary) -> String:
 			if not a.petted:
 				return "Pet %s  (%s)" % [a.name, hearts]
 			return "%s  (%s, %s)" % [a.name, hearts, "fed" if a.fed else "hungry"]
-		"trough":
-			return "Fill trough  (%d/%d)" % [Game.trough, Game.animals.size()]
+		"barrow":
+			return "Park wheelbarrow" if Game.barrow.held else "Grab wheelbarrow"
+		"water":
+			return "Refill water trough  (%d/%d)" % [Game.water, Game.animals.size()]
+		"feeder":
+			return "Fill hay feeder  (%d/%d)" % [Game.feeder, Game.animals.size()]
 		"eggs":
 			return "Collect %d egg%s" % [Game.eggs_waiting, "" if Game.eggs_waiting == 1 else "s"]
 	return ""
@@ -553,7 +574,9 @@ func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
 		"hana": return hana.position
 		"animal": return animals.position_of(t.id)
-		"trough": return animals.TROUGH_STAND
+		"barrow": return barrow.position
+		"water": return animals.TROUGH_STAND
+		"feeder": return animals.FEEDER_STAND
 		"eggs": return animals.COOP_EGGS
 	return player.global_position
 
@@ -562,7 +585,9 @@ func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return hana.TALK_RANGE
 		"animal": return 0.85 if Game.animals[t.id].kind == "cow" else 0.6
-		"trough": return 0.7
+		"barrow": return 0.85
+		"water": return 0.7
+		"feeder": return 0.75
 		"eggs": return 0.75
 	return 0.8
 
@@ -613,14 +638,33 @@ func _do_interact(t: Dictionary) -> void:
 				did = true
 			if not did:
 				Game.toast.emit("%s: %d/5 hearts, %s" % [a.name, Game.hearts_of(t.id), "fed" if a.fed else "hungry"], "heart")
-		"trough":
-			player.do_action(animals.TROUGH)
-			if Game.trough >= Game.animals.size():
-				Game.toast.emit("The trough is already full", "hay")
+		"barrow":
+			if Game.barrow.held:
+				var why: String = barrow.park()
+				if why != "":
+					Game.toast.emit(why, "wheelbarrow")
+				else:
+					Game.toast.emit("Parked the wheelbarrow", "wheelbarrow")
 			else:
-				var added := Game.fill_trough()
+				barrow.grab()
+				Game.toast.emit("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.BARROW_CAPACITY, "wheelbarrow")
+			return
+		"water":
+			player.do_action(animals.TROUGH)
+			if Game.water >= Game.animals.size():
+				Game.toast.emit("The water trough is already full", "water")
+			elif Game.refill_water():
+				Game.toast.emit("Refilled the water trough", "water")
+		"feeder":
+			player.do_action(animals.FEEDER)
+			if Game.feeder >= Game.animals.size():
+				Game.toast.emit("The hay feeder is already full", "feeder")
+			else:
+				var added := Game.fill_feeder()
 				if added > 0:
-					Game.toast.emit("Added %d feed  (%d/%d)" % [added, Game.trough, Game.animals.size()], "hay")
+					Game.toast.emit("Added %d feed  (%d/%d)" % [added, Game.feeder, Game.animals.size()], "hay")
+				elif Game.cargo_count("hay") > 0:
+					Game.toast.emit("Your hay is in the truck. Unload it into the wheelbarrow", "wheelbarrow")
 				else:
 					Game.toast.emit("No feed! Buy hay at the market, or use wheat", "hay")
 		"eggs":
@@ -631,52 +675,52 @@ func _do_interact(t: Dictionary) -> void:
 	animals.refresh()
 
 
-## Clicking a chore in the HUD: pick the right tool and/or walk to where it's done.
+## Clicking a chore in the HUD: the camera shows where it's done (the farmer stays put).
 func do_chore(kind: String) -> void:
 	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
 		return
-	cancel_jobs()
+	var spot := Vector3.INF
+	var hint := ""
+	var icon := ""
 	match kind:
 		"feed":
-			_begin_interact({"kind": "trough", "id": ""})
-			if Game.count("hay") + Game.count("wheat") == 0:
-				Game.toast.emit("You'll need hay (market) or wheat for the trough", "hay")
+			spot = animals.FEEDER
+			hint = "The hay feeder: bring hay in the wheelbarrow, then click it"
+			icon = "feeder"
+		"water_trough":
+			spot = animals.TROUGH
+			hint = "The water trough: click it to refill"
+			icon = "water"
 		"eggs":
-			if Game.eggs_waiting > 0:
-				_begin_interact({"kind": "eggs", "id": ""})
-			else:
-				Game.toast.emit("No eggs yet. Fed hens lay overnight", "egg")
+			spot = animals.COOP_EGGS
+			hint = "Eggs are laid here by the coop. Click them to collect" if Game.eggs_waiting > 0 else "Fed hens lay eggs here overnight"
+			icon = "egg"
 		"milk", "pet":
 			var best := ""
-			var best_d := INF
 			for id in Game.animals:
 				var a: Dictionary = Game.animals[id]
-				var ok: bool = (a.kind == "cow" and a.product_ready) if kind == "milk" else not a.petted
-				if ok:
-					var d := _flat(animals.position_of(id) - player.global_position)
-					if d < best_d:
-						best_d = d
-						best = id
+				var wanted: bool = (a.kind == "cow" and a.product_ready) if kind == "milk" else not a.petted
+				if wanted:
+					best = id
+					break
 			if best != "":
-				_begin_interact({"kind": "animal", "id": best})
+				spot = animals.position_of(best)
 			else:
-				Game.toast.emit("No cow is ready yet. Feed them tonight!" if kind == "milk" else "Everyone has been petted today", "heart")
+				var c: Vector2 = animals.PEN.get_center()
+				spot = Vector3(c.x, 0, c.y)
+			hint = ("Click %s to %s" % [Game.animals[best].name, kind]) if best != "" else ("No cow is ready yet" if kind == "milk" else "Everyone's been petted today")
+			icon = "milk" if kind == "milk" else "heart"
 		"till", "plant", "water", "harvest":
-			var slot: int = {"till": 0, "water": 1, "harvest": 2}.get(kind, -1)
-			if kind == "plant":
-				for i in Game.HOTBAR.size():
-					if Game.ITEMS.get(Game.HOTBAR[i], {}).has("plants") and Game.count(Game.HOTBAR[i]) > 0:
-						slot = i
-						break
-				if slot < 0:
-					Game.toast.emit("No seeds! Buy some at the market", "seed_turnip")
-			if slot >= 0:
-				Game.select_slot(slot)
-			go_to(plot.tile_center(Vector2i(3, 6)) + Vector3(0.7, 0, 0), 0.3)
-			Game.toast.emit("Shift + drag over the field to %s lots of tiles at once" % kind, Game.HOTBAR[maxi(slot, 0)])
+			spot = plot.tile_center(Vector2i(2, 6))
+			hint = "Your field. Shift + drag to %s lots of tiles at once" % kind
+			icon = {"till": "hoe", "plant": "seed_turnip", "water": "can", "harvest": "sickle"}[kind]
 		"load", "market":
-			_going_to_truck = true
-			go_to(truck.STAND_POS, 0.3)
+			spot = truck.position
+			hint = "Your farm truck: click it to load up and drive to market"
+			icon = "truck"
+	if spot != Vector3.INF:
+		camera.focus_on(spot, 4.0)
+		Game.toast.emit(hint, icon)
 
 
 func open_dialogue() -> void:
@@ -700,8 +744,9 @@ func _end_dialogue(conv: Dictionary) -> void:
 	if not gift.is_empty() and not h.gift_given:
 		h.gift_given = true
 		for id in gift:
-			Game.add_item(id, gift[id])
-			Game.toast.emit("Hana gave you %d %s" % [gift[id], Game.item_name(id)], id)
+			Game.cargo[id] = Game.cargo_count(id) + gift[id]
+			Game.cargo_changed.emit()
+			Game.toast.emit("Hana put %d %s in your truck" % [gift[id], Game.item_name(id)], id)
 	if not h.talked:
 		h.talked = true
 		h.hearts = mini(50, h.hearts + 5)
@@ -761,6 +806,9 @@ func drive_home() -> void:
 	var moved := Game.unload_purchases()
 	for id in moved:
 		Game.toast.emit("Unloaded %d %s" % [moved[id], Game.item_name(id)], id)
+	for id in Game.HEAVY:
+		if Game.cargo_count(id) > 0 and not id in Game.PRODUCE:
+			Game.toast.emit("%d %s is waiting in the truck. Bring the wheelbarrow" % [Game.cargo_count(id), Game.item_name(id)], "wheelbarrow")
 	if earned > 0:
 		Game.toast.emit("Market trip: earned %d coins" % earned, "coin")
 	Game.clock_running = true
@@ -793,8 +841,10 @@ func sleep(passed_out: bool) -> void:
 	await hud.fade_to(0.0, "Day %d" % Game.day, 0.8)
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
+	if report.thirsty > 0:
+		Game.toast.emit("%d animals had no water. Refill the trough!" % report.thirsty, "water")
 	if report.hungry > 0:
-		Game.toast.emit("%d animals went hungry. Fill the trough!" % report.hungry, "hay")
+		Game.toast.emit("%d animals went hungry. Fill the hay feeder!" % report.hungry, "hay")
 	elif report.fed > 0:
 		Game.toast.emit("Your animals ate well last night", "heart")
 	Game.clock_running = true

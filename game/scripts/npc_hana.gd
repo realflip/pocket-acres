@@ -86,8 +86,9 @@ func conversation() -> Dictionary:
 	var gift := {}
 	if not h.met:
 		lines.append("Oh, hello! You must be the new farmer. I'm Hana, from the house down the road.")
-		lines.append("Your animals will need feed every day. See the wooden trough just inside the pen gate? Click it and you'll fill it with hay.")
-		lines.append("One hay per animal per day, so six for your little herd. Here, take some to get you started! You can buy more at the village market.")
+		lines.append("Your animals need hay and water every day: one each per animal, so six of each for your little herd.")
+		lines.append("I put 12 hay in your truck! Hay is heavy, so grab the wheelbarrow by the wheat field, unload it from the truck, and fill the hay feeder by the west fence of the pen.")
+		lines.append("And keep the water trough just inside the gate topped up. Click it to refill it. More hay is at the village market!")
 		gift = {"hay": 12}
 	elif h.talked:
 		lines.append(_pick([
@@ -101,8 +102,10 @@ func conversation() -> Dictionary:
 
 
 func _daily_line() -> String:
-	if Game.trough < Game.animals.size() and Game.minutes < 15 * 60:
-		return "Morning! The wooden trough just inside the pen gate looks empty. Click it to fill it with hay, or they'll go hungry tonight."
+	if Game.feeder < Game.animals.size() and Game.minutes < 15 * 60:
+		return "Morning! The hay feeder by the west fence looks empty. Bring hay in the wheelbarrow and click the feeder, or they'll go hungry tonight."
+	if Game.water < Game.animals.size() and Game.minutes < 15 * 60:
+		return "The water trough just inside the gate is running low. Click it to refill it before tonight!"
 	if Game.eggs_waiting > 0:
 		return "I heard your hens clucking. There are fresh eggs waiting by the coop!"
 	for id in Game.animals:

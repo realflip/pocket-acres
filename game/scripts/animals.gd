@@ -1,7 +1,7 @@
 extends Node3D
 ## The animal pen: wandering cows (Quaternius model) and chickens (built from spheres),
 ## the feed trough, and eggs waiting by the coop. Pure visuals + hit-testing;
-## the state lives in Game.animals / Game.trough / Game.eggs_waiting.
+## the state lives in Game.animals / Game.feeder / Game.water / Game.eggs_waiting.
 
 ## Pen interior in Godot space (Blender x, -y). The gate is on the west fence.
 const PEN := Rect2(1.65, 2.75, 5.45, 4.3)
@@ -10,17 +10,22 @@ const GATE_IN := Vector3(2.05, 0.0, 4.6)
 const TROUGH := Vector3(2.6, 0.0, 2.95)
 const TROUGH_STAND := Vector3(2.6, 0.0, 3.55)
 const COOP_EGGS := Vector3(5.45, 0.0, 3.45)
+## Hay feeder along the west fence (long axis along Z).
+const FEEDER := Vector3(2.02, 0.0, 6.2)
+const FEEDER_STAND := Vector3(2.6, 0.0, 5.55)
 const AVOID := [ # [centre, radius] spots animals shouldn't wander into
 	[Vector3(6.4, 0, 3.3), 0.85], [Vector3(2.6, 0, 2.95), 0.7], [Vector3(4.6, 0, 3.1), 0.6],
-	[Vector3(3.0, 0, 6.2), 0.55], [Vector3(4.1, 0, 6.6), 0.55],
+	[Vector3(3.0, 0, 6.2), 0.55], [Vector3(4.1, 0, 6.6), 0.55], [Vector3(2.02, 0, 6.2), 0.65],
 ]
 const EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0, 3.45),
 	Vector3(5.6, 0, 3.0), Vector3(5.25, 0, 3.8), Vector3(5.65, 0, 3.85)]
 
 var critters := {} # id -> Critter
 var _eggs: Node3D
-var _trough_hay: Node3D
-var _trough_marker: Sprite3D
+var _water: MeshInstance3D
+var _water_marker: Sprite3D
+var _feeder_hay: Node3D
+var _feeder_marker: Sprite3D
 var _marker_t := 0.0
 var _rng := RandomNumberGenerator.new()
 
@@ -71,28 +76,60 @@ func _ready() -> void:
 
 	_eggs = Node3D.new()
 	add_child(_eggs)
-	# Feeding trough: dark empty inside + one hay lump per unit of feed.
+	# Water trough (from the farm model): water surface whose level follows Game.water.
 	var inside := MeshInstance3D.new()
 	var im := BoxMesh.new()
 	im.size = Vector3(0.98, 0.012, 0.24)
 	inside.mesh = im
-	var dm := StandardMaterial3D.new()
-	dm.albedo_color = Color("6b4528")
-	dm.roughness = 1.0
-	inside.material_override = dm
-	inside.position = TROUGH + Vector3(0, 0.278, 0)
+	inside.material_override = _mat(Color("6b4528"))
+	inside.position = TROUGH + Vector3(0, 0.281, 0)
 	add_child(inside)
-	_trough_hay = Node3D.new()
-	add_child(_trough_hay)
-	# Bobbing "put hay here" marker while the trough isn't full.
-	_trough_marker = Sprite3D.new()
-	_trough_marker.texture = load("res://ui/icons/hay.png")
-	_trough_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_trough_marker.pixel_size = 0.0042
-	_trough_marker.no_depth_test = true
-	_trough_marker.render_priority = 5
-	_trough_marker.position = TROUGH + Vector3(0, 0.95, 0)
-	add_child(_trough_marker)
+	# Raised rim so the trough reads as a basin the water can sit in.
+	var rim_mat := _mat(Color("a8754a"))
+	var rim := Node3D.new()
+	rim.position = TROUGH
+	add_child(rim)
+	for sz in [-1, 1]:
+		_box(rim, Vector3(1.1, 0.09, 0.05), Vector3(0, 0.32, sz * 0.155), rim_mat)
+	for sx in [-1, 1]:
+		_box(rim, Vector3(0.05, 0.09, 0.36), Vector3(sx * 0.53, 0.32, 0), rim_mat)
+	_water = MeshInstance3D.new()
+	var wm := BoxMesh.new()
+	wm.size = Vector3(1.0, 1.0, 0.26)
+	_water.mesh = wm
+	var water_mat := StandardMaterial3D.new()
+	water_mat.albedo_color = Color("5fb8dc")
+	water_mat.roughness = 0.08
+	water_mat.metallic_specular = 0.8
+	_water.material_override = water_mat
+	add_child(_water)
+	_water_marker = _marker("water", TROUGH + Vector3(0, 0.95, 0))
+
+	# Hay feeder: wooden manger on legs with slatted sides; hay lumps show how full it is.
+	var feeder := Node3D.new()
+	feeder.position = FEEDER
+	add_child(feeder)
+	var wood := _mat(Color("a8754a"))
+	var dark := _mat(Color("6b4528"))
+	_box(feeder, Vector3(0.36, 0.06, 0.95), Vector3(0, 0.3, 0), wood)
+	for sx in [-1, 1]:
+		var side := _box(feeder, Vector3(0.04, 0.2, 0.95), Vector3(sx * 0.18, 0.42, 0), wood)
+		side.rotation.z = sx * -0.35
+		for sz in [-1, 1]:
+			_box(feeder, Vector3(0.06, 0.32, 0.06), Vector3(sx * 0.14, 0.14, sz * 0.4), dark)
+	for sz in [-1, 1]:
+		_box(feeder, Vector3(0.4, 0.2, 0.04), Vector3(0, 0.4, sz * 0.46), wood)
+	var body := StaticBody3D.new()
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = Vector3(0.45, 0.6, 1.0)
+	cs.shape = bs
+	cs.position.y = 0.3
+	body.add_child(cs)
+	feeder.add_child(body)
+	_feeder_hay = Node3D.new()
+	feeder.add_child(_feeder_hay)
+	_feeder_marker = _marker("hay", FEEDER + Vector3(0, 1.0, 0))
 	refresh()
 
 
@@ -138,6 +175,36 @@ func _build_chicken(brown: bool) -> Node3D:
 	return root
 
 
+func _mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 0.85
+	return m
+
+
+func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _marker(icon: String, pos: Vector3) -> Sprite3D:
+	var s := Sprite3D.new()
+	s.texture = load("res://ui/icons/%s.png" % icon)
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.pixel_size = 0.0042
+	s.no_depth_test = true
+	s.render_priority = 5
+	s.position = pos
+	add_child(s)
+	return s
+
+
 func _make_bubble() -> Sprite3D:
 	var s := Sprite3D.new()
 	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -164,8 +231,8 @@ func _random_spot() -> Vector3:
 # ---------- behaviour ----------
 func _process(delta: float) -> void:
 	_marker_t += delta
-	if _trough_marker.visible:
-		_trough_marker.position.y = TROUGH.y + 0.95 + sin(_marker_t * 3.0) * 0.08
+	_water_marker.position.y = TROUGH.y + 0.95 + sin(_marker_t * 3.0) * 0.08
+	_feeder_marker.position.y = FEEDER.y + 1.0 + sin(_marker_t * 3.0 + 1.0) * 0.08
 	for id in critters:
 		var c: Critter = critters[id]
 		c.t += delta
@@ -249,8 +316,10 @@ func refresh() -> void:
 		var icon := ""
 		if c.kind == "cow" and a.product_ready:
 			icon = "milk"
-		elif not a.fed and Game.trough == 0 and Game.day > 1:
+		elif Game.feeder < Game.animals.size():
 			icon = "hay"
+		elif Game.water < Game.animals.size():
+			icon = "water"
 		c.bubble.visible = icon != ""
 		if icon != "":
 			c.bubble.texture = load("res://ui/icons/%s.png" % icon)
@@ -269,23 +338,24 @@ func refresh() -> void:
 		egg.position = EGG_SPOTS[i] + Vector3(0, 0.05, 0)
 		egg.rotation.z = 0.3 * (i % 2)
 		_eggs.add_child(egg)
-	for h in _trough_hay.get_children():
-		h.queue_free()
 	var n := Game.animals.size()
-	for i in mini(Game.trough, n):
+	var level := clampf(float(Game.water) / n, 0.0, 1.0)
+	_water.visible = level > 0.0
+	_water.scale.y = 0.075 * maxf(level, 0.1)
+	_water.position = TROUGH + Vector3(0, 0.282 + 0.0375 * maxf(level, 0.1), 0)
+	_water_marker.visible = Game.water < n
+	for h in _feeder_hay.get_children():
+		h.queue_free()
+	for i in mini(Game.feeder, n):
 		var lump := MeshInstance3D.new()
 		var sm := SphereMesh.new()
-		sm.radius = 0.1
-		sm.height = 0.12
+		sm.radius = 0.12
+		sm.height = 0.16
 		lump.mesh = sm
-		var hm := StandardMaterial3D.new()
-		hm.albedo_color = Color("e9c15a") if i % 2 == 0 else Color("f2cf6a")
-		hm.roughness = 0.9
-		lump.material_override = hm
-		lump.position = TROUGH + Vector3(-0.41 + i * (0.82 / maxf(1, n - 1)), 0.3, 0.0)
-		lump.scale = Vector3(1.0, 0.8, 1.0)
-		_trough_hay.add_child(lump)
-	_trough_marker.visible = Game.trough < n
+		lump.material_override = _mat(Color("e9c15a") if i % 2 == 0 else Color("f2cf6a"))
+		lump.position = Vector3(0, 0.38, -0.36 + i * (0.72 / maxf(1, n - 1)))
+		_feeder_hay.add_child(lump)
+	_feeder_marker.visible = Game.feeder < n
 
 
 # ---------- hit-testing & helpers ----------
@@ -302,8 +372,12 @@ func animal_at(p: Vector3) -> String:
 	return best
 
 
-func trough_hit(p: Vector3) -> bool:
+func water_hit(p: Vector3) -> bool:
 	return absf(p.x - TROUGH.x) < 0.65 and absf(p.z - TROUGH.z) < 0.35
+
+
+func feeder_hit(p: Vector3) -> bool:
+	return absf(p.x - FEEDER.x) < 0.35 and absf(p.z - FEEDER.z) < 0.6
 
 
 func eggs_hit(p: Vector3) -> bool:

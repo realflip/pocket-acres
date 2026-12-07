@@ -31,7 +31,7 @@ func _ready() -> void:
 
 	var head := HBoxContainer.new()
 	head.add_child(_spacer(260, UiKit.label("Produce", 18, UiKit.MUTED)))
-	head.add_child(_spacer(100, UiKit.label("Basket", 18, UiKit.MUTED)))
+	head.add_child(_spacer(100, UiKit.label("Carrying", 18, UiKit.MUTED)))
 	head.add_child(_spacer(100, UiKit.label("Truck", 18, UiKit.MUTED)))
 	body.add_child(head)
 
@@ -72,7 +72,7 @@ func _refresh() -> void:
 	for c in _rows.get_children():
 		c.queue_free()
 	var any := false
-	for id in Game.PRODUCE:
+	for id in Game.PRODUCE + ["hay"]:
 		var have := Game.count(id)
 		var loaded := Game.cargo_count(id)
 		if have == 0 and loaded == 0:
@@ -98,6 +98,7 @@ func _refresh() -> void:
 		var back := UiKit.button("Unload", "tan", 18)
 		back.disabled = loaded == 0
 		back.pressed.connect(func(): Game.unload_cargo(id, Game.cargo_count(id)))
+		buttons["unload:" + id] = back
 		row.add_child(back)
 		buttons["load_all:" + id] = all
 		_rows.add_child(row)
@@ -110,7 +111,8 @@ func _refresh() -> void:
 	_meter_label.text = "%d / %d" % [Game.cargo_used(), Game.truck_capacity]
 	var why := Game.market_open_reason()
 	_drive_btn.disabled = why != ""
-	_reason.text = why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]
+	var carry := "%s %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity()]
+	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\n" + carry + ("" if Game.barrow.held else "  ·  Heavy things (hay, pumpkins) need the wheelbarrow")
 
 
 func _load_all(id: String) -> void:

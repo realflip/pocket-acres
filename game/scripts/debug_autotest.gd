@@ -26,89 +26,96 @@ func _ready() -> void:
 func _run() -> void:
 	main = get_tree().current_scene
 	await _frames(60)
-	await _shot("01_title")
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
 	main.camera.zoom = 7.0
 
-	# Meet Hana (she visits 9-5).
+	# Hana puts 12 hay in the truck.
 	Game.minutes = 9 * 60 + 30
 	Game.time_changed.emit(Game.day, Game.minutes)
 	await _frames(5)
 	await _click_world(main.hana.position)
 	await _wait_modal()
-	await _frames(20)
-	await _shot("02_hana_dialogue")
-	for i in 4:
+	for i in 5:
 		if main.hud.is_modal_open():
 			main.hud.modal.buttons["next"].pressed.emit()
 			await _frames(5)
 	await _frames(10)
-	_log("hana met=%s hearts=%d hay=%d" % [Game.hana.met, Game.hana.hearts, Game.count("hay")])
+	_log("hana gift -> truck cargo=%s carried=%d" % [Game.cargo, Game.carried_count()])
+	_log("pumpkin by hand: '%s'" % Game.can_carry("pumpkin"))
 
-	# Empty trough shows a floating hay marker; then use the chore shortcut to feed.
-	main.camera.target = null
-	main.camera._focus = main.animals.TROUGH + Vector3(0.6, 0, 0.6)
-	await _frames(20)
-	await _shot("03a_trough_empty")
-	main.camera.target = main.player
-	main.do_chore("feed")
+	# Grab the wheelbarrow by the wheat field.
+	await _click_world(main.barrow.position)
 	await _wait_interact()
-	_log("trough=%d hay=%d player=%s in_pen=%s" % [Game.trough, Game.count("hay"), main.player.global_position, main.animals.in_pen(main.player.global_position)])
-	main.camera.target = null
-	main.camera._focus = main.animals.TROUGH + Vector3(0.6, 0, 0.6)
-	await _frames(20)
-	await _shot("03_trough_filled")
-	main.camera.target = main.player
+	_log("barrow held=%s capacity=%d" % [Game.barrow.held, Game.carry_capacity()])
 
-	# Pet a hen and a cow.
-	for id in ["hen_pip", "cow_daisy"]:
-		await _click_world(main.animals.position_of(id))
-		await _wait_interact()
-		await _frames(20)
-		_log("%s petted=%s hearts=%d" % [id, Game.animals[id].petted, Game.animals[id].hearts])
-	await _shot("04_petting")
-
-	# Hover a hotbar slot to show its tooltip.
-	var slot: Control = main.hud.slots[3]
-	_motion_screen(slot.get_global_rect().get_center())
+	# Push it to the truck and unload the hay into it.
+	await _click_world(main.truck.position + Vector3(-0.3, 0, 0))
+	await _wait_modal()
 	await _frames(10)
-	await _shot("05_tooltip")
-	_log("tooltip visible=%s title=%s" % [main.hud.tip.visible, main.hud.tip_title.text])
-	_motion_screen(Vector2(960, 500))
-	await _frames(5)
+	await _shot("01_pushing_barrow_truck_panel")
+	main.hud.modal.buttons["unload:hay"].pressed.emit()
+	await _frames(10)
+	_log("unloaded: hay=%d cargo=%s carried=%d/%d" % [Game.count("hay"), Game.cargo, Game.carried_count(), Game.carry_capacity()])
+	main.hud.modal.buttons["close"].pressed.emit()
+	await _frames(10)
 
-	# Sleep: fed animals produce overnight.
+	# Fill the hay feeder (through the gate). Look at it first so the click lands on screen.
+	main.camera.focus_on(main.animals.FEEDER, 2.0)
+	await _frames(50)
+	await _click_world(main.animals.FEEDER)
+	await _wait_interact()
+	_log("feeder=%d hay left=%d in_pen=%s" % [Game.feeder, Game.count("hay"), main.animals.in_pen(main.player.global_position)])
+	await _shot("02_feeder_filled")
+
+	# Water trough running low -> marker -> refill.
+	Game.water = 1
+	main.animals.refresh()
+	main.camera.focus_on(main.animals.TROUGH, 3.0)
+	await _frames(40)
+	await _shot("03_water_low")
+	await _click_world(main.animals.TROUGH)
+	await _wait_interact()
+	_log("water refilled=%d" % Game.water)
+	main.camera.focus_on(main.animals.TROUGH, 3.0)
+	await _frames(40)
+	await _shot("04_water_full")
+
+	# Can't park with heavy hay; put it back in the truck, then park.
+	_log("park with hay: '%s'" % Game.can_park())
+	await _click_world(main.truck.position + Vector3(-0.3, 0, 0))
+	await _wait_modal()
+	await _frames(5)
+	main.hud.modal.buttons["load_all:hay"].pressed.emit()
+	await _frames(5)
+	main.hud.modal.buttons["close"].pressed.emit()
+	await _frames(5)
+	main._do_interact({"kind": "barrow", "id": ""})
+	await _frames(10)
+	_log("parked: held=%s cargo=%s" % [Game.barrow.held, Game.cargo])
+
+	# Chore click: camera pans, farmer stays.
+	var before: Vector3 = main.player.global_position
+	main.do_chore("water_trough")
+	await _frames(60)
+	var focus: Vector3 = main.camera._focus
+	_log("chore focus dist to trough=%.2f farmer moved=%.2f" % [Vector2(focus.x - main.animals.TROUGH.x, focus.z - main.animals.TROUGH.z).length(), (main.player.global_position - before).length()])
+	await _shot("05_chore_camera_focus")
+
 	main.sleep(false)
 	await _wait_sleep()
-	_log("morning day %d eggs_waiting=%d daisy_ready=%s trough=%d" % [Game.day, Game.eggs_waiting, Game.animals.cow_daisy.product_ready, Game.trough])
-	main.camera.zoom = 6.0
+	_log("morning day %d eggs=%d daisy_ready=%s feeder=%d water=%d" % [Game.day, Game.eggs_waiting, Game.animals.cow_daisy.product_ready, Game.feeder, Game.water])
 	await _click_world(main.animals.COOP_EGGS)
-	await _frames(30)
-	await _shot("06_morning_eggs_milk")
 	await _wait_interact()
-	await _click_world(main.animals.position_of("cow_daisy"))
-	await _wait_interact()
-	await _frames(20)
-	_log("collected: egg=%d milk=%d chores=%s" % [Game.count("egg"), Game.count("milk"), Game.chores])
-	await _shot("07_after_collecting")
+	_log("eggs by hand: egg=%d carried=%d/%d" % [Game.count("egg"), Game.carried_count(), Game.carry_capacity()])
+	await _shot("06_morning")
 
-	# Save / load round trip (now with animals + Hana).
 	main.save_game()
-	var before := JSON.stringify(Game.to_dict(main.plot.to_dict()))
-	Game.animals.cow_daisy.hearts = 0
-	Game.hana.hearts = 0
+	var b := JSON.stringify(Game.to_dict(main.plot.to_dict()))
+	Game.barrow.held = true
+	Game.water = 0
 	Game.load_game()
-	var after := JSON.stringify(Game.to_dict(main.plot.to_dict()))
-	_log("save/load identical: %s" % (before == after))
-
-	# New game: wipes the save and reloads the scene straight into a fresh farm.
-	main.new_game()
-	await _frames(30)
-	main = get_tree().current_scene
-	await _frames(30)
-	_log("new game: day=%d coins=%d hay=%d hana_met=%s has_save=%s title=%s" % [Game.day, Game.coins, Game.count("hay"), Game.hana.met, Game.has_save(), main.title_layer != null])
-	await _shot("08_new_game")
+	_log("save/load identical: %s" % (b == JSON.stringify(Game.to_dict(main.plot.to_dict()))))
 
 	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
 	f.store_string("\n".join(log_lines))

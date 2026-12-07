@@ -10,6 +10,7 @@ func _enter_tree() -> void:
 	_action("move_down", [KEY_S, KEY_DOWN], [], [[JOY_AXIS_LEFT_Y, 1.0]])
 	_action("run", [KEY_SHIFT], [JOY_BUTTON_B])
 	_action("use", [KEY_E, KEY_SPACE], [JOY_BUTTON_A])
+	_action("barrow", [KEY_Q], [JOY_BUTTON_Y])
 	_action("tool_next", [KEY_TAB], [JOY_BUTTON_RIGHT_SHOULDER])
 	_action("tool_prev", [], [JOY_BUTTON_LEFT_SHOULDER])
 	for i in 9:

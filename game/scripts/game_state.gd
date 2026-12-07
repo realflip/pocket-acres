@@ -34,10 +34,10 @@ const ITEMS := {
 	"turnip": {"name": "Turnip", "sell": 35},
 	"carrot": {"name": "Carrot", "sell": 50},
 	"wheat": {"name": "Wheat", "sell": 30},
-	"pumpkin": {"name": "Pumpkin", "sell": 120},
+	"pumpkin": {"name": "Pumpkin", "sell": 120, "desc": "Big and heavy: you'll need the wheelbarrow to harvest and carry it."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
-	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed. Put it in the trough: one per animal per day. Wheat works too."},
+	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
 }
 
 ## days = watered days to ripen. regrow = days to ripen again after harvest (0 = replant).
@@ -70,7 +70,10 @@ const HOTBAR := ["hoe", "can", "sickle", "seed_turnip", "seed_carrot", "seed_whe
 const TOOLS := ["hoe", "can", "sickle"]
 const PRODUCE := ["turnip", "carrot", "wheat", "pumpkin", "egg", "milk"]
 const SHOP := ["seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin", "hay"]
-const FEED := ["hay", "wheat"] # what the trough accepts, in order of preference
+const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
+const HEAVY := ["pumpkin", "hay"] # can only be carried in the wheelbarrow
+const HAND_CAPACITY := 12
+const BARROW_CAPACITY := 40
 
 const CHORE_POOL := {
 	"till": {"text": "Till %d tiles", "icon": "hoe", "n": [4, 8]},
@@ -79,7 +82,8 @@ const CHORE_POOL := {
 	"harvest": {"text": "Harvest %d crops", "icon": "turnip", "n": [3, 8]},
 	"load": {"text": "Load %d items in the truck", "icon": "truck", "n": [4, 10]},
 	"market": {"text": "Visit the market", "icon": "market", "n": [1, 1]},
-	"feed": {"text": "Feed the animals", "icon": "hay", "n": [1, 1]},
+	"feed": {"text": "Fill the hay feeder", "icon": "feeder", "n": [1, 1]},
+	"water_trough": {"text": "Refill the water trough", "icon": "water", "n": [1, 1]},
 	"eggs": {"text": "Collect %d eggs", "icon": "egg", "n": [2, 4]},
 	"milk": {"text": "Milk a cow", "icon": "milk", "n": [1, 1]},
 	"pet": {"text": "Pet %d animals", "icon": "heart", "n": [2, 4]},
@@ -98,7 +102,10 @@ var chores: Array = [] # [{kind, target, progress}]
 var chores_rewarded := false
 ## Animals: id -> {"kind", "name", "hearts" (0-50, 10 per heart), "fed", "petted", "product_ready"}
 var animals := {}
-var trough := 0 # feed units in the trough
+var feeder := 0 # hay units in the feeder (1 per animal per night)
+var water := 6 # water units in the trough (1 per animal per night)
+## Wheelbarrow: held by the farmer, or parked at (x, z) with rotation.
+var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236}
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var clock_running := true
@@ -123,7 +130,8 @@ func _default_animals() -> void:
 	}
 	for id in animals:
 		animals[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
-	trough = 0
+	feeder = 0
+	water = animals.size()
 	eggs_waiting = 0
 
 
@@ -131,19 +139,68 @@ func hearts_of(id: String) -> int:
 	return int(animals[id].hearts) / 10
 
 
-## Fill the trough from the inventory (hay first, then wheat). Returns units added.
-func fill_trough() -> int:
-	var need := animals.size() - trough
+## Fill the hay feeder from what you're carrying (hay first, then wheat). Returns units added.
+func fill_feeder() -> int:
+	var need := animals.size() - feeder
 	var added := 0
 	for f in FEED:
 		var n := mini(need - added, count(f))
 		if n > 0:
 			remove_item(f, n)
 			added += n
-	trough += added
-	if trough >= animals.size():
+	feeder += added
+	if feeder >= animals.size():
 		chore_event("feed")
 	return added
+
+
+## Top up the water trough. Returns false if it was already full or you're too tired.
+func refill_water() -> bool:
+	if water >= animals.size():
+		return false
+	if not use_energy(2):
+		return false
+	water = animals.size()
+	chore_event("water_trough")
+	return true
+
+
+# ---------- carrying ----------
+func carried_count() -> int:
+	var n := 0
+	for id in inventory:
+		if not str(id).begins_with("seed_"):
+			n += int(inventory[id])
+	return n
+
+
+func carry_capacity() -> int:
+	return BARROW_CAPACITY if barrow.held else HAND_CAPACITY
+
+
+## "" if you can pick up n of id, otherwise the reason you can't.
+func can_carry(id: String, n: int = 1) -> String:
+	if id.begins_with("seed_"):
+		return ""
+	if id in HEAVY and not barrow.held:
+		return "%s is too heavy to carry by hand. Fetch the wheelbarrow!" % item_name(id)
+	if carried_count() + n > carry_capacity():
+		return "The wheelbarrow is full!" if barrow.held else "Your hands are full. Fetch the wheelbarrow, or load the truck."
+	return ""
+
+
+func carry_room() -> int:
+	return maxi(0, carry_capacity() - carried_count())
+
+
+## "" if the wheelbarrow can be parked (what's left must fit in your hands).
+func can_park() -> String:
+	for id in HEAVY:
+		if count(id) > 0:
+			return "Unload the %s first (it's too heavy to carry by hand)" % item_name(id).to_lower()
+	if carried_count() > HAND_CAPACITY:
+		return "Too much to carry by hand. Load the truck first."
+	return ""
 
 
 func pet_animal(id: String) -> bool:
@@ -160,6 +217,10 @@ func milk_cow(id: String) -> bool:
 	var a: Dictionary = animals[id]
 	if a.kind != "cow" or not a.product_ready:
 		return false
+	var why := can_carry("milk")
+	if why != "":
+		toast.emit(why, "wheelbarrow")
+		return false
 	a.product_ready = false
 	add_item("milk")
 	chore_event("milk")
@@ -167,22 +228,32 @@ func milk_cow(id: String) -> bool:
 
 
 func collect_eggs() -> int:
-	var n := eggs_waiting
+	var n := mini(eggs_waiting, carry_room())
+	if eggs_waiting > 0 and n == 0:
+		toast.emit(can_carry("egg"), "wheelbarrow")
 	if n <= 0:
 		return 0
-	eggs_waiting = 0
+	eggs_waiting -= n
 	add_item("egg", n)
 	chore_event("eggs", n)
 	return n
 
 
-## Overnight: animals eat from the trough, fed ones produce tomorrow and grow fonder.
+## Overnight: animals eat from the feeder and drink from the trough.
+## Fed + watered animals produce tomorrow and grow fonder.
 func animals_overnight() -> Dictionary:
-	var report := {"fed": 0, "hungry": 0}
+	var report := {"fed": 0, "hungry": 0, "thirsty": 0}
 	for id in animals:
 		var a: Dictionary = animals[id]
-		if trough > 0:
-			trough -= 1
+		var ate := feeder > 0
+		var drank := water > 0
+		if ate:
+			feeder -= 1
+		if drank:
+			water -= 1
+		if not drank:
+			report.thirsty += 1
+		if ate and drank:
 			a.fed = true
 			report.fed += 1
 			a.hearts = mini(50, a.hearts + 2)
@@ -192,7 +263,8 @@ func animals_overnight() -> Dictionary:
 				a.product_ready = true
 		else:
 			a.fed = false
-			report.hungry += 1
+			if not ate:
+				report.hungry += 1
 			a.hearts = maxi(0, a.hearts - 2)
 		a.petted = false
 	return report
@@ -321,6 +393,11 @@ func unload_cargo(id: String, n: int) -> int:
 	n = mini(n, cargo_count(id))
 	if n <= 0:
 		return 0
+	var why := can_carry(id, 1)
+	if why != "":
+		toast.emit(why, "wheelbarrow")
+		return 0
+	n = mini(n, carry_room())
 	cargo[id] = cargo_count(id) - n
 	if cargo[id] == 0:
 		cargo.erase(id)
@@ -357,11 +434,11 @@ func buy_to_cargo(id: String, n: int) -> int:
 	return n
 
 
-## Arriving home: everything that isn't produce moves into the inventory.
+## Arriving home: light purchases (seeds) move into the inventory; heavy ones stay in the truck.
 func unload_purchases() -> Dictionary:
 	var moved := {}
 	for id in cargo.keys():
-		if not id in PRODUCE:
+		if not id in PRODUCE and not id in HEAVY:
 			moved[id] = cargo[id]
 			add_item(id, cargo[id])
 			cargo.erase(id)
@@ -445,7 +522,8 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
-		"animals": animals, "trough": trough, "eggs_waiting": eggs_waiting, "hana": hana,
+		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
+		"eggs_waiting": eggs_waiting, "hana": hana,
 		"plot": plot_data,
 	}
 
@@ -492,7 +570,10 @@ func load_game() -> Dictionary:
 			animals[id].fed = bool(a.get("fed", false))
 			animals[id].petted = bool(a.get("petted", false))
 			animals[id].product_ready = bool(a.get("product_ready", false))
-	trough = int(data.get("trough", 0))
+	feeder = int(data.get("feeder", data.get("trough", 0)))
+	water = int(data.get("water", animals.size()))
+	var b: Dictionary = data.get("barrow", {})
+	barrow = {"held": bool(b.get("held", false)), "x": float(b.get("x", -2.9)), "z": float(b.get("z", 0.15)), "rot": float(b.get("rot", -0.5236))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	var h: Dictionary = data.get("hana", {})
 	hana = {"hearts": int(h.get("hearts", 0)), "talked": bool(h.get("talked", false)),
@@ -528,6 +609,7 @@ func reset_all() -> void:
 	truck_capacity = 30
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
+	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236}
 	_default_animals()
 	_new_chores()
 	_acc = 0.0

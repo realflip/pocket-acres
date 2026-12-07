@@ -187,7 +187,7 @@ func _build_status(root: Control) -> void:
 
 	var bp := _panel(22)
 	col.add_child(bp)
-	attach_tip(bp, func(): return ["Basket & truck", "What you've harvested, and how full your farm truck is. Click the truck to load it, then drive to the market to sell.", "Truck: %d / %d" % [Game.cargo_used(), Game.truck_capacity]])
+	attach_tip(bp, func(): return ["Carrying & truck", "What you're carrying, and how full the farm truck is. By hand you can carry %d things; push the wheelbarrow (Q or click it) to carry %d, plus heavy hay and pumpkins." % [Game.HAND_CAPACITY, Game.BARROW_CAPACITY], "%s: %d/%d  ·  Truck: %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity(), Game.cargo_used(), Game.truck_capacity]])
 	basket_box = VBoxContainer.new()
 	basket_box.add_theme_constant_override("separation", 4)
 	bp.add_child(basket_box)
@@ -411,7 +411,12 @@ func _update_basket() -> void:
 		c.queue_free()
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
-	row.add_child(_icon("truck", 32))
+	row.add_child(_icon("wheelbarrow" if Game.barrow.held else "bag", 30))
+	row.add_child(_label("%d / %d" % [Game.carried_count(), Game.carry_capacity()], 21))
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 8
+	row.add_child(gap)
+	row.add_child(_icon("truck", 30))
 	row.add_child(_label("%d / %d" % [Game.cargo_used(), Game.truck_capacity], 21))
 	basket_box.add_child(row)
 	var items := HFlowContainer.new()
