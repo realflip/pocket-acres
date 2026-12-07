@@ -104,20 +104,28 @@ func use_item(t: Vector2i, item: String) -> String:
 	match act:
 		"harvest":
 			var crop: String = d.crop
-			var item_id: String = Game.CROPS[crop].item
+			var info: Dictionary = Game.CROPS[crop]
+			var item_id: String = info.item
 			_pop_crop(d)
-			d.crop = ""
-			d.age = 0
+			if info.regrow > 0:
+				d.age = info.days - info.regrow
+			else:
+				d.crop = ""
+				d.age = 0
 			Game.add_item(item_id)
 			Game.toast.emit("+1 " + Game.item_name(item_id), item_id)
+			Game.chore_event("harvest")
 		"till":
 			if not Game.use_energy(Game.ITEMS.hoe.energy):
 				return ""
 			d.tilled = true
+			Game.chore_event("till")
 		"water":
 			if not Game.use_energy(Game.ITEMS.can.energy):
 				return ""
 			d.watered = true
+			if d.crop != "":
+				Game.chore_event("water")
 		"clear":
 			d.crop = ""
 			d.age = 0
@@ -125,6 +133,7 @@ func use_item(t: Vector2i, item: String) -> String:
 			Game.remove_item(item)
 			d.crop = Game.ITEMS[item].plants
 			d.age = 0
+			Game.chore_event("plant")
 	_refresh(t)
 	tile_changed.emit(t)
 	return act
@@ -173,7 +182,7 @@ func _refresh(t: Vector2i) -> void:
 			var stages: Array = info.stages
 			var idx := mini(stages.size() - 1, int(float(d.age - 1) * stages.size() / maxf(1.0, info.days - 1)))
 			path = stages[idx]
-		model = ModelUtil.load_model(path)
+		model = ModelUtil.load_model(path, info.get("recolor", {}))
 		model.scale = Vector3.ONE * 0.85
 		model.rotation.y = float(hash(t) % 628) / 100.0
 		model.position.y = 0.03
@@ -197,7 +206,7 @@ func _pop_crop(d: Dictionary) -> void:
 	tw.tween_callback(m.queue_free)
 
 
-# ---------- save/load (milestone 3 will persist this) ----------
+# ---------- save/load ----------
 func to_dict() -> Dictionary:
 	var out := {}
 	for t in tiles:
@@ -205,3 +214,27 @@ func to_dict() -> Dictionary:
 		if d.tilled:
 			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age}
 	return out
+
+
+func from_dict(data: Dictionary) -> void:
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		d.tilled = false
+		d.watered = false
+		d.crop = ""
+		d.age = 0
+	for key in data:
+		var parts: PackedStringArray = str(key).split(",")
+		var t := Vector2i(int(parts[0]), int(parts[1]))
+		if not tiles.has(t):
+			continue
+		var src: Dictionary = data[key]
+		var d: Dictionary = tiles[t]
+		d.tilled = true
+		d.watered = bool(src.get("watered", false))
+		d.crop = str(src.get("crop", ""))
+		d.age = int(src.get("age", 0))
+		if d.crop != "" and not Game.CROPS.has(d.crop):
+			d.crop = ""
+	for t in tiles:
+		_refresh(t)

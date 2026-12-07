@@ -1,57 +1,100 @@
 extends Node
-## Global game state (autoload "Game"): clock, energy, coins, inventory, hotbar, item + crop data.
+## Global game state (autoload "Game"): clock, energy, coins, inventory, truck cargo,
+## hotbar, item/crop/market data, daily chores, save/load.
 
 signal time_changed(day: int, minutes: int)
 signal day_started(day: int)
 signal inventory_changed
+signal cargo_changed
 signal energy_changed(value: int, max_value: int)
 signal coins_changed(value: int)
 signal hotbar_changed(slot: int)
+signal chores_changed
 signal toast(text: String, icon: String)
 signal sleep_requested(passed_out: bool)
 
+const SAVE_VERSION := 1
 const DAY_START := 6 * 60
 const PASS_OUT := 26 * 60 # 2:00 AM next day
 const SECONDS_PER_GAME_MINUTE := 0.7
 const MAX_ENERGY := 100
 
+const MARKET_OPEN := 8 * 60
+const MARKET_CLOSE := 17 * 60
+const TRAVEL_MINUTES := 60
+
 const ITEMS := {
 	"hoe": {"name": "Hoe", "energy": 2},
 	"can": {"name": "Watering Can", "energy": 1},
 	"sickle": {"name": "Sickle", "energy": 0},
-	"seed_turnip": {"name": "Turnip Seeds", "plants": "turnip"},
-	"seed_carrot": {"name": "Carrot Seeds", "plants": "carrot"},
-	"turnip": {"name": "Turnip", "price": 35},
-	"carrot": {"name": "Carrot", "price": 50},
+	"seed_turnip": {"name": "Turnip Seeds", "plants": "turnip", "buy": 15},
+	"seed_carrot": {"name": "Carrot Seeds", "plants": "carrot", "buy": 25},
+	"seed_wheat": {"name": "Wheat Seeds", "plants": "wheat", "buy": 20},
+	"seed_pumpkin": {"name": "Pumpkin Seeds", "plants": "pumpkin", "buy": 50},
+	"turnip": {"name": "Turnip", "sell": 35},
+	"carrot": {"name": "Carrot", "sell": 50},
+	"wheat": {"name": "Wheat", "sell": 30},
+	"pumpkin": {"name": "Pumpkin", "sell": 120},
 }
 
-## days = watered days needed to ripen. stages = growing models in order.
+## days = watered days to ripen. regrow = days to ripen again after harvest (0 = replant).
+## recolor = material name -> colour for the Kenney models.
 const CROPS := {
 	"turnip": {
-		"days": 3,
+		"days": 3, "regrow": 0, "item": "turnip",
 		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
 		"ripe": "res://assets/crops/crop_turnip.glb",
-		"item": "turnip",
 	},
 	"carrot": {
-		"days": 4,
+		"days": 4, "regrow": 0, "item": "carrot",
 		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
 		"ripe": "res://assets/crops/crop_carrot.glb",
-		"item": "carrot",
+	},
+	"wheat": {
+		"days": 4, "regrow": 2, "item": "wheat",
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"],
+		"ripe": "res://assets/crops/crops_wheatStageB.glb",
+		"recolor": {"woodInner": Color("f7d06a"), "_defaultMat": Color("e9b44c")},
+	},
+	"pumpkin": {
+		"days": 6, "regrow": 0, "item": "pumpkin",
+		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
+		"ripe": "res://assets/crops/crop_pumpkin.glb",
 	},
 }
 
-const HOTBAR := ["hoe", "can", "sickle", "seed_turnip", "seed_carrot", "turnip", "carrot"]
+const HOTBAR := ["hoe", "can", "sickle", "seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin"]
 const TOOLS := ["hoe", "can", "sickle"]
+const PRODUCE := ["turnip", "carrot", "wheat", "pumpkin"]
+const SHOP := ["seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin"]
+
+const CHORE_POOL := {
+	"till": {"text": "Till %d tiles", "icon": "hoe", "n": [4, 8]},
+	"plant": {"text": "Plant %d seeds", "icon": "seed_turnip", "n": [4, 8]},
+	"water": {"text": "Water %d crops", "icon": "can", "n": [4, 10]},
+	"harvest": {"text": "Harvest %d crops", "icon": "turnip", "n": [3, 8]},
+	"load": {"text": "Load %d items in the truck", "icon": "truck", "n": [4, 10]},
+	"market": {"text": "Visit the market", "icon": "market", "n": [1, 1]},
+}
+const CHORE_REWARD := 50
 
 var day := 1
 var minutes := DAY_START
 var energy := MAX_ENERGY
 var coins := 500
 var inventory := {"seed_turnip": 15, "seed_carrot": 10}
+var cargo := {}
+var truck_capacity := 30
 var selected_slot := 0
+var chores: Array = [] # [{kind, target, progress}]
+var chores_rewarded := false
 var clock_running := true
+var save_path := "user://pocket_acres_save.json"
 var _acc := 0.0
+
+
+func _ready() -> void:
+	_new_chores()
 
 
 func _process(delta: float) -> void:
@@ -70,8 +113,10 @@ func _process(delta: float) -> void:
 
 
 # ---------- time ----------
-func time_text() -> String:
-	var m := minutes % (24 * 60)
+func time_text(m: int = -1) -> String:
+	if m < 0:
+		m = minutes
+	m = m % (24 * 60)
 	var h := m / 60
 	var suffix := "AM" if h < 12 else "PM"
 	var h12 := h % 12
@@ -80,9 +125,13 @@ func time_text() -> String:
 	return "%d:%02d %s" % [h12, m % 60, suffix]
 
 
-## 0..1 progress through the hours, used for lighting.
 func hour() -> float:
 	return float(minutes) / 60.0
+
+
+func advance_minutes(n: int) -> void:
+	minutes += n
+	time_changed.emit(day, minutes)
 
 
 func start_next_day() -> void:
@@ -91,6 +140,7 @@ func start_next_day() -> void:
 	_acc = 0.0
 	energy = MAX_ENERGY
 	clock_running = true
+	_new_chores()
 	energy_changed.emit(energy, MAX_ENERGY)
 	time_changed.emit(day, minutes)
 	day_started.emit(day)
@@ -127,12 +177,103 @@ func remove_item(id: String, n: int = 1) -> bool:
 	if count(id) < n:
 		return false
 	inventory[id] = count(id) - n
+	if inventory[id] == 0:
+		inventory.erase(id)
 	inventory_changed.emit()
 	return true
 
 
 func item_name(id: String) -> String:
 	return ITEMS.get(id, {}).get("name", id)
+
+
+# ---------- truck cargo ----------
+func cargo_count(id: String) -> int:
+	return int(cargo.get(id, 0))
+
+
+func cargo_used() -> int:
+	var n := 0
+	for k in cargo:
+		n += int(cargo[k])
+	return n
+
+
+func cargo_free() -> int:
+	return truck_capacity - cargo_used()
+
+
+## Moves up to n items basket -> truck. Returns how many moved.
+func load_cargo(id: String, n: int) -> int:
+	n = mini(n, mini(count(id), cargo_free()))
+	if n <= 0:
+		return 0
+	remove_item(id, n)
+	cargo[id] = cargo_count(id) + n
+	cargo_changed.emit()
+	chore_event("load", n)
+	return n
+
+
+func unload_cargo(id: String, n: int) -> int:
+	n = mini(n, cargo_count(id))
+	if n <= 0:
+		return 0
+	cargo[id] = cargo_count(id) - n
+	if cargo[id] == 0:
+		cargo.erase(id)
+	add_item(id, n)
+	cargo_changed.emit()
+	return n
+
+
+## Market: sell n of a cargo item. Returns coins earned.
+func sell_cargo(id: String, n: int) -> int:
+	n = mini(n, cargo_count(id))
+	var price: int = ITEMS.get(id, {}).get("sell", 0)
+	if n <= 0 or price <= 0:
+		return 0
+	cargo[id] = cargo_count(id) - n
+	if cargo[id] == 0:
+		cargo.erase(id)
+	add_coins(price * n)
+	cargo_changed.emit()
+	return price * n
+
+
+## Market: buy n of a shop item into the truck. Returns how many were bought.
+func buy_to_cargo(id: String, n: int) -> int:
+	var price: int = ITEMS.get(id, {}).get("buy", 0)
+	if price <= 0:
+		return 0
+	n = mini(n, mini(cargo_free(), coins / price))
+	if n <= 0:
+		return 0
+	add_coins(-price * n)
+	cargo[id] = cargo_count(id) + n
+	cargo_changed.emit()
+	return n
+
+
+## Arriving home: everything that isn't produce moves into the inventory.
+func unload_purchases() -> Dictionary:
+	var moved := {}
+	for id in cargo.keys():
+		if not id in PRODUCE:
+			moved[id] = cargo[id]
+			add_item(id, cargo[id])
+			cargo.erase(id)
+	if not moved.is_empty():
+		cargo_changed.emit()
+	return moved
+
+
+func market_open_reason() -> String:
+	if minutes < MARKET_OPEN - TRAVEL_MINUTES:
+		return "The market opens at %s" % time_text(MARKET_OPEN)
+	if minutes + TRAVEL_MINUTES > MARKET_CLOSE:
+		return "Too late, the market closes at %s" % time_text(MARKET_CLOSE)
+	return ""
 
 
 # ---------- hotbar ----------
@@ -148,3 +289,115 @@ func select_slot(i: int) -> void:
 func slot_count(i: int) -> int:
 	var id: String = HOTBAR[i]
 	return -1 if id in TOOLS else count(id)
+
+
+# ---------- chores ----------
+func _new_chores() -> void:
+	chores.clear()
+	chores_rewarded = false
+	var kinds: Array
+	if day == 1:
+		kinds = ["till", "plant", "water"]
+	else:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = day * 7919
+		kinds = CHORE_POOL.keys()
+		for i in range(kinds.size() - 1, 0, -1):
+			var j := rng.randi_range(0, i)
+			var tmp = kinds[i]
+			kinds[i] = kinds[j]
+			kinds[j] = tmp
+		kinds = kinds.slice(0, 3)
+	for k in kinds:
+		var r: Array = CHORE_POOL[k].n
+		var target: int = r[0] if day == 1 else r[0] + (day * 3) % (r[1] - r[0] + 1)
+		chores.append({"kind": k, "target": target, "progress": 0})
+	chores_changed.emit()
+
+
+func chore_text(c: Dictionary) -> String:
+	var t: String = CHORE_POOL[c.kind].text
+	return t % c.target if "%d" in t else t
+
+
+func chore_event(kind: String, n: int = 1) -> void:
+	var changed := false
+	for c in chores:
+		if c.kind == kind and c.progress < c.target:
+			c.progress = mini(c.target, c.progress + n)
+			changed = true
+	if not changed:
+		return
+	chores_changed.emit()
+	if not chores_rewarded and chores.all(func(c): return c.progress >= c.target):
+		chores_rewarded = true
+		add_coins(CHORE_REWARD)
+		toast.emit("All chores done! +%d" % CHORE_REWARD, "coin")
+
+
+# ---------- save / load ----------
+func to_dict(plot_data: Dictionary) -> Dictionary:
+	return {
+		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
+		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
+		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
+		"plot": plot_data,
+	}
+
+
+func save_game(plot_data: Dictionary) -> void:
+	var f := FileAccess.open(save_path, FileAccess.WRITE)
+	if f == null:
+		push_warning("Could not save to %s" % save_path)
+		return
+	f.store_string(JSON.stringify(to_dict(plot_data), "\t"))
+	f.close()
+
+
+func has_save() -> bool:
+	return FileAccess.file_exists(save_path)
+
+
+## Returns the saved plot data ({} if there was no save).
+func load_game() -> Dictionary:
+	if not has_save():
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if typeof(data) != TYPE_DICTIONARY:
+		push_warning("Save file unreadable, starting fresh")
+		return {}
+	day = int(data.get("day", 1))
+	minutes = int(data.get("minutes", DAY_START))
+	energy = int(data.get("energy", MAX_ENERGY))
+	coins = int(data.get("coins", 500))
+	inventory = _int_dict(data.get("inventory", {}))
+	cargo = _int_dict(data.get("cargo", {}))
+	truck_capacity = int(data.get("truck_capacity", 30))
+	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, HOTBAR.size() - 1)
+	chores = []
+	for c in data.get("chores", []):
+		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
+	chores_rewarded = bool(data.get("chores_rewarded", false))
+	if chores.is_empty():
+		_new_chores()
+	_acc = 0.0
+	inventory_changed.emit()
+	cargo_changed.emit()
+	coins_changed.emit(coins)
+	energy_changed.emit(energy, MAX_ENERGY)
+	time_changed.emit(day, minutes)
+	hotbar_changed.emit(selected_slot)
+	chores_changed.emit()
+	return data.get("plot", {})
+
+
+func delete_save() -> void:
+	if has_save():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+
+
+static func _int_dict(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		out[k] = int(d[k])
+	return out

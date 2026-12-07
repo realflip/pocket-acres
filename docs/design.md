@@ -39,8 +39,8 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 **Morning → work the land → sell → sleep.**
 1. Wake at 6:00 with full energy.
 2. Hoe soil → plant seeds → water daily → harvest when ripe.
-3. Drop goods in the shipping bin; they sell overnight.
-4. Spend coins at the shop: seeds, tool upgrades, animals, decorations.
+3. Load produce into the **farm truck** (limited cargo space) and drive to the village market.
+4. At the market: sell the cargo, and buy seeds / supplies — the market is the **only** place to buy anything, and purchases also take truck space.
 5. Sleep (or pass out at 2:00) → next day, crops grow.
 
 ## Systems (first version)
@@ -49,7 +49,14 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 - **Farm grid:** 0.5 m tiles on tillable soil. Tile states: grass → tilled → seeded → watered → growing stages → ripe.
 - **Crops (start):** Turnip (3 days), Carrot (4), Wheat (5, regrows), Pumpkin (8). Each has seed cost / sell price.
 - **Animals (milestone 3):** Chickens (eggs), cows (milk). Feed hay daily → friendship hearts → better products.
-- **Economy:** Shipping bin pays overnight; start with 500 coins.
+- **Economy:** Start with 500 coins. No shipping bin — selling and buying happen only through the truck + market trip.
+- **Farm truck (decided 2026-12-06):**
+  - Parked at the east end of the farm path (where the road leaves the island).
+  - Cargo capacity: 30 items to start (truck upgrades later: bigger bed, trailer).
+  - Click the truck to open the loading panel: move produce from the basket into the truck.
+  - "Drive to market": 1 game hour each way; market open 8:00–17:00. The farmer is away while driving.
+  - Market screen: sell cargo at market prices, buy seeds/supplies (purchases fill truck space), then drive home; purchases unload into the inventory automatically.
+  - Later: a drivable road and a real village scene, market price changes by day/season, special orders.
 - **Save:** Auto-save each morning (JSON in user://).
 
 ## Milestones
@@ -57,8 +64,8 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 |---|---|---|---|
 | 1 | Walk the farm | Godot project, farm imported with collisions, farmer movement + anims, iso camera, lighting | ✅ done |
 | 2 | Crop loop | Tile grid on the plot, hoe/plant/water/harvest (turnip + carrot), hotbar, day clock + lighting, sleep, inventory, styled HUD | ✅ done |
-| 3 | Sell & save | Shipping bin, coins, shop for seeds, wheat + pumpkin, save/load, chores panel | next |
-| 4 | Animals & neighbour | Chickens/cows, Hana + dialogue, chores list | |
+| 3 | Truck, market & save | Farm truck with cargo capacity, market trip (sell + buy seeds), wheat + pumpkin, produce basket, daily chores, autosave/load | ✅ done |
+| 4 | Animals & neighbour | Chickens/cows (feed, eggs, milk), Hana + dialogue, title screen + new game | next |
 | 5 | Mobile | Touch joystick, action button, UI scaling, Android build | |
 | 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals, audio, VFX | |
 

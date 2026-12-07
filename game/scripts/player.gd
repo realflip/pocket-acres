@@ -98,6 +98,12 @@ func do_action(face_point: Vector3 = Vector3.INF) -> void:
 	_play("Interact")
 
 
+func face_toward(p: Vector3) -> void:
+	var d := p - global_position
+	if Vector2(d.x, d.z).length() > 0.05:
+		model.rotation.y = atan2(d.x, d.z)
+
+
 func walk_to(p: Vector3, stop_distance: float = 0.6) -> void:
 	auto_target = p
 	auto_stop = stop_distance

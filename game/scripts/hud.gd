@@ -27,6 +27,10 @@ var toast_box: VBoxContainer
 var fade: ColorRect
 var fade_label: Label
 var item_name_label: Label
+var basket_box: VBoxContainer
+var chores_box: VBoxContainer
+var modal: Control = null
+var _root: Control
 
 
 func _ready() -> void:
@@ -37,8 +41,10 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
+	_root = root
 	_build_clock(root)
 	_build_status(root)
+	_build_chores(root)
 	_build_hotbar(root)
 	_build_prompt(root)
 	_build_toasts(root)
@@ -51,6 +57,11 @@ func _ready() -> void:
 	Game.inventory_changed.connect(_update_hotbar)
 	Game.hotbar_changed.connect(func(_s): _update_hotbar())
 	Game.toast.connect(show_toast)
+	Game.cargo_changed.connect(_update_basket)
+	Game.inventory_changed.connect(_update_basket)
+	Game.chores_changed.connect(_update_chores)
+	_update_basket()
+	_update_chores()
 	_update_clock()
 	_update_energy()
 	_update_coins()
@@ -162,6 +173,12 @@ func _build_status(root: Control) -> void:
 	energy_label = _label("100", 22)
 	eh.add_child(energy_label)
 
+	var bp := _panel(22)
+	col.add_child(bp)
+	basket_box = VBoxContainer.new()
+	basket_box.add_theme_constant_override("separation", 4)
+	bp.add_child(basket_box)
+
 
 func _build_hotbar(root: Control) -> void:
 	var wrap := VBoxContainer.new()
@@ -243,7 +260,7 @@ func _build_prompt(root: Control) -> void:
 
 func _build_toasts(root: Control) -> void:
 	toast_box = VBoxContainer.new()
-	toast_box.position = Vector2(28, 200)
+	toast_box.position = Vector2(28, 430)
 	toast_box.add_theme_constant_override("separation", 8)
 	toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(toast_box)
@@ -335,3 +352,74 @@ static func _fmt(n: int) -> String:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return s + out
+
+
+# ---------- basket + chores ----------
+func _build_chores(root: Control) -> void:
+	var p := _panel(22)
+	p.position = Vector2(28, 166)
+	p.custom_minimum_size = Vector2(360, 0)
+	root.add_child(p)
+	chores_box = VBoxContainer.new()
+	chores_box.add_theme_constant_override("separation", 2)
+	p.add_child(chores_box)
+
+
+func _update_chores() -> void:
+	for c in chores_box.get_children():
+		c.queue_free()
+	chores_box.add_child(_label("TODAY'S CHORES", 17, Color("a0714a")))
+	for c in Game.chores:
+		var done: bool = c.progress >= c.target
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		row.add_child(_icon("check" if done else Game.CHORE_POOL[c.kind].icon, 28))
+		var l := _label(Game.chore_text(c), 21, Color("9b8a78") if done else DARK, not done)
+		l.custom_minimum_size.x = 240
+		row.add_child(l)
+		row.add_child(_label("%d/%d" % [c.progress, c.target], 18, Color("a0714a")))
+		chores_box.add_child(row)
+
+
+func _update_basket() -> void:
+	for c in basket_box.get_children():
+		c.queue_free()
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	row.add_child(_icon("truck", 32))
+	row.add_child(_label("%d / %d" % [Game.cargo_used(), Game.truck_capacity], 21))
+	basket_box.add_child(row)
+	var items := HFlowContainer.new()
+	items.add_theme_constant_override("h_separation", 10)
+	var any := false
+	for id in Game.PRODUCE:
+		var n := Game.count(id)
+		if n <= 0:
+			continue
+		any = true
+		var it := HBoxContainer.new()
+		it.add_theme_constant_override("separation", 2)
+		it.add_child(_icon(id, 30))
+		it.add_child(_label(str(n), 20))
+		items.add_child(it)
+	if not any:
+		items.add_child(_label("Basket empty", 18, Color("a0714a"), false))
+	basket_box.add_child(items)
+
+
+# ---------- modal windows ----------
+func open_modal(c: Control) -> void:
+	close_modal()
+	modal = c
+	_root.add_child(c)
+	_root.move_child(fade, -1)
+
+
+func close_modal() -> void:
+	if modal and is_instance_valid(modal):
+		modal.queue_free()
+	modal = null
+
+
+func is_modal_open() -> bool:
+	return modal != null and is_instance_valid(modal)

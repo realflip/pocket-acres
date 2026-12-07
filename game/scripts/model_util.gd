@@ -2,7 +2,7 @@ class_name ModelUtil
 ## Helpers for imported Kenney/Quaternius models.
 
 ## Kenney glTFs are exported as fully metallic and with teal "grass" greens.
-## This swaps in matte, palette-matched copies (shared per source material).
+## This swaps in matte, palette-matched copies (shared per source material + recolor).
 static var _cache := {}
 
 const RECOLOR := {
@@ -13,7 +13,7 @@ const RECOLOR := {
 }
 
 
-static func fix_materials(root: Node) -> void:
+static func fix_materials(root: Node, recolor: Dictionary = {}) -> void:
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var m3 := mi as MeshInstance3D
 		if m3.mesh == null:
@@ -21,23 +21,26 @@ static func fix_materials(root: Node) -> void:
 		for i in m3.mesh.get_surface_count():
 			var src := m3.mesh.surface_get_material(i)
 			if src is BaseMaterial3D:
-				m3.set_surface_override_material(i, _matte(src))
+				m3.set_surface_override_material(i, _matte(src, recolor))
 
 
-static func _matte(src: BaseMaterial3D) -> BaseMaterial3D:
-	if _cache.has(src):
-		return _cache[src]
+static func _matte(src: BaseMaterial3D, recolor: Dictionary) -> BaseMaterial3D:
+	var base := src.resource_name.get_slice(".", 0)
+	var key := [src, recolor.get(base, null)]
+	if _cache.has(key):
+		return _cache[key]
 	var m := src.duplicate() as BaseMaterial3D
 	m.metallic = 0.0
 	m.roughness = 0.8
-	var base := src.resource_name.get_slice(".", 0)
-	if RECOLOR.has(base):
+	if recolor.has(base):
+		m.albedo_color = recolor[base]
+	elif RECOLOR.has(base):
 		m.albedo_color = RECOLOR[base]
-	_cache[src] = m
+	_cache[key] = m
 	return m
 
 
-static func load_model(path: String) -> Node3D:
+static func load_model(path: String, recolor: Dictionary = {}) -> Node3D:
 	var n := (load(path) as PackedScene).instantiate() as Node3D
-	fix_materials(n)
+	fix_materials(n, recolor)
 	return n

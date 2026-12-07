@@ -1,7 +1,7 @@
 extends Node
 ## Dev-only smoke test. Run the game with:  -- --autotest=<folder>
-## Plays a full crop loop with simulated MOUSE input (click, Shift+drag, click the house),
-## plus one keyboard E action, saves screenshots and a log, then quits.
+## Plays grow -> harvest -> load truck -> market (sell/buy) -> home -> plant -> save/load
+## with simulated mouse input; saves screenshots and a log, then quits.
 
 var out_dir := ""
 var main: Node
@@ -16,6 +16,9 @@ func _ready() -> void:
 		queue_free()
 		return
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	# Never touch the player's real save.
+	Game.save_path = "user://autotest_save.json"
+	Game.delete_save()
 	_run.call_deferred()
 
 
@@ -23,62 +26,99 @@ func _run() -> void:
 	main = get_tree().current_scene
 	await _frames(40)
 	main.camera.zoom = 7.0
-	await _shot("01_wake_up")
+	await _shot("01_wake_up_chores")
 
-	# Walk near the field with a plain ground click.
+	# Walk near the field with a plain ground click, then farm 8 tiles of turnips.
 	await _click_world(main.plot.tile_center(Vector2i(3, 2)) + Vector3(0.9, 0, 0))
 	await _wait_idle()
+	for step in [[0, "hoe"], [3, "turnip"], [1, "water"]]:
+		Game.select_slot(step[0])
+		await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
+		await _wait_idle()
+	_log("day1 tilled=%d planted=%d watered=%d coins=%d chores=%s" % [_count("tilled"), _count("crop"), _count("watered"), Game.coins, Game.chores])
 
-	# Day 1: Shift+drag an 8-tile box (cols 2-3, rows 0-3) with the hoe.
-	Game.select_slot(0)
-	await _drag(Vector2i(2, 0), Vector2i(3, 3), true)
-	await _wait_idle()
-	_log("tilled: %d" % _count("tilled"))
-	# Seeds: turnips in rows 0-1, carrots in rows 2-3.
-	Game.select_slot(3)
-	await _drag(Vector2i(2, 0), Vector2i(3, 1), false)
-	await _wait_idle()
-	Game.select_slot(4)
-	await _drag(Vector2i(2, 2), Vector2i(3, 3), false)
-	await _wait_idle()
-	# Water the whole box (drag starts outside the grid to test clamping).
-	Game.select_slot(1)
-	await _drag(Vector2i(1, -1), Vector2i(4, 4), false)
-	await _wait_idle()
-	_log("planted: %d watered: %d" % [_count("crop"), _count("watered")])
-
-	# Single click on a far tile: farmer should walk there and till it.
-	Game.select_slot(0)
-	await _click_tile(Vector2i(0, 9))
-	await _wait_idle()
-	_log("far click tilled (0,9): %s" % main.plot.tiles[Vector2i(0, 9)].tilled)
-	await _shot("03_after_far_click")
-
-	# Keyboard path still works: face a tile and press E.
-	await _face(Vector2i(3, 6))
-	await _press_use()
-	_log("keyboard E tilled (3,6): %s" % main.plot.tiles[Vector2i(3, 6)].tilled)
-
-	# Click the farmhouse steps to go to bed.
-	await _click_world(main.HOUSE_DOOR)
-	await _wait_sleep()
-	_log("slept via click -> day %d" % Game.day)
-
-	for d in 3:
+	for d in 2:
+		main.sleep(false)
+		await _wait_sleep()
 		Game.select_slot(1)
 		await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
 		await _wait_idle()
-		if d == 1:
-			await _shot("04_growing")
-		main.sleep(false)
-		await _wait_sleep()
-	_log("day %d inventory before harvest: %s" % [Game.day, Game.inventory])
+	main.sleep(false)
+	await _wait_sleep()
+	_log("day %d ripe=%s" % [Game.day, main.plot.is_ripe(Vector2i(2, 0))])
 	Game.select_slot(2)
-	await _drag(Vector2i(2, 0), Vector2i(3, 3), false, true)
+	await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
 	await _wait_idle()
-	await _frames(15)
-	await _shot("06_harvested")
-	_log("inventory: %s energy=%d day=%d" % [Game.inventory, Game.energy, Game.day])
+	await _frames(20)
+	_log("harvested: %s" % Game.inventory)
+	await _shot("02_harvest_basket")
+
+	# Market trip: click the truck (farmer walks over and the panel opens).
+	Game.minutes = 9 * 60
+	Game.time_changed.emit(Game.day, Game.minutes)
+	await _click_world(main.truck.position + Vector3(-0.3, 0, 0))
+	var guard := 0
+	while not main.hud.is_modal_open() and guard < 900:
+		guard += 1
+		await _frames(1)
+	await _frames(10)
+	await _shot("03_truck_panel")
+	main.hud.modal.buttons["load_all:turnip"].pressed.emit()
+	await _frames(10)
+	_log("loaded: cargo=%s basket=%s" % [Game.cargo, Game.inventory])
+	await _shot("04_truck_loaded")
+	var t0 := Game.minutes
+	main.hud.modal.buttons["drive"].pressed.emit()
+	guard = 0
+	while not (main.hud.is_modal_open() and main.hud.modal.has_method("_sell_everything")) and guard < 900:
+		guard += 1
+		await _frames(1)
+	await _frames(45)
+	await _shot("05_market")
+	var coins_before := Game.coins
+	main.hud.modal.buttons["sell_all"].pressed.emit()
+	await _frames(5)
+	main.hud.modal.buttons["buy5:seed_wheat"].pressed.emit()
+	await _frames(5)
+	main.hud.modal.buttons["buy1:seed_pumpkin"].pressed.emit()
+	await _frames(10)
+	_log("market: coins %d -> %d cargo=%s" % [coins_before, Game.coins, Game.cargo])
+	await _shot("06_market_after")
+	main.hud.modal.buttons["home"].pressed.emit()
+	guard = 0
+	while (main._on_trip or main.hud.is_modal_open()) and guard < 900:
+		guard += 1
+		await _frames(1)
+	await _frames(30)
+	_log("home: time %s -> %s, inventory=%s cargo=%s" % [Game.time_text(t0), Game.time_text(), Game.inventory, Game.cargo])
+	await _shot("07_back_home")
+
+	# Plant the wheat we bought.
+	await _click_world(main.plot.tile_center(Vector2i(1, 1)) + Vector3(1.6, 0, 0))
+	await _wait_idle()
+	Game.select_slot(0)
+	await _drag(Vector2i(0, 0), Vector2i(1, 2), false)
+	await _wait_idle()
+	Game.select_slot(5)
+	await _drag(Vector2i(0, 0), Vector2i(1, 2), false)
+	await _wait_idle()
+	_log("wheat planted: %d tiles with crop; seeds left=%d" % [_count("crop"), Game.count("seed_wheat")])
+	await _shot("08_wheat_planted")
+
+	# Save / load round trip.
+	main.save_game()
+	var before := JSON.stringify(Game.to_dict(main.plot.to_dict()))
+	Game.coins = 0
+	Game.inventory = {}
+	main.plot.from_dict({})
+	var plot_data := Game.load_game()
+	main.plot.from_dict(plot_data)
+	var after := JSON.stringify(Game.to_dict(main.plot.to_dict()))
+	_log("save/load identical: %s" % (before == after))
+	if before != after:
+		_log("before=" + before)
+		_log("after =" + after)
+	Game.delete_save()
 
 	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
 	f.store_string("\n".join(log_lines))

@@ -10,6 +10,9 @@ const CameraScript := preload("res://scripts/camera_rig.gd")
 const PlotScript := preload("res://scripts/farm_plot.gd")
 const CursorScript := preload("res://scripts/tile_cursor.gd")
 const HudScript := preload("res://scripts/hud.gd")
+const TruckScript := preload("res://scripts/truck.gd")
+const TruckPanelScript := preload("res://scripts/truck_panel.gd")
+const MarketPanelScript := preload("res://scripts/market_panel.gd")
 
 const BACKDROP_COLOR := Color("f4e7cb")
 const AMBIENT_COLOR := Color("fff1dc")
@@ -28,6 +31,7 @@ var plot: Node3D
 var cursor: Node3D
 var markers: Node3D
 var hud: CanvasLayer
+var truck: Node3D
 var sun: DirectionalLight3D
 var env: Environment
 
@@ -46,6 +50,8 @@ var job_item := ""
 var _job_walk_tile := Vector2i(-99, -99)
 var _job_cooldown := 0.0
 var _going_to_bed := false
+var _going_to_truck := false
+var _on_trip := false
 
 var _marker_mesh: BoxMesh
 var _marker_mat: StandardMaterial3D
@@ -59,6 +65,10 @@ func _ready() -> void:
 	plot = PlotScript.new()
 	plot.name = "FarmPlot"
 	add_child(plot)
+
+	truck = TruckScript.new()
+	truck.name = "Truck"
+	add_child(truck)
 
 	cursor = CursorScript.new()
 	cursor.name = "TileCursor"
@@ -92,12 +102,32 @@ func _ready() -> void:
 	add_child(hud)
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
-	Game.toast.emit("Good morning! Click the field to farm.", "sun")
+	if "--new-game" in OS.get_cmdline_user_args():
+		Game.delete_save()
+	var saved := Game.load_game() if Game.has_save() else {}
+	if Game.has_save():
+		plot.from_dict(saved)
+		Game.toast.emit("Welcome back! Day %d" % Game.day, "sun")
+	else:
+		Game.toast.emit("Good morning! Click the field to farm.", "sun")
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not _on_trip and not _sleeping:
+		save_game()
+
+
+func save_game() -> void:
+	Game.save_game(plot.to_dict())
 
 
 func _process(delta: float) -> void:
 	_update_lighting()
-	if _sleeping:
+	if _sleeping or _on_trip:
+		return
+	if hud.is_modal_open():
+		cursor.visible = false
+		hud.set_prompt("")
 		return
 	_update_mouse_ground()
 	_process_jobs(delta)
@@ -116,7 +146,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _sleeping:
+	if _sleeping or _on_trip or hud.is_modal_open():
 		return
 	if event is InputEventMouseButton:
 		_mouse_pos = event.position
@@ -162,6 +192,13 @@ func _on_left_press(shift: bool) -> void:
 		return
 	if plot.has_tile(raw):
 		start_jobs([raw] as Array[Vector2i], Game.selected_item())
+	elif truck.hit(_mouse_ground):
+		cancel_jobs()
+		if truck.near(player.global_position):
+			open_truck()
+		else:
+			_going_to_truck = true
+			player.walk_to(truck.STAND_POS, 0.3)
 	elif _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
 		cancel_jobs()
 		_going_to_bed = true
@@ -185,6 +222,9 @@ func _on_select_release() -> void:
 
 
 func use_pressed() -> void:
+	if truck.near(player.global_position):
+		open_truck()
+		return
 	if _near_door():
 		sleep(false)
 		return
@@ -218,16 +258,25 @@ func start_jobs(tiles: Array[Vector2i], item: String) -> void:
 
 
 func cancel_jobs() -> void:
-	if job_queue.is_empty() and not _going_to_bed:
+	if job_queue.is_empty() and not _going_to_bed and not _going_to_truck:
 		return
 	job_queue.clear()
 	_going_to_bed = false
+	_going_to_truck = false
 	_job_walk_tile = Vector2i(-99, -99)
 	player.stop_walking()
 	_refresh_markers()
 
 
 func _process_jobs(delta: float) -> void:
+	if _going_to_truck:
+		if truck.near(player.global_position):
+			_going_to_truck = false
+			player.stop_walking()
+			open_truck()
+		elif not player.is_auto_walking():
+			_going_to_truck = false
+		return
 	if _going_to_bed:
 		if _near_door():
 			_going_to_bed = false
@@ -322,6 +371,14 @@ func _update_target() -> void:
 		_show_cursor(hover_tile, act != "")
 		hud.set_prompt(_prompt_text(act, item), "Click")
 		return
+	if _mouse_ground != Vector3.INF and truck.hit(_mouse_ground):
+		cursor.visible = false
+		hud.set_prompt("Farm truck (%d/%d)" % [Game.cargo_used(), Game.truck_capacity], "Click")
+		return
+	if truck.near(player.global_position):
+		cursor.visible = false
+		hud.set_prompt("Farm truck", "E")
+		return
 	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
 		cursor.visible = false
 		hud.set_prompt("Go to bed", "Click")
@@ -359,6 +416,65 @@ static func _flat(v: Vector3) -> float:
 	return Vector2(v.x, v.z).length()
 
 
+# ---------- truck & market ----------
+func open_truck() -> void:
+	player.face_toward(truck.position)
+	var p := TruckPanelScript.new()
+	p.drive_requested.connect(drive_to_market)
+	p.closed.connect(close_panels)
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
+func close_panels() -> void:
+	hud.close_modal()
+	player.input_enabled = true
+
+
+func drive_to_market() -> void:
+	if Game.market_open_reason() != "" or _on_trip:
+		return
+	_on_trip = true
+	hud.close_modal()
+	cancel_jobs()
+	Game.clock_running = false
+	player.visible = false
+	player.input_enabled = false
+	camera.target = truck
+	truck.drive_away(1.6)
+	await get_tree().create_timer(0.8).timeout
+	await hud.fade_to(1.0, "Driving to the village...", 0.6)
+	Game.advance_minutes(Game.TRAVEL_MINUTES)
+	await get_tree().create_timer(0.6).timeout
+	var m := MarketPanelScript.new()
+	m.home_requested.connect(drive_home)
+	hud.open_modal(m)
+	await hud.fade_to(0.0, "", 0.5)
+	Game.chore_event("market")
+
+
+func drive_home() -> void:
+	var m = hud.modal
+	var earned: int = m.earned if m else 0
+	await hud.fade_to(1.0, "Heading home...", 0.5)
+	hud.close_modal()
+	Game.advance_minutes(Game.TRAVEL_MINUTES)
+	await get_tree().create_timer(0.5).timeout
+	hud.fade_to(0.0, "", 0.6)
+	await truck.drive_back(1.6)
+	player.global_position = truck.STAND_POS + Vector3(-0.2, 0.05, 0.0)
+	player.visible = true
+	player.input_enabled = true
+	camera.target = player
+	var moved := Game.unload_purchases()
+	for id in moved:
+		Game.toast.emit("Unloaded %d %s" % [moved[id], Game.item_name(id)], id)
+	if earned > 0:
+		Game.toast.emit("Market trip: earned %d coins" % earned, "coin")
+	Game.clock_running = true
+	_on_trip = false
+
+
 # ---------- day cycle ----------
 func sleep(passed_out: bool) -> void:
 	if _sleeping:
@@ -375,6 +491,7 @@ func sleep(passed_out: bool) -> void:
 	plot.grow_day()
 	Game.start_next_day()
 	Game.clock_running = false
+	save_game()
 	player.global_position = WAKE_POS
 	player.velocity = Vector3.ZERO
 	await hud.fade_to(1.0, "Day %d" % Game.day, 0.2)

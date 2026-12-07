@@ -1,0 +1,176 @@
+extends Control
+## Village market: sell what's in the truck, buy seeds into the truck, drive home.
+
+signal home_requested
+
+var _sell_rows: VBoxContainer
+var _buy_rows: VBoxContainer
+var _meter: ProgressBar
+var _meter_label: Label
+var _coins: Label
+var _earned_label: Label
+var earned := 0
+var spent := 0
+var buttons := {} # for autotest: "sell_all", "sell:<id>", "buy5:<id>", "buy1:<id>", "home"
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var parts := UiKit.modal("Village Market", 1180)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	add_child(root)
+
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	top.add_child(UiKit.icon("coin", 40))
+	_coins = UiKit.label("", 30)
+	top.add_child(_coins)
+	var gap := Control.new()
+	gap.custom_minimum_size.x = 60
+	top.add_child(gap)
+	top.add_child(UiKit.icon("truck", 44))
+	_meter = UiKit.meter(0, Game.truck_capacity, 260)
+	top.add_child(_meter)
+	_meter_label = UiKit.label("", 24)
+	top.add_child(_meter_label)
+	body.add_child(top)
+
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 26)
+	body.add_child(cols)
+	cols.add_child(_column("Sell your harvest", "Prices today", true))
+	cols.add_child(_column("Seed stall", "Goes into your truck", false))
+
+	_earned_label = UiKit.label("", 22, UiKit.GOLD)
+	_earned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(_earned_label)
+
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	var home := UiKit.button("  Drive home", "green", 26, "truck")
+	home.pressed.connect(func(): home_requested.emit())
+	foot.add_child(home)
+	body.add_child(foot)
+	buttons["home"] = home
+
+	Game.cargo_changed.connect(_refresh)
+	Game.coins_changed.connect(_on_coins)
+	_refresh()
+
+
+func _on_coins(_c: int) -> void:
+	_refresh()
+
+
+func _column(title: String, sub: String, sell: bool) -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiKit.box(Color("fdf0da"), Color("e2c79f"), 18, 3, false, 18))
+	p.custom_minimum_size = Vector2(540, 380)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var h := HBoxContainer.new()
+	h.add_child(UiKit.icon("coin" if sell else "market", 34))
+	h.add_child(UiKit.label(title, 26))
+	v.add_child(h)
+	v.add_child(UiKit.label(sub, 17, UiKit.MUTED, false))
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 6)
+	v.add_child(rows)
+	if sell:
+		_sell_rows = rows
+		var all := UiKit.button("Sell everything", "gold", 22, "coin")
+		all.pressed.connect(_sell_everything)
+		all.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		v.add_child(all)
+		buttons["sell_all"] = all
+	else:
+		_buy_rows = rows
+	return p
+
+
+func _refresh() -> void:
+	if not is_inside_tree():
+		return
+	_coins.text = str(Game.coins)
+	_meter.max_value = Game.truck_capacity
+	_meter.value = Game.cargo_used()
+	_meter_label.text = "%d / %d" % [Game.cargo_used(), Game.truck_capacity]
+	_earned_label.text = "" if earned == 0 and spent == 0 else "Earned %d   ·   Spent %d" % [earned, spent]
+
+	for c in _sell_rows.get_children():
+		c.queue_free()
+	var any := false
+	for id in Game.PRODUCE:
+		var n := Game.cargo_count(id)
+		if n == 0:
+			continue
+		any = true
+		var price: int = Game.ITEMS[id].sell
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.add_child(UiKit.icon(id, 38))
+		var nl := UiKit.label("%s ×%d" % [Game.item_name(id), n], 22)
+		nl.custom_minimum_size.x = 200
+		row.add_child(nl)
+		var pl := UiKit.label("%d each" % price, 19, UiKit.MUTED, false)
+		pl.custom_minimum_size.x = 100
+		row.add_child(pl)
+		var b := UiKit.button("Sell  +%d" % (price * n), "gold", 18)
+		b.pressed.connect(func(): _sell(id, n))
+		row.add_child(b)
+		buttons["sell:" + id] = b
+		_sell_rows.add_child(row)
+	if not any:
+		_sell_rows.add_child(UiKit.label("Your truck has no produce.", 20, UiKit.MUTED, false))
+	buttons["sell_all"].disabled = not any
+
+	for c in _buy_rows.get_children():
+		c.queue_free()
+	for id in Game.SHOP:
+		var price: int = Game.ITEMS[id].buy
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.add_child(UiKit.icon(id, 38))
+		var nl := UiKit.label(Game.item_name(id), 22)
+		nl.custom_minimum_size.x = 170
+		row.add_child(nl)
+		var pl := UiKit.label("%d each" % price, 19, UiKit.MUTED, false)
+		pl.custom_minimum_size.x = 90
+		row.add_child(pl)
+		var in_truck := Game.cargo_count(id)
+		var tl := UiKit.label("in truck %d" % in_truck if in_truck > 0 else "", 17, UiKit.MUTED, false)
+		tl.custom_minimum_size.x = 80
+		row.add_child(tl)
+		for qty in [1, 5]:
+			var b := UiKit.button("+%d" % qty, "green" if qty == 5 else "tan", 18)
+			b.disabled = Game.coins < price * qty or Game.cargo_free() < qty
+			b.pressed.connect(func(): _buy(id, qty))
+			row.add_child(b)
+			buttons["buy%d:%s" % [qty, id]] = b
+		_buy_rows.add_child(row)
+
+
+func _sell(id: String, n: int) -> void:
+	var got := Game.sell_cargo(id, n)
+	if got > 0:
+		earned += got
+		Game.toast.emit("Sold %d %s  +%d" % [n, Game.item_name(id), got], "coin")
+	_refresh()
+
+
+func _sell_everything() -> void:
+	for id in Game.PRODUCE:
+		var n := Game.cargo_count(id)
+		if n > 0:
+			_sell(id, n)
+
+
+func _buy(id: String, n: int) -> void:
+	var price: int = Game.ITEMS[id].buy
+	var got := Game.buy_to_cargo(id, n)
+	if got > 0:
+		spent += got * price
+	_refresh()
