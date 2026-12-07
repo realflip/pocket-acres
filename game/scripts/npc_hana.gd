@@ -102,9 +102,9 @@ func conversation() -> Dictionary:
 
 
 func _daily_line() -> String:
-	if Game.feeder < Game.animals.size() and Game.minutes < 15 * 60:
+	if Game.feeder == 0 and Game.minutes < 15 * 60:
 		return "Morning! The hay feeder by the west fence looks empty. Bring hay in the wheelbarrow and click the feeder, or they'll go hungry tonight."
-	if Game.water < Game.animals.size() and Game.minutes < 15 * 60:
+	if Game.water == 0 and Game.minutes < 15 * 60:
 		return "The water trough just inside the gate is running low. Click it to refill it before tonight!"
 	if Game.eggs_waiting > 0:
 		return "I heard your hens clucking. There are fresh eggs waiting by the coop!"

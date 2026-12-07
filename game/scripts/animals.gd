@@ -316,9 +316,9 @@ func refresh() -> void:
 		var icon := ""
 		if c.kind == "cow" and a.product_ready:
 			icon = "milk"
-		elif Game.feeder < Game.animals.size():
+		elif Game.feeder == 0:
 			icon = "hay"
-		elif Game.water < Game.animals.size():
+		elif Game.water == 0:
 			icon = "water"
 		c.bubble.visible = icon != ""
 		if icon != "":
@@ -343,7 +343,7 @@ func refresh() -> void:
 	_water.visible = level > 0.0
 	_water.scale.y = 0.075 * maxf(level, 0.1)
 	_water.position = TROUGH + Vector3(0, 0.282 + 0.0375 * maxf(level, 0.1), 0)
-	_water_marker.visible = Game.water < n
+	_water_marker.visible = Game.water == 0
 	for h in _feeder_hay.get_children():
 		h.queue_free()
 	for i in mini(Game.feeder, n):
@@ -355,7 +355,7 @@ func refresh() -> void:
 		lump.material_override = _mat(Color("e9c15a") if i % 2 == 0 else Color("f2cf6a"))
 		lump.position = Vector3(0, 0.38, -0.36 + i * (0.72 / maxf(1, n - 1)))
 		_feeder_hay.add_child(lump)
-	_feeder_marker.visible = Game.feeder < n
+	_feeder_marker.visible = Game.feeder == 0
 
 
 # ---------- hit-testing & helpers ----------
