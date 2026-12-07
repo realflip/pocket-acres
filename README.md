@@ -1,0 +1,27 @@
+# Pocket Acres
+
+A cozy isometric farming sim made with **Godot 4.7** (Mobile renderer) for PC and mobile.
+
+## Folders
+| Folder | What's in it |
+|---|---|
+| `game/` | The Godot project — open `game/project.godot` |
+| `blender/` | Source farm scene (`pocket_acres_farm.blend`) |
+| `docs/` | Design doc and tools (HUD mockup script) |
+| `renders/` | Concept screenshots |
+
+## Run it
+Open `game/project.godot` in Godot 4.7 and press F5.
+Controls: WASD / left stick to walk, Shift to run, mouse wheel or +/- to zoom.
+
+## Updating the farm art
+1. Edit `blender/pocket_acres_farm.blend`.
+2. In Blender's Text Editor, run the `export_godot.py` text block. It writes `game/assets/farm/farm.glb`
+   (flattens procedural colours, clears the playable plot, adds `-colonly` collision boxes) and then reverts the file.
+3. Godot re-imports automatically.
+
+## Smoke test
+`Godot --path game -- --autotest=<folder>` walks the farmer around, saves screenshots and a position log, then quits.
+
+## Credits
+3D assets: Kenney (Nature Kit, CC0) and Quaternius (Ultimate Modular characters, Animals, CC0). See `game/assets/licenses/`.

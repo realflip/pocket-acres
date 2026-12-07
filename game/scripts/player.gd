@@ -1,0 +1,70 @@
+extends CharacterBody3D
+## The farmer. Walks relative to the isometric camera (W = up the screen).
+
+const WALK_SPEED := 3.0
+const RUN_SPEED := 5.0
+const GRAVITY := 20.0
+const TURN_SPEED := 12.0
+const MODEL_SCALE := 0.62
+
+# Isometric camera looks from +X,+Z toward -X,-Z, so "up the screen" on the ground is (-1, 0, -1).
+const SCREEN_UP := Vector3(-0.70710678, 0.0, -0.70710678)
+const SCREEN_RIGHT := Vector3(0.70710678, 0.0, -0.70710678)
+
+var model: Node3D
+var anim: AnimationPlayer
+var _current_anim := ""
+
+
+func _ready() -> void:
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.22
+	capsule.height = 1.1
+	shape.shape = capsule
+	shape.position.y = 0.55
+	add_child(shape)
+
+	model = load("res://assets/characters/Farmer_m.gltf").instantiate()
+	model.scale = Vector3.ONE * MODEL_SCALE
+	add_child(model)
+	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+	if anim:
+		for n in ["Idle", "Walk", "Run"]:
+			if anim.has_animation(n):
+				anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	_play("Idle")
+
+
+func _physics_process(delta: float) -> void:
+	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var dir := SCREEN_RIGHT * input.x + SCREEN_UP * -input.y
+	var running := Input.is_action_pressed("run")
+	var speed := RUN_SPEED if running else WALK_SPEED
+
+	velocity.x = dir.x * speed
+	velocity.z = dir.z * speed
+	if is_on_floor():
+		velocity.y = -0.1
+	else:
+		velocity.y -= GRAVITY * delta
+	move_and_slide()
+
+	if dir.length() > 0.1:
+		model.rotation.y = lerp_angle(model.rotation.y, atan2(dir.x, dir.z), TURN_SPEED * delta)
+		_play("Run" if running else "Walk")
+	else:
+		_play("Idle")
+
+
+## Ground position of the tile the farmer is facing (used by tools next milestone).
+func facing_point(distance: float = 0.6) -> Vector3:
+	var fwd := Vector3(sin(model.rotation.y), 0.0, cos(model.rotation.y))
+	return global_position + fwd * distance
+
+
+func _play(name: String) -> void:
+	if anim == null or name == _current_anim or not anim.has_animation(name):
+		return
+	_current_anim = name
+	anim.play(name, 0.15)

@@ -1,0 +1,65 @@
+# Pocket Acres — Game Design (v0.1)
+
+*A cozy isometric farming sim on one floating patch of land.*
+
+## Pitch
+You inherit a tiny farm that fits on a single floating island. Plant, tend and harvest crops, care for a few animals, sell your goods, and slowly grow the farm and your friendships with the neighbours. No fail states, no rush: a short, satisfying loop you can play in 10-minute sessions.
+
+## Pillars
+1. **Cozy & calm** – warm light, soft colours, no punishment. Crops never die; animals never leave.
+2. **Tactile** – every action has a little bounce, puff or sparkle.
+3. **Small but deep** – one island that keeps getting richer, not a giant map.
+4. **Plays anywhere** – PC (keyboard / controller) and mobile (touch joystick) from day one.
+
+## Art direction (locked)
+- Isometric orthographic camera, fixed angle (≈37° down, 45° around), zoomable.
+- Chunky low-poly diorama: grass slab on a layered soil base, cream backdrop.
+- Warm, saturated palette: barn red, golden wheat, fresh greens, cream and dark-shingle farmhouse.
+- UI: cream panels, brown outlines, rounded corners, Fredoka font (see `renders/` screenshots).
+- Reference: `renders/PocketAcres_01..04*.png`, farmhouse close-up.
+
+## Controls
+| Action | Keyboard | Controller | Touch (planned) |
+|---|---|---|---|
+| Walk | WASD / arrows | Left stick | Virtual joystick |
+| Run | Shift | B | Double-tap hold |
+| Use tool / interact | E / Space | A | Action button |
+| Select tool | 1–8 / mouse wheel* | LB / RB* | Tap hotbar |
+| Zoom | Mouse wheel / + − | — | Pinch |
+
+*When the hotbar exists, the mouse wheel switches to tools; zoom moves to Ctrl+wheel.
+
+## Core loop
+**Morning → work the land → sell → sleep.**
+1. Wake at 6:00 with full energy.
+2. Hoe soil → plant seeds → water daily → harvest when ripe.
+3. Drop goods in the shipping bin; they sell overnight.
+4. Spend coins at the shop: seeds, tool upgrades, animals, decorations.
+5. Sleep (or pass out at 2:00) → next day, crops grow.
+
+## Systems (first version)
+- **Day clock:** 6:00–2:00, 1 game-minute ≈ 0.7 s real time (one day ≈ 14 min).
+- **Energy:** 100 per day; tools cost 2–4; eating restores.
+- **Farm grid:** 0.5 m tiles on tillable soil. Tile states: grass → tilled → seeded → watered → growing stages → ripe.
+- **Crops (start):** Turnip (3 days), Carrot (4), Wheat (5, regrows), Pumpkin (8). Each has seed cost / sell price.
+- **Animals (milestone 3):** Chickens (eggs), cows (milk). Feed hay daily → friendship hearts → better products.
+- **Economy:** Shipping bin pays overnight; start with 500 coins.
+- **Save:** Auto-save each morning (JSON in user://).
+
+## Milestones
+| # | Name | Contents | Status |
+|---|---|---|---|
+| 1 | Walk the farm | Godot project, farm imported with collisions, farmer movement + anims, iso camera, lighting | ✅ done |
+| 2 | Crop loop | Tile grid on the plot, hoe/plant/water/harvest one crop, hotbar, day clock, sleep, inventory, simple HUD | next |
+| 3 | Sell & save | Shipping bin, coins, 4 crops, save/load, styled HUD from screenshots | |
+| 4 | Animals & neighbour | Chickens/cows, Hana + dialogue, chores list | |
+| 5 | Mobile | Touch joystick, action button, UI scaling, Android build | |
+| 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals, audio, VFX | |
+
+## Out of scope (for now)
+Combat, mining, multiplayer, romance, crafting trees, a second map.
+
+## Open questions
+- Character: keep the Quaternius farmer, or commission/make a cuter chibi farmer?
+- Seasons: 4 seasons × 28 days, or shorter (4 × 14) to suit short sessions?
+- Mobile monetisation (premium vs free + cosmetics) – affects UI decisions later.
