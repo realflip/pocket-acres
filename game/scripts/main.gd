@@ -19,6 +19,8 @@ const DialogueScript := preload("res://scripts/dialogue_panel.gd")
 const TitleScript := preload("res://scripts/title_screen.gd")
 const WheelbarrowScript := preload("res://scripts/wheelbarrow.gd")
 const TouchScript := preload("res://scripts/touch_controls.gd")
+const TutorialScript := preload("res://scripts/tutorial.gd")
+const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 const LONG_PRESS := 0.45 # seconds to hold a finger still to start a multi-select
 
 const BACKDROP_COLOR := Color("f4e7cb")
@@ -42,6 +44,8 @@ var truck: Node3D
 var animals: Node3D
 var barrow: Node3D
 var touch: CanvasLayer
+var tutorial: Node
+var _clock_before_pause := true
 ## Touch: a tap acts on release; holding still starts a drag-select.
 var _touch_down := false
 var _touch_t := 0.0
@@ -89,6 +93,7 @@ func _ready() -> void:
 	plot = PlotScript.new()
 	plot.name = "FarmPlot"
 	add_child(plot)
+	plot.harvested.connect(_on_harvested)
 
 	truck = TruckScript.new()
 	truck.name = "Truck"
@@ -125,10 +130,12 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.chore_clicked.connect(do_chore)
-	touch = TouchScript.new()
-	touch.name = "TouchControls"
-	touch.main = self
-	add_child(touch)
+	hud.settings_pressed.connect(open_settings)
+	_make_touch()
+	Settings.changed.connect(func():
+		if touch.enabled != Settings.touch_enabled():
+			touch.queue_free()
+			_make_touch())
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
 	if "--new-game" in OS.get_cmdline_user_args():
@@ -149,6 +156,10 @@ func _ready() -> void:
 	hana = HanaScript.new()
 	hana.name = "Hana"
 	add_child(hana)
+	tutorial = TutorialScript.new()
+	tutorial.name = "Tutorial"
+	tutorial.main = self
+	add_child(tutorial)
 
 	if Game.skip_title:
 		Game.skip_title = false
@@ -158,6 +169,13 @@ func _ready() -> void:
 
 
 # ---------- title screen ----------
+func _make_touch() -> void:
+	touch = TouchScript.new()
+	touch.name = "TouchControls"
+	touch.main = self
+	add_child(touch)
+
+
 func _show_title(loaded: bool) -> void:
 	Game.clock_running = false
 	player.input_enabled = false
@@ -170,6 +188,11 @@ func _show_title(loaded: bool) -> void:
 	var t := TitleScript.new()
 	t.continue_pressed.connect(func(): _start_playing(loaded))
 	t.new_game_pressed.connect(new_game)
+	t.settings_pressed.connect(func():
+		var p := SettingsPanelScript.new()
+		p.in_game = false
+		p.closed.connect(p.queue_free)
+		title_layer.add_child(p))
 	title_layer.add_child(t)
 
 
@@ -182,12 +205,51 @@ func _start_playing(loaded: bool) -> void:
 	camera.zoom = 7.5
 	player.input_enabled = true
 	Game.clock_running = true
+	Sfx.sync()
+	if Game.tutorial_step >= 0:
+		tutorial.start()
+		return
 	if loaded:
 		Game.toast.emit("Welcome back! Day %d" % Game.day, "sun")
 	else:
 		Game.toast.emit("Good morning! %s the field to farm." % click_word(), "sun")
 	if touch.enabled:
 		Game.toast.emit("Tip: long-press + drag to work many tiles at once", "hoe")
+
+
+# ---------- settings / pause ----------
+func _on_pause_key() -> void:
+	if hud.is_modal_open():
+		var m: Control = hud.modal
+		if m is SettingsPanelScript:
+			close_settings()
+		elif m.has_signal("closed"):
+			m.closed.emit()
+		return
+	open_settings()
+
+
+func open_settings() -> void:
+	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
+		return
+	cancel_jobs()
+	_clock_before_pause = Game.clock_running
+	Game.clock_running = false
+	var p := SettingsPanelScript.new()
+	p.closed.connect(close_settings)
+	p.replay_tutorial.connect(func():
+		close_settings()
+		tutorial.restart())
+	p.quit_to_title.connect(func():
+		save_game()
+		get_tree().reload_current_scene())
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
+func close_settings() -> void:
+	close_panels()
+	Game.clock_running = _clock_before_pause
 
 
 func new_game() -> void:
@@ -238,6 +300,9 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("pause") and not title_layer and not _sleeping and not _on_trip:
+		_on_pause_key()
+		return
 	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
 		return
 	if event is InputEventMouseButton:
@@ -399,6 +464,7 @@ func use_pressed() -> void:
 	var done: String = plot.use_item(_target, Game.selected_item())
 	if done != "":
 		player.do_action(plot.tile_center(_target))
+		_tile_fx(_target, done)
 
 
 # ---------- job queue ----------
@@ -483,10 +549,36 @@ func _process_jobs(delta: float) -> void:
 		cancel_jobs() # e.g. out of energy
 		return
 	player.do_action(c)
+	_tile_fx(t, done)
 	job_queue.pop_front()
 	_job_walk_tile = Vector2i(-99, -99)
 	_job_cooldown = 0.3
 	_refresh_markers()
+
+
+## Sound + particles for a finished tile action.
+func _tile_fx(t: Vector2i, act: String) -> void:
+	var c: Vector3 = plot.tile_center(t)
+	match act:
+		"till":
+			Sfx.play("till")
+			Vfx.dust(self, c, 12)
+		"water":
+			Sfx.play("water", -2.0)
+			Vfx.splash(self, c)
+		"plant":
+			Sfx.play("plant")
+			Vfx.leaves(self, c)
+		"clear":
+			Sfx.play("plant", -4.0, 0.15)
+			Vfx.dust(self, c, 6, Color("8fae5a"))
+		"harvest":
+			Sfx.play("harvest", -2.0)
+			Vfx.sparkle(self, c)
+
+
+func _on_harvested(t: Vector2i, item: String) -> void:
+	Vfx.float_text(self, plot.tile_center(t), "+1 " + Game.item_name(item))
 
 
 func _refresh_markers() -> void:
@@ -696,12 +788,18 @@ func _do_interact(t: Dictionary) -> void:
 			return
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
-			player.do_action(animals.position_of(t.id))
+			var apos: Vector3 = animals.position_of(t.id)
+			player.do_action(apos)
+			Sfx.play("moo" if a.kind == "cow" else "cluck", -4.0, 0.1)
 			var did := false
 			if Game.milk_cow(t.id):
 				Game.toast.emit("+1 Milk from %s" % a.name, "milk")
+				Sfx.play("milk")
+				Vfx.float_text(self, apos, "+1 Milk")
 				did = true
 			if Game.pet_animal(t.id):
+				Sfx.play("pet", -3.0)
+				Vfx.sparkle(self, apos, Color("ff9db5"), 10)
 				animals.heart_pop(t.id)
 				Game.toast.emit("%s loves the attention!" % a.name, "heart")
 				did = true
@@ -713,9 +811,11 @@ func _do_interact(t: Dictionary) -> void:
 				if why != "":
 					Game.toast.emit(why, "wheelbarrow")
 				else:
+					Sfx.play("barrow")
 					Game.toast.emit("Parked the wheelbarrow", "wheelbarrow")
 			else:
 				barrow.grab()
+				Sfx.play("barrow")
 				Game.toast.emit("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.BARROW_CAPACITY, "wheelbarrow")
 			return
 		"water":
@@ -723,6 +823,8 @@ func _do_interact(t: Dictionary) -> void:
 			if Game.water >= Game.animals.size():
 				Game.toast.emit("The water trough is already full", "water")
 			elif Game.refill_water():
+				Sfx.play("trough")
+				Vfx.splash(self, animals.TROUGH)
 				Game.toast.emit("Refilled the water trough", "water")
 		"feeder":
 			player.do_action(animals.FEEDER)
@@ -731,6 +833,8 @@ func _do_interact(t: Dictionary) -> void:
 			else:
 				var added := Game.fill_feeder()
 				if added > 0:
+					Sfx.play("hay")
+					Vfx.dust(self, animals.FEEDER + Vector3(0, 0.3, 0), 10, Color("e8c45a"))
 					Game.toast.emit("Added %d feed  (%d/%d)" % [added, Game.feeder, Game.animals.size()], "hay")
 				elif Game.cargo_count("hay") > 0:
 					Game.toast.emit("Your hay is in the truck. Unload it into the wheelbarrow", "wheelbarrow")
@@ -740,6 +844,9 @@ func _do_interact(t: Dictionary) -> void:
 			player.do_action(animals.COOP_EGGS)
 			var n := Game.collect_eggs()
 			if n > 0:
+				Sfx.play("eggs")
+				Vfx.sparkle(self, animals.COOP_EGGS, Color("fff3d6"), 8)
+				Vfx.float_text(self, animals.COOP_EGGS, "+%d Egg%s" % [n, "" if n == 1 else "s"])
 				Game.toast.emit("+%d Egg%s" % [n, "" if n == 1 else "s"], "egg")
 	animals.refresh()
 
@@ -793,6 +900,7 @@ func do_chore(kind: String) -> void:
 
 
 func open_dialogue() -> void:
+	Game.action_done.emit("talk", 1)
 	var conv: Dictionary = hana.conversation()
 	hana.look_toward(player.global_position)
 	hana.wave()
@@ -825,6 +933,7 @@ func _end_dialogue(conv: Dictionary) -> void:
 # ---------- truck & market ----------
 func open_truck() -> void:
 	player.face_toward(truck.position)
+	Game.action_done.emit("open_truck", 1)
 	var p := TruckPanelScript.new()
 	p.drive_requested.connect(drive_to_market)
 	p.closed.connect(close_panels)
@@ -847,6 +956,7 @@ func drive_to_market() -> void:
 	player.visible = false
 	player.input_enabled = false
 	camera.target = truck
+	Sfx.play("truck", 0.0, 0.03)
 	truck.drive_away(1.6)
 	await get_tree().create_timer(0.8).timeout
 	await hud.fade_to(1.0, "Driving to the village...", 0.6)
@@ -867,6 +977,7 @@ func drive_home() -> void:
 	Game.advance_minutes(Game.TRAVEL_MINUTES)
 	await get_tree().create_timer(0.5).timeout
 	hud.fade_to(0.0, "", 0.6)
+	Sfx.play("truck", -2.0, 0.03)
 	await truck.drive_back(1.6)
 	player.global_position = truck.STAND_POS + Vector3(-0.2, 0.05, 0.0)
 	player.visible = true
@@ -896,6 +1007,8 @@ func sleep(passed_out: bool) -> void:
 	player.input_enabled = false
 	hud.set_prompt("")
 	cursor.visible = false
+	Sfx.play("door", -2.0)
+	Sfx.play("sleep")
 	await hud.fade_to(1.0, "", 0.8)
 	plot.grow_day()
 	var report := Game.animals_overnight()
@@ -907,6 +1020,7 @@ func sleep(passed_out: bool) -> void:
 	player.velocity = Vector3.ZERO
 	await hud.fade_to(1.0, "Day %d" % Game.day, 0.2)
 	await get_tree().create_timer(0.9).timeout
+	Sfx.play("morning")
 	await hud.fade_to(0.0, "Day %d" % Game.day, 0.8)
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")

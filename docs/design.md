@@ -33,6 +33,7 @@ WASD moves; the mouse does the precise work (decided after playtesting M2 — li
 | Wheelbarrow grab/park | Q or click it | Y | CART button or tap it |
 | Use (keyboard-style) | E / Space | A | USE button |
 | Sleep | Click the farmhouse steps (or E there) | A at the steps | Tap steps |
+| Pause / settings | Esc or the gear button | Start | Gear button |
 
 Hovering a tile shows a white outline and a "Click: …" prompt with what will happen.
 Multi-select skips tiles where the tool does nothing and stops when seeds or energy run out.
@@ -76,7 +77,8 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 3 | Truck, market & save | Farm truck with cargo capacity, market trip (sell + buy seeds), wheat + pumpkin, produce basket, daily chores, autosave/load | ✅ done |
 | 4 | Animals & neighbour | Cows + hens wander the pen, trough feeding (hay/wheat), eggs + milk, petting hearts, Hana + dialogue, title screen + new game, hover tooltips | ✅ done |
 | 5 | Mobile | Touch joystick, USE/CART/zoom buttons, tap = click, long-press + drag select, pinch zoom, Android + Windows export presets (APK needs SDK setup, see docs/BUILDING.md) | ✅ done (build pending setup) |
-| 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals, audio, VFX | |
+| P1 | Feel & onboarding | 10-step first-day tutorial with Hana (card, 3D arrow, hotbar arrow, skippable, saved); sound effects, day/night music, birdsong + animal sounds (all synthesized placeholders, tools/synth_*.py); dust/splash/sparkle particles + floating "+1" text; settings/pause menu (volumes, fullscreen, touch mode, replay tutorial, save & quit); new farms start with a full feeder | ✅ done |
+| 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals | |
 
 ## Out of scope (for now)
 Combat, mining, multiplayer, romance, crafting trees, a second map.
@@ -84,4 +86,5 @@ Combat, mining, multiplayer, romance, crafting trees, a second map.
 ## Open questions
 - Character: keep the Quaternius farmer, or commission/make a cuter chibi farmer?
 - Seasons: 4 seasons × 28 days, or shorter (4 × 14) to suit short sessions?
+- Music: the synthesized loops are placeholders. Replace with a commissioned or licensed cozy soundtrack before release.
 - Mobile monetisation (premium vs free + cosmetics) – affects UI decisions later.

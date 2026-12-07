@@ -27,6 +27,7 @@ var _detours := 0
 var _detour_side := 1.0
 var _stuck_time := 0.0
 var _last_dist := INF
+var _step_t := 0.0
 
 
 func _ready() -> void:
@@ -92,6 +93,12 @@ func _physics_process(delta: float) -> void:
 	if dir.length() > 0.1:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(dir.x, dir.z), TURN_SPEED * delta)
 		_play("Run" if running else "Walk")
+		_step_t -= delta
+		if _step_t <= 0.0 and visible:
+			_step_t = 0.27 if running else 0.38
+			Sfx.step()
+			if running:
+				Vfx.dust(get_parent(), global_position, 3, Color("c9a77c"))
 	elif _action_lock <= 0.0:
 		_play("Idle")
 

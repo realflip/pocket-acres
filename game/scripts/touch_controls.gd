@@ -22,8 +22,7 @@ var _stick_vec := Vector2.ZERO
 
 func _ready() -> void:
 	layer = 12
-	enabled = DisplayServer.is_touchscreen_available() or OS.has_feature("mobile") \
-		or "--touch" in OS.get_cmdline_user_args()
+	enabled = Settings.touch_enabled()
 	visible = enabled
 	if not enabled:
 		set_process_input(false)

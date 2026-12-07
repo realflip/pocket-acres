@@ -1,0 +1,121 @@
+extends Control
+## Settings / pause window. Opened with Esc, the gear button, or from the title screen.
+## in_game adds Resume / Replay tutorial / Save & quit.
+
+signal closed
+signal quit_to_title
+signal replay_tutorial
+
+var in_game := true
+var buttons := {}
+var sliders := {}
+
+
+func _ready() -> void:
+	var parts := UiKit.modal("Paused" if in_game else "Settings", 620)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	add_child(root)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	body.add_child(_section("Sound"))
+	_slider(body, "master", "Volume", "volume")
+	_slider(body, "music", "Music", "music")
+	_slider(body, "sfx", "Sound effects", "sound")
+	_slider(body, "ambience", "Birds & animals", "nature")
+
+	body.add_child(_section("Display & controls"))
+	if not OS.has_feature("mobile"):
+		var fs := _row(body, "screen", "Fullscreen")
+		var fb := UiKit.button("On" if Settings.fullscreen else "Off", "green" if Settings.fullscreen else "tan", 22)
+		fb.custom_minimum_size = Vector2(150, 50)
+		fb.pressed.connect(func():
+			Settings.set_value("fullscreen", not Settings.fullscreen)
+			fb.text = "On" if Settings.fullscreen else "Off")
+		fs.add_child(fb)
+		buttons["fullscreen"] = fb
+	var tr := _row(body, "phone", "Touch controls")
+	var tb := UiKit.button(Settings.touch_mode.capitalize(), "tan", 22)
+	tb.custom_minimum_size = Vector2(150, 50)
+	tb.tooltip_text = "Auto shows the on-screen joystick on touch screens"
+	tb.pressed.connect(func():
+		var i: int = (Settings.TOUCH_MODES.find(Settings.touch_mode) + 1) % Settings.TOUCH_MODES.size()
+		Settings.set_value("touch_mode", Settings.TOUCH_MODES[i])
+		tb.text = Settings.touch_mode.capitalize())
+	tr.add_child(tb)
+	buttons["touch"] = tb
+
+	var gap := Control.new()
+	gap.custom_minimum_size.y = 6
+	body.add_child(gap)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	body.add_child(row)
+	if in_game:
+		var tut := UiKit.button("Replay tutorial", "tan", 22)
+		tut.pressed.connect(func(): replay_tutorial.emit())
+		row.add_child(tut)
+		buttons["tutorial"] = tut
+		var q := UiKit.button("Save & quit", "tan", 22)
+		q.pressed.connect(func(): quit_to_title.emit())
+		row.add_child(q)
+		buttons["quit"] = q
+	var done := UiKit.button("Resume" if in_game else "Done", "green", 24)
+	done.custom_minimum_size.x = 170
+	done.pressed.connect(func(): closed.emit())
+	row.add_child(done)
+	buttons["done"] = done
+
+
+func _section(text: String) -> Label:
+	var l := UiKit.label(text.to_upper(), 18, UiKit.MUTED)
+	return l
+
+
+func _row(body: VBoxContainer, icon: String, text: String) -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.add_child(UiKit.icon(icon, 36))
+	var l := UiKit.label(text, 24)
+	l.custom_minimum_size.x = 220
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(l)
+	body.add_child(h)
+	return h
+
+
+func _slider(body: VBoxContainer, key: String, text: String, icon: String) -> void:
+	var h := _row(body, icon, text)
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.05
+	s.value = Settings.get(key)
+	s.custom_minimum_size = Vector2(260, 44)
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.focus_mode = Control.FOCUS_NONE
+	var track := UiKit.box(Color("ecdcc4"), UiKit.BROWN, 10, 3, false, 0)
+	track.content_margin_top = 6
+	track.content_margin_bottom = 6
+	var fill := UiKit.box(Color("6cc24a"), UiKit.BROWN, 10, 3, false, 0)
+	fill.content_margin_top = 6
+	fill.content_margin_bottom = 6
+	s.add_theme_stylebox_override("slider", track)
+	s.add_theme_stylebox_override("grabber_area", fill)
+	s.add_theme_stylebox_override("grabber_area_highlight", fill)
+	var knob: Texture2D = load("res://ui/icons/slider_knob.png")
+	s.add_theme_icon_override("grabber", knob)
+	s.add_theme_icon_override("grabber_highlight", knob)
+	var pct := UiKit.label("%d%%" % roundi(s.value * 100), 20, UiKit.MUTED)
+	pct.custom_minimum_size.x = 64
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	s.value_changed.connect(func(v: float):
+		Settings.set_value(key, v)
+		pct.text = "%d%%" % roundi(v * 100)
+		if key != "music":
+			Sfx.play("bird0" if key == "ambience" else "select", -4.0, 0.02, 120))
+	h.add_child(s)
+	h.add_child(pct)
+	sliders[key] = s

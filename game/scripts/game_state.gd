@@ -12,6 +12,8 @@ signal hotbar_changed(slot: int)
 signal chores_changed
 signal toast(text: String, icon: String)
 signal sleep_requested(passed_out: bool)
+## Anything the player did (till, plant, pet, open_truck, talk...). The tutorial listens to this.
+signal action_done(kind: String, n: int)
 
 const SAVE_VERSION := 1
 const DAY_START := 6 * 60
@@ -108,6 +110,7 @@ var water := 6 # water units in the trough (1 per animal per night)
 var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236}
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
+var tutorial_step := 0 # -1 = finished/skipped
 var clock_running := true
 var save_path := "user://pocket_acres_save.json"
 var skip_title := false # set when restarting into a new game / by the autotest
@@ -130,7 +133,7 @@ func _default_animals() -> void:
 	}
 	for id in animals:
 		animals[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
-	feeder = 0
+	feeder = animals.size() # a new farm starts with the feeder full
 	water = animals.size()
 	eggs_waiting = 0
 
@@ -502,6 +505,7 @@ func chore_text(c: Dictionary) -> String:
 
 
 func chore_event(kind: String, n: int = 1) -> void:
+	action_done.emit(kind, n)
 	var changed := false
 	for c in chores:
 		if c.kind == kind and c.progress < c.target:
@@ -523,7 +527,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step,
 		"plot": plot_data,
 	}
 
@@ -575,6 +579,7 @@ func load_game() -> Dictionary:
 	var b: Dictionary = data.get("barrow", {})
 	barrow = {"held": bool(b.get("held", false)), "x": float(b.get("x", -2.9)), "z": float(b.get("z", 0.15)), "rot": float(b.get("rot", -0.5236))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
+	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	var h: Dictionary = data.get("hana", {})
 	hana = {"hearts": int(h.get("hearts", 0)), "talked": bool(h.get("talked", false)),
 		"gift_given": bool(h.get("gift_given", false)), "met": bool(h.get("met", false))}
@@ -609,6 +614,7 @@ func reset_all() -> void:
 	truck_capacity = 30
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
+	tutorial_step = 0
 	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236}
 	_default_animals()
 	_new_chores()

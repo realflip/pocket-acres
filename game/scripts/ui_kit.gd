@@ -102,6 +102,10 @@ static func button(text: String, style: String = "green", size: int = 22, icon_n
 	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
 		b.add_theme_color_override(c, fg)
 	b.add_theme_color_override("font_disabled_color", Color("a89a86"))
+	b.pressed.connect(func(): Sfx.play("click", -3.0))
+	b.mouse_entered.connect(func():
+		if not b.disabled:
+			Sfx.play("hover", -10.0, 0.04, 60))
 	if icon_name != "":
 		var path := "res://ui/icons/%s.png" % icon_name
 		if ResourceLoader.exists(path):

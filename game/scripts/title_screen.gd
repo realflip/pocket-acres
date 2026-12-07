@@ -3,6 +3,7 @@ extends Control
 
 signal continue_pressed
 signal new_game_pressed
+signal settings_pressed
 
 var buttons := {}
 
@@ -63,6 +64,12 @@ func _ready() -> void:
 	ng.pressed.connect(_on_new)
 	col.add_child(ng)
 	buttons["new"] = ng
+	var st := UiKit.button("Settings", "tan", 26)
+	st.custom_minimum_size = Vector2(240, 58)
+	st.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	st.pressed.connect(func(): settings_pressed.emit())
+	col.add_child(st)
+	buttons["settings"] = st
 	var quit := UiKit.button("Quit", "tan", 26)
 	quit.custom_minimum_size = Vector2(240, 58)
 	quit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -70,7 +77,7 @@ func _ready() -> void:
 	col.add_child(quit)
 	buttons["quit"] = quit
 
-	var credits := UiKit.label("3D assets: Kenney & Quaternius (CC0)  ·  Font: Fredoka (OFL)", 16, Color("fff7e8"), false)
+	var credits := UiKit.label("3D assets: Kenney & Quaternius (CC0)  ·  Font: Fredoka (OFL)  ·  Music & sounds: made for Pocket Acres", 16, Color("fff7e8"), false)
 	credits.add_theme_color_override("font_outline_color", UiKit.BROWN)
 	credits.add_theme_constant_override("outline_size", 6)
 	credits.anchor_left = 0.5

@@ -229,8 +229,17 @@ func _random_spot() -> Vector3:
 
 
 # ---------- behaviour ----------
+var _voice_t := 8.0
+
+
 func _process(delta: float) -> void:
 	_marker_t += delta
+	# Now and then someone in the pen says something.
+	_voice_t -= delta
+	if _voice_t <= 0.0:
+		_voice_t = _rng.randf_range(10.0, 22.0)
+		if Game.clock_running and Game.hour() >= 6.0 and Game.hour() < 20.0:
+			Sfx.play("moo" if _rng.randf() < 0.35 else "cluck", _rng.randf_range(-18.0, -12.0), 0.12)
 	_water_marker.position.y = TROUGH.y + 0.95 + sin(_marker_t * 3.0) * 0.08
 	_feeder_marker.position.y = FEEDER.y + 1.0 + sin(_marker_t * 3.0 + 1.0) * 0.08
 	for id in critters:

@@ -32,8 +32,18 @@ func _run() -> void:
 		await _run_look()
 		return
 	if "--cinematic" in OS.get_cmdline_user_args():
+		Game.tutorial_step = -1
 		await _run_cinematic()
 		return
+	if "--vfx" in OS.get_cmdline_user_args():
+		Game.tutorial_step = -1
+		await _run_vfx()
+		return
+	if "--phase1" in OS.get_cmdline_user_args():
+		await _run_phase1()
+		return
+	Game.tutorial_step = -1
+	Game.feeder = 0 # this run tests filling the feeder
 	await _frames(60)
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
@@ -134,6 +144,7 @@ func _run() -> void:
 
 # ---------- look run (with -- --look): overview + close-up screenshots ----------
 func _run_look() -> void:
+	Game.tutorial_step = -1
 	await _frames(40)
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
@@ -270,7 +281,152 @@ func _title_card() -> Control:
 
 
 # ---------- touch run (with -- --touch) ----------
+func _run_vfx() -> void:
+	await _frames(20)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(20)
+	main.hud.visible = false
+	main.camera.target = null
+	main.camera.zoom = 4.0
+	main.camera.size = 4.0
+	var c: Vector3 = main.plot.tile_center(Vector2i(1, 6))
+	main.camera._focus = c
+	main.player.global_position = c + Vector3(1.2, 0, 1.2)
+	await _frames(20)
+	for i in 2:
+		Vfx.dust(main, c + Vector3(0, 0, -1.0))
+		Vfx.splash(main, c + Vector3(0, 0, -0.3))
+		Vfx.leaves(main, c + Vector3(0, 0, 0.4))
+		Vfx.sparkle(main, c + Vector3(0, 0, 1.1))
+		Vfx.float_text(main, c + Vector3(-0.8, 0, 0.3), "+1 Turnip")
+		await _frames(7 if i == 0 else 14)
+		await _shot("v%d_effects" % i)
+		await _frames(40)
+	_finish()
+
+
+# ---------- phase 1: tutorial, settings, sound/VFX hooks ----------
+func _run_phase1() -> void:
+	await _frames(40)
+	var title = main.title_layer.get_child(0)
+	await _shot("p01_title")
+	title.settings_pressed.emit()
+	await _frames(15)
+	await _shot("p02_title_settings")
+	main.title_layer.get_child(main.title_layer.get_child_count() - 1).closed.emit()
+	await _frames(5)
+	title.continue_pressed.emit()
+	await _frames(30)
+	_log("tutorial active=%s step=%d" % [main.tutorial.is_active(), Game.tutorial_step])
+	await _shot("p03_tut_welcome")
+
+	# 1: walk
+	Input.action_press("move_down")
+	await _frames(50)
+	Input.action_release("move_down")
+	await _frames(60) # camera eases over to the field
+	_log("after walk step=%d" % Game.tutorial_step)
+	await _shot("p04_tut_till")
+
+	# 2: till one tile, grab the dust puff
+	await _click_tile(Vector2i(1, 5))
+	var guard := 0
+	while not main.plot.tiles[Vector2i(1, 5)].tilled and guard < 600:
+		guard += 1
+		await _frames(1)
+	await _frames(4)
+	await _shot("p05_vfx_till")
+	await _wait_idle()
+	_log("after till step=%d" % Game.tutorial_step)
+	# 3: till 4 more with shift-drag
+	await _drag(Vector2i(1, 6), Vector2i(1, 9), false)
+	await _wait_idle()
+	_log("after till x4 step=%d" % Game.tutorial_step)
+	await _shot("p06_tut_plant_slot_arrow")
+	# 4: plant
+	Game.select_slot(3)
+	await _drag(Vector2i(1, 5), Vector2i(1, 8), false)
+	await _wait_idle()
+	_log("after plant step=%d" % Game.tutorial_step)
+	# 5: water (grab a frame mid-splash)
+	Game.select_slot(1)
+	await _drag(Vector2i(1, 5), Vector2i(1, 8), false)
+	guard = 0
+	while not main.plot.tiles[Vector2i(1, 5)].watered and guard < 600:
+		guard += 1
+		await _frames(1)
+	await _frames(3)
+	await _shot("p07_vfx_water")
+	await _wait_idle()
+	_log("after water step=%d" % Game.tutorial_step)
+	await _frames(20)
+	await _shot("p08_tut_animals")
+	# 6: pet a cow
+	await _click_world(main.animals.position_of("cow_daisy"))
+	await _wait_interact()
+	await _shot("p09_vfx_pet")
+	_log("after pet step=%d" % Game.tutorial_step)
+	# 7: open the truck
+	await _click_world(main.truck.position)
+	await _wait_modal()
+	await _frames(10)
+	_log("after truck step=%d modal=%s" % [Game.tutorial_step, main.hud.is_modal_open()])
+	main.hud.modal.closed.emit()
+	await _frames(20)
+	await _shot("p10_tut_hana")
+	# 8: info -> Next
+	main.tutorial._next_btn.pressed.emit()
+	await _frames(20)
+	await _shot("p11_tut_bed")
+	# 9: sleep
+	main.sleep(false)
+	await _wait_sleep()
+	await _frames(100)
+	_log("morning step=%d active=%s" % [Game.tutorial_step, main.tutorial.is_active()])
+	await _shot("p12_tut_morning")
+	main.tutorial._next_btn.pressed.emit()
+	await _frames(10)
+	_log("tutorial done step=%d active=%s" % [Game.tutorial_step, main.tutorial.is_active()])
+
+	# Settings via Esc
+	var esc := InputEventAction.new()
+	esc.action = "pause"
+	esc.pressed = true
+	Input.parse_input_event(esc)
+	await _frames(15)
+	_log("esc -> modal=%s clock=%s" % [main.hud.is_modal_open(), Game.clock_running])
+	await _shot("p13_settings_pause")
+	main.hud.modal.sliders["music"].value = 0.3
+	await _frames(3)
+	_log("music setting=%.2f bus_db=%.1f" % [Settings.music, AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Music"))])
+	Input.parse_input_event(esc)
+	await _frames(10)
+	_log("esc again -> modal=%s clock=%s" % [main.hud.is_modal_open(), Game.clock_running])
+	Settings.set_value("music", 0.6)
+
+	# Harvest sparkles + floating text
+	_decorate_farm()
+	Game.select_slot(2)
+	main.player.global_position = main.plot.tile_center(Vector2i(3, 2)) + Vector3(0.9, -0.1, 0)
+	main.camera.zoom = 6.0
+	var ripe: Array[Vector2i] = []
+	for r in 12:
+		if main.plot.is_ripe(Vector2i(3, r)):
+			ripe.append(Vector2i(3, r))
+	main.start_jobs(ripe.slice(0, 3), "sickle")
+	guard = 0
+	while Game.count("turnip") + Game.count("carrot") + Game.count("wheat") + Game.count("pumpkin") == 0 and guard < 600:
+		guard += 1
+		await _frames(1)
+	await _frames(12)
+	await _shot("p14_vfx_harvest")
+	await _wait_idle()
+	_finish()
+
+
 func _run_touch() -> void:
+	Game.tutorial_step = -1
+	Game.feeder = 0 # this run tests filling the feeder
 	await _frames(60)
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(30)

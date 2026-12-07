@@ -3,6 +3,7 @@ extends Node3D
 ## Each tile: tilled -> (seeded) -> watered daily -> grows -> ripe -> harvest.
 
 signal tile_changed(tile: Vector2i)
+signal harvested(tile: Vector2i, item: String)
 
 const TILE := 0.5
 ## Bed top-left corner in Godot space (Blender x, -y). Bed soil top sits at y = 0.10.
@@ -118,7 +119,7 @@ func use_item(t: Vector2i, item: String) -> String:
 				d.crop = ""
 				d.age = 0
 			Game.add_item(item_id)
-			Game.toast.emit("+1 " + Game.item_name(item_id), item_id)
+			harvested.emit(t, item_id)
 			Game.chore_event("harvest")
 		"till":
 			if not Game.use_energy(Game.ITEMS.hoe.energy):

@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 signal chore_clicked(kind: String)
+signal settings_pressed
 ## On-screen display: day/time, energy, coins, hotbar, action prompt, toasts, sleep fade.
 
 const CREAM := Color("fff7e8")
@@ -52,6 +53,7 @@ func _ready() -> void:
 	_root = root
 	_build_clock(root)
 	_build_status(root)
+	_build_gear(root)
 	_build_chores(root)
 	_build_hotbar(root)
 	_build_prompt(root)
@@ -191,6 +193,28 @@ func _build_status(root: Control) -> void:
 	basket_box = VBoxContainer.new()
 	basket_box.add_theme_constant_override("separation", 4)
 	bp.add_child(basket_box)
+
+
+func _build_gear(root: Control) -> void:
+	var g := TextureButton.new()
+	g.texture_normal = load("res://ui/icons/gear.png")
+	g.ignore_texture_size = true
+	g.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	g.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	g.offset_left = -300
+	g.offset_right = -232
+	g.offset_top = 30
+	g.offset_bottom = 98
+	g.pivot_offset = Vector2(34, 34)
+	g.focus_mode = Control.FOCUS_NONE
+	g.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	g.pressed.connect(func():
+		Sfx.play("click", -3.0)
+		settings_pressed.emit())
+	g.mouse_entered.connect(func(): create_tween().tween_property(g, "scale", Vector2(1.08, 1.08), 0.08))
+	g.mouse_exited.connect(func(): create_tween().tween_property(g, "scale", Vector2.ONE, 0.08))
+	attach_tip(g, func(): return ["Settings", "Volume, fullscreen, touch controls, and save & quit.", "Esc"])
+	root.add_child(g)
 
 
 func _build_hotbar(root: Control) -> void:
@@ -334,6 +358,8 @@ func set_prompt(text: String, key: String = "E") -> void:
 
 
 func show_toast(text: String, icon: String) -> void:
+	if _is_problem(text):
+		Sfx.play("error", -6.0, 0.02, 300)
 	var p := _panel(30)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
@@ -350,6 +376,13 @@ func show_toast(text: String, icon: String) -> void:
 	tw.tween_callback(p.queue_free)
 	while toast_box.get_child_count() > 4:
 		toast_box.get_child(0).free()
+
+
+static func _is_problem(text: String) -> bool:
+	for w in ["Can't", "Nothing", "Out of", "No ", "Too ", "Not ", "Only "]:
+		if text.begins_with(w):
+			return true
+	return "too heavy" in text or "is full" in text or "are full" in text or "already full" in text or text.begins_with("Unload the")
 
 
 func fade_to(alpha: float, text: String = "", time: float = 0.6) -> void:
@@ -374,7 +407,7 @@ func _build_chores(root: Control) -> void:
 	p.position = Vector2(28, 166)
 	p.custom_minimum_size = Vector2(360, 0)
 	root.add_child(p)
-	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning. Click a chore and your farmer will head off to do it.", "Finish all three for +%d coins" % Game.CHORE_REWARD])
+	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning. Click a chore and the camera shows you where it's done.", "Finish all three for +%d coins" % Game.CHORE_REWARD])
 	chores_box = VBoxContainer.new()
 	chores_box.add_theme_constant_override("separation", 2)
 	p.add_child(chores_box)
@@ -439,6 +472,8 @@ func _update_basket() -> void:
 
 # ---------- modal windows ----------
 func open_modal(c: Control) -> void:
+	if not is_modal_open():
+		Sfx.play("open", -4.0)
 	close_modal()
 	modal = c
 	_root.add_child(c)
@@ -447,6 +482,7 @@ func open_modal(c: Control) -> void:
 
 func close_modal() -> void:
 	if modal and is_instance_valid(modal):
+		Sfx.play("close", -6.0)
 		modal.queue_free()
 	modal = null
 
