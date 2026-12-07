@@ -1,6 +1,5 @@
 # Godot
 game/.godot/
-game/export_presets.cfg
 game/builds/
 *.translation
 
@@ -12,3 +11,6 @@ game/builds/
 renders/autotest/
 renders/_*.png
 renders/raw_*.png
+
+# Exported builds
+builds/

@@ -23,13 +23,15 @@ WASD moves; the mouse does the precise work (decided after playtesting M2 — li
 
 | Action | Mouse + keyboard | Controller | Touch (planned) |
 |---|---|---|---|
-| Walk | WASD / arrows (or click the ground) | Left stick | Virtual joystick |
+| Walk | WASD / arrows (or click the ground) | Left stick | Virtual joystick (bottom-left) or tap the ground |
 | Run | Shift | B | — |
 | Act on one tile / object | Left-click it — farmer walks over and does it | A (tile in front) | Tap |
-| Act on many tiles | Shift + drag a box, release to start | — | Long-press + drag |
-| Cancel current job | Right-click or any WASD key | Move stick | Tap farmer |
+| Act on many tiles | Shift + drag a box, release to start | — | Long-press (hold still ~0.5 s) + drag, lift to start |
+| Cancel current job | Right-click or any WASD key | Move stick | Move the joystick |
 | Select tool | 1–7, mouse wheel, Tab, or click the hotbar | LB / RB | Tap hotbar |
-| Zoom | Ctrl + wheel / + − | D-pad up/down | Pinch |
+| Zoom | Ctrl + wheel / + − | D-pad up/down | Pinch, or the + / − buttons |
+| Wheelbarrow grab/park | Q or click it | Y | CART button or tap it |
+| Use (keyboard-style) | E / Space | A | USE button |
 | Sleep | Click the farmhouse steps (or E there) | A at the steps | Tap steps |
 
 Hovering a tile shows a white outline and a "Click: …" prompt with what will happen.
@@ -73,7 +75,7 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 2 | Crop loop | Tile grid on the plot, hoe/plant/water/harvest (turnip + carrot), hotbar, day clock + lighting, sleep, inventory, styled HUD | ✅ done |
 | 3 | Truck, market & save | Farm truck with cargo capacity, market trip (sell + buy seeds), wheat + pumpkin, produce basket, daily chores, autosave/load | ✅ done |
 | 4 | Animals & neighbour | Cows + hens wander the pen, trough feeding (hay/wheat), eggs + milk, petting hearts, Hana + dialogue, title screen + new game, hover tooltips | ✅ done |
-| 5 | Mobile | Touch joystick, tap = click, long-press drag, UI scaling, Android build | next |
+| 5 | Mobile | Touch joystick, USE/CART/zoom buttons, tap = click, long-press + drag select, pinch zoom, Android + Windows export presets (APK needs SDK setup, see docs/BUILDING.md) | ✅ done (build pending setup) |
 | 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals, audio, VFX | |
 
 ## Out of scope (for now)

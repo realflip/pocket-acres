@@ -25,6 +25,9 @@ func _ready() -> void:
 
 func _run() -> void:
 	main = get_tree().current_scene
+	if "--touch" in OS.get_cmdline_user_args():
+		await _run_touch()
+		return
 	await _frames(60)
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
@@ -121,6 +124,113 @@ func _run() -> void:
 	f.store_string("\n".join(log_lines))
 	f.close()
 	get_tree().quit()
+
+
+# ---------- touch run (with -- --touch) ----------
+func _run_touch() -> void:
+	await _frames(60)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(30)
+	main.camera.zoom = 7.0
+	_log("touch enabled=%s" % main.touch.enabled)
+	await _shot("t01_touch_ui")
+
+	# Joystick: push right for ~1 s.
+	var c: Vector2 = main.touch.stick_base.get_global_rect().get_center()
+	var p0: Vector3 = main.player.global_position
+	_touch(0, c, true)
+	await _frames(2)
+	for i in 10:
+		_drag_touch(0, c + Vector2(10.0 * (i + 1), 0))
+		await _frames(1)
+	await _frames(8)
+	await _shot("t02_joystick")
+	await _frames(40)
+	_touch(0, c + Vector2(100, 0), false)
+	await _frames(10)
+	var d: Vector3 = main.player.global_position - p0
+	_log("joystick moved %.2f (screen-right means +x,-z: %.2f, %.2f)" % [d.length(), d.x, d.z])
+
+	# Walk to the field, then tap one tile with the hoe.
+	main.camera.focus_on(main.plot.tile_center(Vector2i(3, 2)), 2.0)
+	await _frames(60)
+	await _click_world(main.plot.tile_center(Vector2i(3, 2)) + Vector3(0.9, 0, 0))
+	await _wait_idle()
+	Game.select_slot(0)
+	await _tap_world(main.plot.tile_center(Vector2i(3, 0)))
+	await _wait_idle()
+	_log("tap tilled (3,0): %s prompt key=%s" % [main.plot.tiles[Vector2i(3, 0)].tilled, main.hud.prompt_key.text])
+
+	# Long-press + drag over a 2x3 box.
+	var a := _vp(main.plot.tile_center(Vector2i(2, 1)))
+	var b := _vp(main.plot.tile_center(Vector2i(3, 3)))
+	_touch(0, a, true)
+	await _frames(40) # hold still -> selection starts
+	for i in 8:
+		_drag_touch(0, a.lerp(b, (i + 1) / 8.0))
+		await _frames(2)
+	await _shot("t03_longpress_select")
+	_log("selecting=%s prompt='%s %s'" % [main._selecting, main.hud.prompt_key.text, main.hud.prompt_label.text])
+	_touch(0, b, false)
+	await _frames(3)
+	await _wait_idle()
+	_log("long-press tilled: %d" % _count("tilled"))
+
+	# Pinch out to zoom in.
+	var z0: float = main.camera.zoom
+	var mid := Vector2(960, 540)
+	_touch(0, mid - Vector2(60, 0), true)
+	_touch(1, mid + Vector2(60, 0), true)
+	await _frames(2)
+	for i in 10:
+		_drag_touch(1, mid + Vector2(60 + 20 * (i + 1), 0))
+		await _frames(1)
+	_touch(1, mid + Vector2(260, 0), false)
+	_touch(0, mid - Vector2(60, 0), false)
+	await _frames(10)
+	_log("pinch zoom %.2f -> %.2f (tilled still %d)" % [z0, main.camera.zoom, _count("tilled")])
+
+	# Zoom-out button + CART button (grab the wheelbarrow when next to it).
+	var z1: float = main.camera.zoom
+	_touch(0, main.touch.buttons["zoom_out"].get_global_rect().get_center(), true)
+	_touch(0, main.touch.buttons["zoom_out"].get_global_rect().get_center(), false)
+	await _frames(10)
+	_log("zoom button %.2f -> %.2f" % [z1, main.camera.zoom])
+	main.camera.zoom = 7.0
+	await _frames(30)
+	await _shot("t04_after")
+
+	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
+	f.store_string("\n".join(log_lines))
+	f.close()
+	get_tree().quit()
+
+
+func _vp(world: Vector3) -> Vector2:
+	return main.camera.unproject_position(world)
+
+
+func _touch(index: int, vp_pos: Vector2, pressed: bool) -> void:
+	var ev := InputEventScreenTouch.new()
+	ev.index = index
+	ev.pressed = pressed
+	ev.position = get_viewport().get_screen_transform() * vp_pos
+	Input.parse_input_event(ev)
+
+
+func _drag_touch(index: int, vp_pos: Vector2) -> void:
+	var ev := InputEventScreenDrag.new()
+	ev.index = index
+	ev.position = get_viewport().get_screen_transform() * vp_pos
+	Input.parse_input_event(ev)
+
+
+func _tap_world(world: Vector3) -> void:
+	var p := _vp(world)
+	_touch(0, p, true)
+	await _frames(4)
+	_touch(0, p, false)
+	await _frames(4)
 
 
 func _wait_modal() -> void:

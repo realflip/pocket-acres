@@ -18,6 +18,8 @@ const HanaScript := preload("res://scripts/npc_hana.gd")
 const DialogueScript := preload("res://scripts/dialogue_panel.gd")
 const TitleScript := preload("res://scripts/title_screen.gd")
 const WheelbarrowScript := preload("res://scripts/wheelbarrow.gd")
+const TouchScript := preload("res://scripts/touch_controls.gd")
+const LONG_PRESS := 0.45 # seconds to hold a finger still to start a multi-select
 
 const BACKDROP_COLOR := Color("f4e7cb")
 const AMBIENT_COLOR := Color("fff1dc")
@@ -39,6 +41,13 @@ var hud: CanvasLayer
 var truck: Node3D
 var animals: Node3D
 var barrow: Node3D
+var touch: CanvasLayer
+## Touch: a tap acts on release; holding still starts a drag-select.
+var _touch_down := false
+var _touch_t := 0.0
+var _touch_start := Vector2.ZERO
+var _touch_moved := false
+var _touch_long := false
 var hana: Node3D
 var title_layer: CanvasLayer
 var _title_t := 0.0
@@ -114,6 +123,10 @@ func _ready() -> void:
 	hud.name = "HUD"
 	add_child(hud)
 	hud.chore_clicked.connect(do_chore)
+	touch = TouchScript.new()
+	touch.name = "TouchControls"
+	touch.main = self
+	add_child(touch)
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
 	if "--new-game" in OS.get_cmdline_user_args():
@@ -170,7 +183,9 @@ func _start_playing(loaded: bool) -> void:
 	if loaded:
 		Game.toast.emit("Welcome back! Day %d" % Game.day, "sun")
 	else:
-		Game.toast.emit("Good morning! Click the field to farm.", "sun")
+		Game.toast.emit("Good morning! %s the field to farm." % click_word(), "sun")
+	if touch.enabled:
+		Game.toast.emit("Tip: long-press + drag to work many tiles at once", "hoe")
 
 
 func new_game() -> void:
@@ -202,6 +217,7 @@ func _process(delta: float) -> void:
 		hud.set_prompt("")
 		return
 	_update_mouse_ground()
+	_process_touch_hold(delta)
 	_process_jobs(delta)
 	_update_target()
 
@@ -210,6 +226,8 @@ func _process(delta: float) -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		_mouse_pos = event.position
+		if _touch_down and not _touch_long and event.position.distance_to(_touch_start) > 24.0:
+			_touch_moved = true
 		if _selecting:
 			_update_mouse_ground()
 			if _mouse_ground != Vector3.INF:
@@ -224,6 +242,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_mouse_pos = event.position
 		_update_mouse_ground()
 		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.device == -1: # a finger (mouse emulated from touch)
+				_on_touch_button(event.pressed)
+				return
 			if event.pressed:
 				_on_left_press(event.shift_pressed)
 			elif _selecting:
@@ -287,6 +308,52 @@ func _on_left_press(shift: bool) -> void:
 		# Plain click on the ground: walk there.
 		cancel_jobs()
 		go_to(_mouse_ground, 0.15)
+
+
+# ---------- touch ----------
+func _on_touch_button(pressed: bool) -> void:
+	if pressed:
+		_touch_down = true
+		_touch_t = 0.0
+		_touch_start = _mouse_pos
+		_touch_moved = false
+		_touch_long = false
+		return
+	if not _touch_down:
+		return
+	_touch_down = false
+	if _touch_long and _selecting:
+		_on_select_release()
+	elif not _touch_moved and not _touch_long:
+		_on_left_press(false) # a tap = a click
+	_touch_long = false
+
+
+func _process_touch_hold(delta: float) -> void:
+	if not _touch_down or _touch_moved or _touch_long:
+		return
+	_touch_t += delta
+	if _touch_t >= LONG_PRESS and _mouse_ground != Vector3.INF:
+		_touch_long = true
+		camera.release()
+		_selecting = true
+		_sel_a = plot.world_to_tile_raw(_mouse_ground)
+		_sel_b = _sel_a
+		_refresh_markers()
+		Input.vibrate_handheld(25)
+
+
+## Two fingers down (pinch): forget the pending tap / selection.
+func cancel_touch() -> void:
+	_touch_down = false
+	_touch_long = false
+	if _selecting:
+		_selecting = false
+		_refresh_markers()
+
+
+func click_word() -> String:
+	return "Tap" if touch and touch.enabled else "Click"
 
 
 func _on_select_release() -> void:
@@ -465,22 +532,22 @@ func _update_target() -> void:
 				n += 1
 				act = a
 		var verb := _prompt_text(act, item) if act != "" else "Nothing to do on"
-		hud.set_prompt("%s %d tile%s" % [verb, n, "" if n == 1 else "s"], "Release")
+		hud.set_prompt("%s %d tile%s" % [verb, n, "" if n == 1 else "s"], "Lift" if touch.enabled else "Release")
 		return
 	if plot.has_tile(hover_tile):
 		var act: String = plot.action_for(hover_tile, item)
 		_show_cursor(hover_tile, act != "")
-		hud.set_prompt(_prompt_text(act, item), "Click")
+		hud.set_prompt(_prompt_text(act, item), click_word())
 		return
 	if _mouse_ground != Vector3.INF:
 		var thing := _thing_at(_mouse_ground)
 		if not thing.is_empty():
 			cursor.visible = false
-			hud.set_prompt(_thing_prompt(thing), "Click")
+			hud.set_prompt(_thing_prompt(thing), click_word())
 			return
 	if _mouse_ground != Vector3.INF and truck.hit(_mouse_ground):
 		cursor.visible = false
-		hud.set_prompt("Farm truck (%d/%d)" % [Game.cargo_used(), Game.truck_capacity], "Click")
+		hud.set_prompt("Farm truck (%d/%d)" % [Game.cargo_used(), Game.truck_capacity], click_word())
 		return
 	if truck.near(player.global_position):
 		cursor.visible = false
@@ -488,7 +555,7 @@ func _update_target() -> void:
 		return
 	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
 		cursor.visible = false
-		hud.set_prompt("Go to bed", "Click")
+		hud.set_prompt("Go to bed", click_word())
 		return
 	if _near_door():
 		cursor.visible = false
@@ -712,7 +779,7 @@ func do_chore(kind: String) -> void:
 			icon = "milk" if kind == "milk" else "heart"
 		"till", "plant", "water", "harvest":
 			spot = plot.tile_center(Vector2i(2, 6))
-			hint = "Your field. Shift + drag to %s lots of tiles at once" % kind
+			hint = "Your field. %s to %s lots of tiles at once" % ["Long-press + drag" if touch.enabled else "Shift + drag", kind]
 			icon = {"till": "hoe", "plant": "seed_turnip", "water": "can", "harvest": "sickle"}[kind]
 		"load", "market":
 			spot = truck.position
