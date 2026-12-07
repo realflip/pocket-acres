@@ -19,7 +19,9 @@ const EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0
 
 var critters := {} # id -> Critter
 var _eggs: Node3D
-var _trough_fill: MeshInstance3D
+var _trough_hay: Node3D
+var _trough_marker: Sprite3D
+var _marker_t := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -69,16 +71,28 @@ func _ready() -> void:
 
 	_eggs = Node3D.new()
 	add_child(_eggs)
-	_trough_fill = MeshInstance3D.new()
-	var tm := BoxMesh.new()
-	tm.size = Vector3(0.98, 0.06, 0.24)
-	_trough_fill.mesh = tm
-	var hm := StandardMaterial3D.new()
-	hm.albedo_color = Color("e9c15a")
-	hm.roughness = 0.9
-	_trough_fill.material_override = hm
-	_trough_fill.position = TROUGH + Vector3(0, 0.27, 0)
-	add_child(_trough_fill)
+	# Feeding trough: dark empty inside + one hay lump per unit of feed.
+	var inside := MeshInstance3D.new()
+	var im := BoxMesh.new()
+	im.size = Vector3(0.98, 0.012, 0.24)
+	inside.mesh = im
+	var dm := StandardMaterial3D.new()
+	dm.albedo_color = Color("6b4528")
+	dm.roughness = 1.0
+	inside.material_override = dm
+	inside.position = TROUGH + Vector3(0, 0.278, 0)
+	add_child(inside)
+	_trough_hay = Node3D.new()
+	add_child(_trough_hay)
+	# Bobbing "put hay here" marker while the trough isn't full.
+	_trough_marker = Sprite3D.new()
+	_trough_marker.texture = load("res://ui/icons/hay.png")
+	_trough_marker.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_trough_marker.pixel_size = 0.0042
+	_trough_marker.no_depth_test = true
+	_trough_marker.render_priority = 5
+	_trough_marker.position = TROUGH + Vector3(0, 0.95, 0)
+	add_child(_trough_marker)
 	refresh()
 
 
@@ -149,6 +163,9 @@ func _random_spot() -> Vector3:
 
 # ---------- behaviour ----------
 func _process(delta: float) -> void:
+	_marker_t += delta
+	if _trough_marker.visible:
+		_trough_marker.position.y = TROUGH.y + 0.95 + sin(_marker_t * 3.0) * 0.08
 	for id in critters:
 		var c: Critter = critters[id]
 		c.t += delta
@@ -252,8 +269,23 @@ func refresh() -> void:
 		egg.position = EGG_SPOTS[i] + Vector3(0, 0.05, 0)
 		egg.rotation.z = 0.3 * (i % 2)
 		_eggs.add_child(egg)
-	_trough_fill.visible = Game.trough > 0
-	_trough_fill.scale.y = 0.4 + 0.6 * clampf(float(Game.trough) / Game.animals.size(), 0.0, 1.0)
+	for h in _trough_hay.get_children():
+		h.queue_free()
+	var n := Game.animals.size()
+	for i in mini(Game.trough, n):
+		var lump := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.1
+		sm.height = 0.12
+		lump.mesh = sm
+		var hm := StandardMaterial3D.new()
+		hm.albedo_color = Color("e9c15a") if i % 2 == 0 else Color("f2cf6a")
+		hm.roughness = 0.9
+		lump.material_override = hm
+		lump.position = TROUGH + Vector3(-0.41 + i * (0.82 / maxf(1, n - 1)), 0.3, 0.0)
+		lump.scale = Vector3(1.0, 0.8, 1.0)
+		_trough_hay.add_child(lump)
+	_trough_marker.visible = Game.trough < n
 
 
 # ---------- hit-testing & helpers ----------

@@ -1,4 +1,6 @@
 extends CanvasLayer
+
+signal chore_clicked(kind: String)
 ## On-screen display: day/time, energy, coins, hotbar, action prompt, toasts, sleep fade.
 
 const CREAM := Color("fff7e8")
@@ -372,7 +374,7 @@ func _build_chores(root: Control) -> void:
 	p.position = Vector2(28, 166)
 	p.custom_minimum_size = Vector2(360, 0)
 	root.add_child(p)
-	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning.", "Finish all three for +%d coins" % Game.CHORE_REWARD])
+	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning. Click a chore and your farmer will head off to do it.", "Finish all three for +%d coins" % Game.CHORE_REWARD])
 	chores_box = VBoxContainer.new()
 	chores_box.add_theme_constant_override("separation", 2)
 	p.add_child(chores_box)
@@ -386,6 +388,16 @@ func _update_chores() -> void:
 		var done: bool = c.progress >= c.target
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
+		if not done:
+			# Click a chore and the farmer heads off to do it.
+			var kind: String = c.kind
+			row.mouse_filter = Control.MOUSE_FILTER_STOP
+			row.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+			row.gui_input.connect(func(e: InputEvent):
+				if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+					chore_clicked.emit(kind))
+			row.mouse_entered.connect(func(): row.modulate = Color(1.0, 0.85, 0.55))
+			row.mouse_exited.connect(func(): row.modulate = Color.WHITE)
 		row.add_child(_icon("check" if done else Game.CHORE_POOL[c.kind].icon, 28))
 		var l := _label(Game.chore_text(c), 21, Color("9b8a78") if done else DARK, not done)
 		l.custom_minimum_size.x = 240

@@ -111,6 +111,7 @@ func _ready() -> void:
 	hud = HudScript.new()
 	hud.name = "HUD"
 	add_child(hud)
+	hud.chore_clicked.connect(do_chore)
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
 	if "--new-game" in OS.get_cmdline_user_args():
@@ -628,6 +629,54 @@ func _do_interact(t: Dictionary) -> void:
 			if n > 0:
 				Game.toast.emit("+%d Egg%s" % [n, "" if n == 1 else "s"], "egg")
 	animals.refresh()
+
+
+## Clicking a chore in the HUD: pick the right tool and/or walk to where it's done.
+func do_chore(kind: String) -> void:
+	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
+		return
+	cancel_jobs()
+	match kind:
+		"feed":
+			_begin_interact({"kind": "trough", "id": ""})
+			if Game.count("hay") + Game.count("wheat") == 0:
+				Game.toast.emit("You'll need hay (market) or wheat for the trough", "hay")
+		"eggs":
+			if Game.eggs_waiting > 0:
+				_begin_interact({"kind": "eggs", "id": ""})
+			else:
+				Game.toast.emit("No eggs yet. Fed hens lay overnight", "egg")
+		"milk", "pet":
+			var best := ""
+			var best_d := INF
+			for id in Game.animals:
+				var a: Dictionary = Game.animals[id]
+				var ok: bool = (a.kind == "cow" and a.product_ready) if kind == "milk" else not a.petted
+				if ok:
+					var d := _flat(animals.position_of(id) - player.global_position)
+					if d < best_d:
+						best_d = d
+						best = id
+			if best != "":
+				_begin_interact({"kind": "animal", "id": best})
+			else:
+				Game.toast.emit("No cow is ready yet. Feed them tonight!" if kind == "milk" else "Everyone has been petted today", "heart")
+		"till", "plant", "water", "harvest":
+			var slot: int = {"till": 0, "water": 1, "harvest": 2}.get(kind, -1)
+			if kind == "plant":
+				for i in Game.HOTBAR.size():
+					if Game.ITEMS.get(Game.HOTBAR[i], {}).has("plants") and Game.count(Game.HOTBAR[i]) > 0:
+						slot = i
+						break
+				if slot < 0:
+					Game.toast.emit("No seeds! Buy some at the market", "seed_turnip")
+			if slot >= 0:
+				Game.select_slot(slot)
+			go_to(plot.tile_center(Vector2i(3, 6)) + Vector3(0.7, 0, 0), 0.3)
+			Game.toast.emit("Shift + drag over the field to %s lots of tiles at once" % kind, Game.HOTBAR[maxi(slot, 0)])
+		"load", "market":
+			_going_to_truck = true
+			go_to(truck.STAND_POS, 0.3)
 
 
 func open_dialogue() -> void:

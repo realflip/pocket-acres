@@ -46,11 +46,20 @@ func _run() -> void:
 	await _frames(10)
 	_log("hana met=%s hearts=%d hay=%d" % [Game.hana.met, Game.hana.hearts, Game.count("hay")])
 
-	# Fill the trough (the farmer has to go through the pen gate).
-	await _click_world(main.animals.TROUGH)
+	# Empty trough shows a floating hay marker; then use the chore shortcut to feed.
+	main.camera.target = null
+	main.camera._focus = main.animals.TROUGH + Vector3(0.6, 0, 0.6)
+	await _frames(20)
+	await _shot("03a_trough_empty")
+	main.camera.target = main.player
+	main.do_chore("feed")
 	await _wait_interact()
 	_log("trough=%d hay=%d player=%s in_pen=%s" % [Game.trough, Game.count("hay"), main.player.global_position, main.animals.in_pen(main.player.global_position)])
+	main.camera.target = null
+	main.camera._focus = main.animals.TROUGH + Vector3(0.6, 0, 0.6)
+	await _frames(20)
 	await _shot("03_trough_filled")
+	main.camera.target = main.player
 
 	# Pet a hen and a cow.
 	for id in ["hen_pip", "cow_daisy"]:
