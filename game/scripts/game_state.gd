@@ -24,9 +24,9 @@ const MARKET_CLOSE := 17 * 60
 const TRAVEL_MINUTES := 60
 
 const ITEMS := {
-	"hoe": {"name": "Hoe", "energy": 2},
-	"can": {"name": "Watering Can", "energy": 1},
-	"sickle": {"name": "Sickle", "energy": 0},
+	"hoe": {"name": "Hoe", "energy": 2, "desc": "Breaks up soil so you can plant seeds in it."},
+	"can": {"name": "Watering Can", "energy": 1, "desc": "Water crops every day. Watered crops grow overnight."},
+	"sickle": {"name": "Sickle", "energy": 0, "desc": "Harvests ripe crops and clears plants you don't want."},
 	"seed_turnip": {"name": "Turnip Seeds", "plants": "turnip", "buy": 15},
 	"seed_carrot": {"name": "Carrot Seeds", "plants": "carrot", "buy": 25},
 	"seed_wheat": {"name": "Wheat Seeds", "plants": "wheat", "buy": 20},
@@ -35,6 +35,9 @@ const ITEMS := {
 	"carrot": {"name": "Carrot", "sell": 50},
 	"wheat": {"name": "Wheat", "sell": 30},
 	"pumpkin": {"name": "Pumpkin", "sell": 120},
+	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
+	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
+	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed. Put it in the trough: one per animal per day. Wheat works too."},
 }
 
 ## days = watered days to ripen. regrow = days to ripen again after harvest (0 = replant).
@@ -65,8 +68,9 @@ const CROPS := {
 
 const HOTBAR := ["hoe", "can", "sickle", "seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin"]
 const TOOLS := ["hoe", "can", "sickle"]
-const PRODUCE := ["turnip", "carrot", "wheat", "pumpkin"]
-const SHOP := ["seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin"]
+const PRODUCE := ["turnip", "carrot", "wheat", "pumpkin", "egg", "milk"]
+const SHOP := ["seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin", "hay"]
+const FEED := ["hay", "wheat"] # what the trough accepts, in order of preference
 
 const CHORE_POOL := {
 	"till": {"text": "Till %d tiles", "icon": "hoe", "n": [4, 8]},
@@ -75,6 +79,10 @@ const CHORE_POOL := {
 	"harvest": {"text": "Harvest %d crops", "icon": "turnip", "n": [3, 8]},
 	"load": {"text": "Load %d items in the truck", "icon": "truck", "n": [4, 10]},
 	"market": {"text": "Visit the market", "icon": "market", "n": [1, 1]},
+	"feed": {"text": "Feed the animals", "icon": "hay", "n": [1, 1]},
+	"eggs": {"text": "Collect %d eggs", "icon": "egg", "n": [2, 4]},
+	"milk": {"text": "Milk a cow", "icon": "milk", "n": [1, 1]},
+	"pet": {"text": "Pet %d animals", "icon": "heart", "n": [2, 4]},
 }
 const CHORE_REWARD := 50
 
@@ -88,13 +96,106 @@ var truck_capacity := 30
 var selected_slot := 0
 var chores: Array = [] # [{kind, target, progress}]
 var chores_rewarded := false
+## Animals: id -> {"kind", "name", "hearts" (0-50, 10 per heart), "fed", "petted", "product_ready"}
+var animals := {}
+var trough := 0 # feed units in the trough
+var eggs_waiting := 0 # eggs on the ground by the coop
+var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var clock_running := true
 var save_path := "user://pocket_acres_save.json"
+var skip_title := false # set when restarting into a new game / by the autotest
 var _acc := 0.0
 
 
 func _ready() -> void:
 	_new_chores()
+	_default_animals()
+
+
+func _default_animals() -> void:
+	animals = {
+		"cow_daisy": {"kind": "cow", "name": "Daisy"},
+		"cow_bella": {"kind": "cow", "name": "Bella"},
+		"hen_pip": {"kind": "chicken", "name": "Pip"},
+		"hen_clucky": {"kind": "chicken", "name": "Clucky"},
+		"hen_maple": {"kind": "chicken", "name": "Maple"},
+		"hen_nugget": {"kind": "chicken", "name": "Nugget"},
+	}
+	for id in animals:
+		animals[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
+	trough = 0
+	eggs_waiting = 0
+
+
+func hearts_of(id: String) -> int:
+	return int(animals[id].hearts) / 10
+
+
+## Fill the trough from the inventory (hay first, then wheat). Returns units added.
+func fill_trough() -> int:
+	var need := animals.size() - trough
+	var added := 0
+	for f in FEED:
+		var n := mini(need - added, count(f))
+		if n > 0:
+			remove_item(f, n)
+			added += n
+	trough += added
+	if trough >= animals.size():
+		chore_event("feed")
+	return added
+
+
+func pet_animal(id: String) -> bool:
+	var a: Dictionary = animals[id]
+	if a.petted:
+		return false
+	a.petted = true
+	a.hearts = mini(50, a.hearts + 3)
+	chore_event("pet")
+	return true
+
+
+func milk_cow(id: String) -> bool:
+	var a: Dictionary = animals[id]
+	if a.kind != "cow" or not a.product_ready:
+		return false
+	a.product_ready = false
+	add_item("milk")
+	chore_event("milk")
+	return true
+
+
+func collect_eggs() -> int:
+	var n := eggs_waiting
+	if n <= 0:
+		return 0
+	eggs_waiting = 0
+	add_item("egg", n)
+	chore_event("eggs", n)
+	return n
+
+
+## Overnight: animals eat from the trough, fed ones produce tomorrow and grow fonder.
+func animals_overnight() -> Dictionary:
+	var report := {"fed": 0, "hungry": 0}
+	for id in animals:
+		var a: Dictionary = animals[id]
+		if trough > 0:
+			trough -= 1
+			a.fed = true
+			report.fed += 1
+			a.hearts = mini(50, a.hearts + 2)
+			if a.kind == "chicken":
+				eggs_waiting += 1
+			else:
+				a.product_ready = true
+		else:
+			a.fed = false
+			report.hungry += 1
+			a.hearts = maxi(0, a.hearts - 2)
+		a.petted = false
+	return report
 
 
 func _process(delta: float) -> void:
@@ -140,6 +241,7 @@ func start_next_day() -> void:
 	_acc = 0.0
 	energy = MAX_ENERGY
 	clock_running = true
+	hana.talked = false
 	_new_chores()
 	energy_changed.emit(energy, MAX_ENERGY)
 	time_changed.emit(day, minutes)
@@ -302,6 +404,8 @@ func _new_chores() -> void:
 		var rng := RandomNumberGenerator.new()
 		rng.seed = day * 7919
 		kinds = CHORE_POOL.keys()
+		if day < 3:
+			kinds = kinds.filter(func(k): return not k in ["eggs", "milk"])
 		for i in range(kinds.size() - 1, 0, -1):
 			var j := rng.randi_range(0, i)
 			var tmp = kinds[i]
@@ -341,6 +445,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
+		"animals": animals, "trough": trough, "eggs_waiting": eggs_waiting, "hana": hana,
 		"plot": plot_data,
 	}
 
@@ -378,6 +483,20 @@ func load_game() -> Dictionary:
 	for c in data.get("chores", []):
 		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
 	chores_rewarded = bool(data.get("chores_rewarded", false))
+	_default_animals()
+	var saved_animals: Dictionary = data.get("animals", {})
+	for id in saved_animals:
+		if animals.has(id):
+			var a: Dictionary = saved_animals[id]
+			animals[id].hearts = int(a.get("hearts", 10))
+			animals[id].fed = bool(a.get("fed", false))
+			animals[id].petted = bool(a.get("petted", false))
+			animals[id].product_ready = bool(a.get("product_ready", false))
+	trough = int(data.get("trough", 0))
+	eggs_waiting = int(data.get("eggs_waiting", 0))
+	var h: Dictionary = data.get("hana", {})
+	hana = {"hearts": int(h.get("hearts", 0)), "talked": bool(h.get("talked", false)),
+		"gift_given": bool(h.get("gift_given", false)), "met": bool(h.get("met", false))}
 	if chores.is_empty():
 		_new_chores()
 	_acc = 0.0
@@ -389,6 +508,29 @@ func load_game() -> Dictionary:
 	hotbar_changed.emit(selected_slot)
 	chores_changed.emit()
 	return data.get("plot", {})
+
+
+func peek_save_day() -> int:
+	if not has_save():
+		return 0
+	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	return int(data.get("day", 1)) if typeof(data) == TYPE_DICTIONARY else 1
+
+
+## Back to a brand-new farm (used by "New game").
+func reset_all() -> void:
+	day = 1
+	minutes = DAY_START
+	energy = MAX_ENERGY
+	coins = 500
+	inventory = {"seed_turnip": 15, "seed_carrot": 10}
+	cargo = {}
+	truck_capacity = 30
+	selected_slot = 0
+	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
+	_default_animals()
+	_new_chores()
+	_acc = 0.0
 
 
 func delete_save() -> void:

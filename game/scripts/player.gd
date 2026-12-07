@@ -21,6 +21,10 @@ var input_enabled := true
 signal manual_move
 var auto_target := Vector3.INF
 var auto_stop := 0.6
+var _path: Array[Vector3] = []
+var _final_stop := 0.6
+var _detours := 0
+var _detour_side := 1.0
 var _stuck_time := 0.0
 var _last_dist := INF
 
@@ -62,14 +66,17 @@ func _physics_process(delta: float) -> void:
 		to.y = 0.0
 		var dist := to.length()
 		if dist <= auto_stop:
-			stop_walking()
+			if _path.is_empty():
+				stop_walking()
+			else:
+				_next_waypoint()
 		else:
 			dir = to / dist
 			running = dist > 3.0
 			_stuck_time = _stuck_time + delta if dist > _last_dist - 0.002 else 0.0
 			_last_dist = dist
-			if _stuck_time > 0.6:
-				stop_walking()
+			if _stuck_time > 0.35:
+				_try_detour(to / dist)
 	var speed := RUN_SPEED if running else WALK_SPEED
 
 	velocity.x = dir.x * speed
@@ -105,14 +112,50 @@ func face_toward(p: Vector3) -> void:
 
 
 func walk_to(p: Vector3, stop_distance: float = 0.6) -> void:
+	_path.clear()
+	_detours = 0
 	auto_target = p
 	auto_stop = stop_distance
 	_stuck_time = 0.0
 	_last_dist = INF
 
 
+## Walk through waypoints (e.g. the pen gate); stop_distance applies to the last one.
+func walk_path(points: Array[Vector3], stop_distance: float = 0.6) -> void:
+	_detours = 0
+	_path = points.duplicate()
+	_final_stop = stop_distance
+	_next_waypoint()
+
+
+## Blocked by something small (lamp post, tree, fence corner): sidestep and carry on.
+func _try_detour(dir: Vector3) -> void:
+	if _detours >= 4:
+		stop_walking()
+		return
+	_detours += 1
+	var side := Vector3(-dir.z, 0.0, dir.x) * _detour_side
+	_detour_side = -_detour_side if _detours % 2 == 0 else _detour_side
+	var keep_stop := auto_stop
+	_path.push_front(auto_target)
+	auto_target = global_position + side * 0.55 - dir * 0.1
+	auto_stop = 0.1
+	_stuck_time = 0.0
+	_last_dist = INF
+	if _path.size() == 1:
+		_final_stop = keep_stop
+
+
+func _next_waypoint() -> void:
+	auto_target = _path.pop_front()
+	auto_stop = _final_stop if _path.is_empty() else 0.15
+	_stuck_time = 0.0
+	_last_dist = INF
+
+
 func stop_walking() -> void:
 	auto_target = Vector3.INF
+	_path.clear()
 
 
 func is_auto_walking() -> bool:

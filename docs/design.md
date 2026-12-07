@@ -48,7 +48,8 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 - **Energy:** 100 per day; tools cost 2–4; eating restores.
 - **Farm grid:** 0.5 m tiles on tillable soil. Tile states: grass → tilled → seeded → watered → growing stages → ripe.
 - **Crops (start):** Turnip (3 days), Carrot (4), Wheat (5, regrows), Pumpkin (8). Each has seed cost / sell price.
-- **Animals (milestone 3):** Chickens (eggs), cows (milk). Feed hay daily → friendship hearts → better products.
+- **Animals:** 2 cows (Daisy, Bella) + 4 hens wander the pen. Fill the trough by the gate with hay (market, 5 each) or your own wheat — 1 per animal per day. Fed hens lay an egg each by the coop overnight; fed cows can be milked next day (click the cow). Petting once a day and feeding raise hearts (0-5); hungry nights lower them. Egg sells 15, milk 45.
+- **Hana (neighbour):** visits by the pen gate 9 AM-5 PM. First chat: intro + 12 hay. Daily chat gives friendship and a contextual tip.
 - **Economy:** Start with 500 coins. No shipping bin — selling and buying happen only through the truck + market trip.
 - **Farm truck (decided 2026-12-06):**
   - Parked at the east end of the farm path (where the road leaves the island).
@@ -65,8 +66,8 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 1 | Walk the farm | Godot project, farm imported with collisions, farmer movement + anims, iso camera, lighting | ✅ done |
 | 2 | Crop loop | Tile grid on the plot, hoe/plant/water/harvest (turnip + carrot), hotbar, day clock + lighting, sleep, inventory, styled HUD | ✅ done |
 | 3 | Truck, market & save | Farm truck with cargo capacity, market trip (sell + buy seeds), wheat + pumpkin, produce basket, daily chores, autosave/load | ✅ done |
-| 4 | Animals & neighbour | Chickens/cows (feed, eggs, milk), Hana + dialogue, title screen + new game | next |
-| 5 | Mobile | Touch joystick, action button, UI scaling, Android build | |
+| 4 | Animals & neighbour | Cows + hens wander the pen, trough feeding (hay/wheat), eggs + milk, petting hearts, Hana + dialogue, title screen + new game, hover tooltips | ✅ done |
+| 5 | Mobile | Touch joystick, tap = click, long-press drag, UI scaling, Android build | next |
 | 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals, audio, VFX | |
 
 ## Out of scope (for now)

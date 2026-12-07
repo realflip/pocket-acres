@@ -13,6 +13,10 @@ const HudScript := preload("res://scripts/hud.gd")
 const TruckScript := preload("res://scripts/truck.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
+const AnimalsScript := preload("res://scripts/animals.gd")
+const HanaScript := preload("res://scripts/npc_hana.gd")
+const DialogueScript := preload("res://scripts/dialogue_panel.gd")
+const TitleScript := preload("res://scripts/title_screen.gd")
 
 const BACKDROP_COLOR := Color("f4e7cb")
 const AMBIENT_COLOR := Color("fff1dc")
@@ -32,6 +36,10 @@ var cursor: Node3D
 var markers: Node3D
 var hud: CanvasLayer
 var truck: Node3D
+var animals: Node3D
+var hana: Node3D
+var title_layer: CanvasLayer
+var _title_t := 0.0
 var sun: DirectionalLight3D
 var env: Environment
 
@@ -52,6 +60,9 @@ var _job_cooldown := 0.0
 var _going_to_bed := false
 var _going_to_truck := false
 var _on_trip := false
+## Click-to-interact target for animals / trough / eggs / Hana: {"kind": .., "id": ..}
+var _interact := {}
+var _interact_tries := 0
 
 var _marker_mesh: BoxMesh
 var _marker_mat: StandardMaterial3D
@@ -104,12 +115,62 @@ func _ready() -> void:
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
 	if "--new-game" in OS.get_cmdline_user_args():
 		Game.delete_save()
-	var saved := Game.load_game() if Game.has_save() else {}
-	if Game.has_save():
+		Game.reset_all()
+	var loaded := Game.has_save()
+	var saved := Game.load_game() if loaded else {}
+	if loaded:
 		plot.from_dict(saved)
+
+	animals = AnimalsScript.new()
+	animals.name = "Animals"
+	add_child(animals)
+	hana = HanaScript.new()
+	hana.name = "Hana"
+	add_child(hana)
+
+	if Game.skip_title:
+		Game.skip_title = false
+		_start_playing(loaded)
+	else:
+		_show_title(loaded)
+
+
+# ---------- title screen ----------
+func _show_title(loaded: bool) -> void:
+	Game.clock_running = false
+	player.input_enabled = false
+	hud.visible = false
+	camera.target = null
+	camera.zoom = 15.0
+	title_layer = CanvasLayer.new()
+	title_layer.layer = 30
+	add_child(title_layer)
+	var t := TitleScript.new()
+	t.continue_pressed.connect(func(): _start_playing(loaded))
+	t.new_game_pressed.connect(new_game)
+	title_layer.add_child(t)
+
+
+func _start_playing(loaded: bool) -> void:
+	if title_layer:
+		title_layer.queue_free()
+		title_layer = null
+	hud.visible = true
+	camera.target = player
+	camera.zoom = 7.5
+	player.input_enabled = true
+	Game.clock_running = true
+	if loaded:
 		Game.toast.emit("Welcome back! Day %d" % Game.day, "sun")
 	else:
 		Game.toast.emit("Good morning! Click the field to farm.", "sun")
+
+
+func new_game() -> void:
+	Game.delete_save()
+	Game.reset_all()
+	Game.skip_title = true
+	get_tree().reload_current_scene()
 
 
 func _notification(what: int) -> void:
@@ -123,6 +184,10 @@ func save_game() -> void:
 
 func _process(delta: float) -> void:
 	_update_lighting()
+	if title_layer:
+		_title_t += delta
+		camera._focus = Vector3(sin(_title_t * 0.15) * 2.5, 0.5, cos(_title_t * 0.15) * 2.0)
+		return
 	if _sleeping or _on_trip:
 		return
 	if hud.is_modal_open():
@@ -146,7 +211,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _sleeping or _on_trip or hud.is_modal_open():
+	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
 		return
 	if event is InputEventMouseButton:
 		_mouse_pos = event.position
@@ -190,7 +255,11 @@ func _on_left_press(shift: bool) -> void:
 		_sel_b = raw
 		_refresh_markers()
 		return
-	if plot.has_tile(raw):
+	var thing := _thing_at(_mouse_ground)
+	if not thing.is_empty():
+		cancel_jobs()
+		_begin_interact(thing)
+	elif plot.has_tile(raw):
 		start_jobs([raw] as Array[Vector2i], Game.selected_item())
 	elif truck.hit(_mouse_ground):
 		cancel_jobs()
@@ -198,15 +267,15 @@ func _on_left_press(shift: bool) -> void:
 			open_truck()
 		else:
 			_going_to_truck = true
-			player.walk_to(truck.STAND_POS, 0.3)
+			go_to(truck.STAND_POS, 0.3)
 	elif _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
 		cancel_jobs()
 		_going_to_bed = true
-		player.walk_to(HOUSE_DOOR, SLEEP_RANGE * 0.6)
+		go_to(HOUSE_DOOR, SLEEP_RANGE * 0.6)
 	else:
 		# Plain click on the ground: walk there.
 		cancel_jobs()
-		player.walk_to(_mouse_ground, 0.15)
+		go_to(_mouse_ground, 0.15)
 
 
 func _on_select_release() -> void:
@@ -222,7 +291,21 @@ func _on_select_release() -> void:
 
 
 func use_pressed() -> void:
-	if truck.near(player.global_position):
+	var here: Vector3 = player.global_position
+	if hana.near(here):
+		_begin_interact({"kind": "hana", "id": ""})
+		return
+	var a: String = animals.animal_at(player.facing_point(0.6))
+	if a != "":
+		_begin_interact({"kind": "animal", "id": a})
+		return
+	if _flat(here - animals.TROUGH_STAND) < 0.8:
+		_begin_interact({"kind": "trough", "id": ""})
+		return
+	if Game.eggs_waiting > 0 and _flat(here - animals.COOP_EGGS) < 1.0:
+		_begin_interact({"kind": "eggs", "id": ""})
+		return
+	if truck.near(here):
 		open_truck()
 		return
 	if _near_door():
@@ -258,8 +341,9 @@ func start_jobs(tiles: Array[Vector2i], item: String) -> void:
 
 
 func cancel_jobs() -> void:
-	if job_queue.is_empty() and not _going_to_bed and not _going_to_truck:
+	if job_queue.is_empty() and not _going_to_bed and not _going_to_truck and _interact.is_empty():
 		return
+	_interact = {}
 	job_queue.clear()
 	_going_to_bed = false
 	_going_to_truck = false
@@ -269,6 +353,9 @@ func cancel_jobs() -> void:
 
 
 func _process_jobs(delta: float) -> void:
+	if not _interact.is_empty():
+		_process_interact()
+		return
 	if _going_to_truck:
 		if truck.near(player.global_position):
 			_going_to_truck = false
@@ -302,7 +389,7 @@ func _process_jobs(delta: float) -> void:
 	if player.flat_dist(c) > WORK_RANGE:
 		if _job_walk_tile != t:
 			_job_walk_tile = t
-			player.walk_to(c, WORK_RANGE - 0.15)
+			go_to(c, WORK_RANGE - 0.15)
 		elif not player.is_auto_walking():
 			Game.toast.emit("Can't reach that spot", "")
 			cancel_jobs()
@@ -371,6 +458,12 @@ func _update_target() -> void:
 		_show_cursor(hover_tile, act != "")
 		hud.set_prompt(_prompt_text(act, item), "Click")
 		return
+	if _mouse_ground != Vector3.INF:
+		var thing := _thing_at(_mouse_ground)
+		if not thing.is_empty():
+			cursor.visible = false
+			hud.set_prompt(_thing_prompt(thing), "Click")
+			return
 	if _mouse_ground != Vector3.INF and truck.hit(_mouse_ground):
 		cursor.visible = false
 		hud.set_prompt("Farm truck (%d/%d)" % [Game.cargo_used(), Game.truck_capacity], "Click")
@@ -414,6 +507,156 @@ func _prompt_text(act: String, item: String) -> String:
 
 static func _flat(v: Vector3) -> float:
 	return Vector2(v.x, v.z).length()
+
+
+# ---------- walking ----------
+## Walk somewhere, routing through the pen gate when needed.
+func go_to(p: Vector3, stop: float) -> void:
+	player.walk_path(AnimalsScript.route(player.global_position, p), stop)
+
+
+# ---------- animals, trough, eggs, Hana ----------
+func _thing_at(p: Vector3) -> Dictionary:
+	if hana.hit(p):
+		return {"kind": "hana", "id": ""}
+	var a: String = animals.animal_at(p)
+	if a != "":
+		return {"kind": "animal", "id": a}
+	if animals.trough_hit(p):
+		return {"kind": "trough", "id": ""}
+	if animals.eggs_hit(p):
+		return {"kind": "eggs", "id": ""}
+	return {}
+
+
+func _thing_prompt(t: Dictionary) -> String:
+	match t.kind:
+		"hana":
+			return "Talk to Hana"
+		"animal":
+			var a: Dictionary = Game.animals[t.id]
+			var hearts := "%d/5 hearts" % Game.hearts_of(t.id)
+			if a.kind == "cow" and a.product_ready:
+				return "Milk %s  (%s)" % [a.name, hearts]
+			if not a.petted:
+				return "Pet %s  (%s)" % [a.name, hearts]
+			return "%s  (%s, %s)" % [a.name, hearts, "fed" if a.fed else "hungry"]
+		"trough":
+			return "Fill trough  (%d/%d)" % [Game.trough, Game.animals.size()]
+		"eggs":
+			return "Collect %d egg%s" % [Game.eggs_waiting, "" if Game.eggs_waiting == 1 else "s"]
+	return ""
+
+
+func _interact_pos(t: Dictionary) -> Vector3:
+	match t.kind:
+		"hana": return hana.position
+		"animal": return animals.position_of(t.id)
+		"trough": return animals.TROUGH_STAND
+		"eggs": return animals.COOP_EGGS
+	return player.global_position
+
+
+func _interact_range(t: Dictionary) -> float:
+	match t.kind:
+		"hana": return hana.TALK_RANGE
+		"animal": return 0.85 if Game.animals[t.id].kind == "cow" else 0.6
+		"trough": return 0.7
+		"eggs": return 0.75
+	return 0.8
+
+
+func _begin_interact(t: Dictionary) -> void:
+	_interact = t
+	_interact_tries = 0
+	if _flat(player.global_position - _interact_pos(t)) > _interact_range(t):
+		go_to(_interact_pos(t), _interact_range(t) * 0.6)
+
+
+func _process_interact() -> void:
+	var t := _interact
+	var pos := _interact_pos(t)
+	var d := _flat(player.global_position - pos)
+	if t.kind == "animal" and d < 2.5:
+		animals.hold(t.id, player.global_position, 1.0)
+	if d <= _interact_range(t):
+		player.stop_walking()
+		_interact = {}
+		_do_interact(t)
+		return
+	if not player.is_auto_walking():
+		_interact_tries += 1
+		if _interact_tries > 3:
+			Game.toast.emit("Can't reach that spot", "")
+			_interact = {}
+		else:
+			go_to(pos, _interact_range(t) * 0.6)
+
+
+func _do_interact(t: Dictionary) -> void:
+	player.face_toward(_interact_pos(t))
+	match t.kind:
+		"hana":
+			open_dialogue()
+			return
+		"animal":
+			var a: Dictionary = Game.animals[t.id]
+			player.do_action(animals.position_of(t.id))
+			var did := false
+			if Game.milk_cow(t.id):
+				Game.toast.emit("+1 Milk from %s" % a.name, "milk")
+				did = true
+			if Game.pet_animal(t.id):
+				animals.heart_pop(t.id)
+				Game.toast.emit("%s loves the attention!" % a.name, "heart")
+				did = true
+			if not did:
+				Game.toast.emit("%s: %d/5 hearts, %s" % [a.name, Game.hearts_of(t.id), "fed" if a.fed else "hungry"], "heart")
+		"trough":
+			player.do_action(animals.TROUGH)
+			if Game.trough >= Game.animals.size():
+				Game.toast.emit("The trough is already full", "hay")
+			else:
+				var added := Game.fill_trough()
+				if added > 0:
+					Game.toast.emit("Added %d feed  (%d/%d)" % [added, Game.trough, Game.animals.size()], "hay")
+				else:
+					Game.toast.emit("No feed! Buy hay at the market, or use wheat", "hay")
+		"eggs":
+			player.do_action(animals.COOP_EGGS)
+			var n := Game.collect_eggs()
+			if n > 0:
+				Game.toast.emit("+%d Egg%s" % [n, "" if n == 1 else "s"], "egg")
+	animals.refresh()
+
+
+func open_dialogue() -> void:
+	var conv: Dictionary = hana.conversation()
+	hana.look_toward(player.global_position)
+	hana.wave()
+	var d := DialogueScript.new()
+	d.lines.assign(conv.lines)
+	d.hearts = int(Game.hana.hearts) / 10
+	d.finished.connect(func(): _end_dialogue(conv))
+	hud.open_modal(d)
+	player.input_enabled = false
+
+
+func _end_dialogue(conv: Dictionary) -> void:
+	close_panels()
+	var h: Dictionary = Game.hana
+	if not h.met:
+		h.met = true
+	var gift: Dictionary = conv.gift
+	if not gift.is_empty() and not h.gift_given:
+		h.gift_given = true
+		for id in gift:
+			Game.add_item(id, gift[id])
+			Game.toast.emit("Hana gave you %d %s" % [gift[id], Game.item_name(id)], id)
+	if not h.talked:
+		h.talked = true
+		h.hearts = mini(50, h.hearts + 5)
+		Game.toast.emit("Hana enjoyed your chat", "heart")
 
 
 # ---------- truck & market ----------
@@ -489,8 +732,10 @@ func sleep(passed_out: bool) -> void:
 	cursor.visible = false
 	await hud.fade_to(1.0, "", 0.8)
 	plot.grow_day()
+	var report := Game.animals_overnight()
 	Game.start_next_day()
 	Game.clock_running = false
+	animals.refresh()
 	save_game()
 	player.global_position = WAKE_POS
 	player.velocity = Vector3.ZERO
@@ -499,6 +744,10 @@ func sleep(passed_out: bool) -> void:
 	await hud.fade_to(0.0, "Day %d" % Game.day, 0.8)
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
+	if report.hungry > 0:
+		Game.toast.emit("%d animals went hungry. Fill the trough!" % report.hungry, "hay")
+	elif report.fed > 0:
+		Game.toast.emit("Your animals ate well last night", "heart")
 	Game.clock_running = true
 	player.input_enabled = true
 	_sleeping = false

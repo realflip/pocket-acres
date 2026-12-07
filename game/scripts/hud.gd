@@ -30,6 +30,12 @@ var item_name_label: Label
 var basket_box: VBoxContainer
 var chores_box: VBoxContainer
 var modal: Control = null
+var tip: PanelContainer
+var tip_title: Label
+var tip_desc: Label
+var tip_detail: Label
+var _tip_owner: Control = null
+var _tip_source: Callable
 var _root: Control
 
 
@@ -48,6 +54,7 @@ func _ready() -> void:
 	_build_hotbar(root)
 	_build_prompt(root)
 	_build_toasts(root)
+	_build_tooltip(root)
 	_build_fade(root)
 
 	Game.time_changed.connect(func(_d, _m): _update_clock())
@@ -117,6 +124,7 @@ func _build_clock(root: Control) -> void:
 	var p := _panel()
 	p.position = Vector2(28, 24)
 	root.add_child(p)
+	attach_tip(p, func(): return ["Day & time", "Crops grow overnight. Get to bed before 2 AM or you'll pass out!", "Market open %s – %s" % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]])
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	p.add_child(h)
@@ -145,6 +153,7 @@ func _build_status(root: Control) -> void:
 	var cp := _panel(40)
 	cp.size_flags_horizontal = Control.SIZE_SHRINK_END
 	col.add_child(cp)
+	attach_tip(cp, func(): return ["Coins", "Earn coins by driving your harvest to the village market.", "You have %s" % _fmt(Game.coins)])
 	var ch := HBoxContainer.new()
 	ch.add_theme_constant_override("separation", 10)
 	cp.add_child(ch)
@@ -154,6 +163,7 @@ func _build_status(root: Control) -> void:
 
 	var ep := _panel(32)
 	col.add_child(ep)
+	attach_tip(ep, func(): return ["Energy", "Tools use energy. Sleep to fill it back up.", "Hoe 2 · Watering can 1 · Harvesting is free"])
 	var eh := HBoxContainer.new()
 	eh.add_theme_constant_override("separation", 10)
 	ep.add_child(eh)
@@ -175,6 +185,7 @@ func _build_status(root: Control) -> void:
 
 	var bp := _panel(22)
 	col.add_child(bp)
+	attach_tip(bp, func(): return ["Basket & truck", "What you've harvested, and how full your farm truck is. Click the truck to load it, then drive to the market to sell.", "Truck: %d / %d" % [Game.cargo_used(), Game.truck_capacity]])
 	basket_box = VBoxContainer.new()
 	basket_box.add_theme_constant_override("separation", 4)
 	bp.add_child(basket_box)
@@ -210,6 +221,7 @@ func _build_hotbar(root: Control) -> void:
 		slot.gui_input.connect(func(e: InputEvent):
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				Game.select_slot(idx))
+		attach_tip(slot, func(): return item_tip(Game.HOTBAR[idx]))
 		h.add_child(slot)
 		var inner := Control.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -360,6 +372,7 @@ func _build_chores(root: Control) -> void:
 	p.position = Vector2(28, 166)
 	p.custom_minimum_size = Vector2(360, 0)
 	root.add_child(p)
+	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning.", "Finish all three for +%d coins" % Game.CHORE_REWARD])
 	chores_box = VBoxContainer.new()
 	chores_box.add_theme_constant_override("separation", 2)
 	p.add_child(chores_box)
@@ -392,7 +405,7 @@ func _update_basket() -> void:
 	var items := HFlowContainer.new()
 	items.add_theme_constant_override("h_separation", 10)
 	var any := false
-	for id in Game.PRODUCE:
+	for id in Game.PRODUCE + ["hay"]:
 		var n := Game.count(id)
 		if n <= 0:
 			continue
@@ -423,3 +436,106 @@ func close_modal() -> void:
 
 func is_modal_open() -> bool:
 	return modal != null and is_instance_valid(modal)
+
+
+# ---------- tooltips ----------
+func _build_tooltip(root: Control) -> void:
+	tip = PanelContainer.new()
+	var st := _box(Color("fffaf0"), BROWN, 16, 3)
+	st.content_margin_left = 14
+	st.content_margin_right = 14
+	st.content_margin_top = 10
+	st.content_margin_bottom = 10
+	tip.add_theme_stylebox_override("panel", st)
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip.visible = false
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 2)
+	tip.add_child(v)
+	tip_title = _label("", 24)
+	v.add_child(tip_title)
+	tip_desc = _label("", 18, DARK, false)
+	tip_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip_desc.custom_minimum_size.x = 300
+	v.add_child(tip_desc)
+	tip_detail = _label("", 17, Color("a0714a"))
+	tip_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tip_detail.custom_minimum_size.x = 300
+	v.add_child(tip_detail)
+	root.add_child(tip)
+
+
+## source returns [title, description, detail]
+func attach_tip(c: Control, source: Callable) -> void:
+	if c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
+		c.mouse_filter = Control.MOUSE_FILTER_PASS
+	c.mouse_entered.connect(func(): show_tip(c, source))
+	c.mouse_exited.connect(func(): hide_tip(c))
+
+
+func show_tip(c: Control, source: Callable) -> void:
+	_tip_owner = c
+	_tip_source = source
+	_fill_tip()
+	tip.visible = true
+	_place_tip.call_deferred()
+
+
+func hide_tip(c: Control) -> void:
+	if _tip_owner == c:
+		_tip_owner = null
+		tip.visible = false
+
+
+func _fill_tip() -> void:
+	var data: Array = _tip_source.call()
+	tip_title.text = data[0]
+	tip_desc.text = data[1]
+	tip_detail.text = data[2] if data.size() > 2 else ""
+	tip_detail.visible = tip_detail.text != ""
+	tip.reset_size()
+
+
+func _place_tip() -> void:
+	if _tip_owner == null or not is_instance_valid(_tip_owner):
+		return
+	var r := _tip_owner.get_global_rect()
+	var vp := _root.get_viewport_rect().size
+	var pos := Vector2(r.position.x + r.size.x * 0.5 - tip.size.x * 0.5, r.position.y - tip.size.y - 14)
+	if pos.y < 8: # no room above: show below
+		pos.y = r.end.y + 14
+	pos.x = clampf(pos.x, 8, vp.x - tip.size.x - 8)
+	if pos.y + tip.size.y > vp.y - 8:
+		pos.y = vp.y - tip.size.y - 8
+	tip.position = pos
+
+
+func _process(_delta: float) -> void:
+	# Keep live numbers (counts, coins) fresh while hovering.
+	if tip and tip.visible and _tip_owner and is_instance_valid(_tip_owner):
+		_fill_tip()
+		_place_tip()
+
+
+## Tooltip text for any item id.
+func item_tip(id: String) -> Array:
+	var info: Dictionary = Game.ITEMS.get(id, {})
+	var title: String = info.get("name", id)
+	if info.has("plants"):
+		var crop: Dictionary = Game.CROPS[info.plants]
+		var produce: String = crop.item
+		var desc := "Plant on tilled soil and water daily. Ripe in %d days." % crop.days
+		if crop.regrow > 0:
+			desc += " Grows back %d days after each harvest." % crop.regrow
+		var detail := "You have %d  ·  %s sells for %d  ·  Seeds %d at the market" % [Game.count(id), Game.item_name(produce), Game.ITEMS[produce].sell, info.buy]
+		return [title, desc, detail]
+	if id in Game.TOOLS:
+		var e: int = info.get("energy", 0)
+		return [title, info.get("desc", ""), "Uses %d energy per tile" % e if e > 0 else "Uses no energy"]
+	var d: String = info.get("desc", "")
+	var parts: Array[String] = ["You have %d" % Game.count(id)]
+	if info.has("sell"):
+		parts.append("Sells for %d" % info.sell)
+	if info.has("buy"):
+		parts.append("Costs %d at the market" % info.buy)
+	return [title, d, "  ·  ".join(PackedStringArray(parts))]

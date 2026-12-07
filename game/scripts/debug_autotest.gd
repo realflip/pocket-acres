@@ -1,7 +1,7 @@
 extends Node
 ## Dev-only smoke test. Run the game with:  -- --autotest=<folder>
-## Plays grow -> harvest -> load truck -> market (sell/buy) -> home -> plant -> save/load
-## with simulated mouse input; saves screenshots and a log, then quits.
+## Milestone 4 run: title -> meet Hana -> feed (through the gate) -> pet -> sleep -> eggs + milk
+## -> tooltip -> save/load -> new game. Simulated mouse input; screenshots + log, then quits.
 
 var out_dir := ""
 var main: Node
@@ -19,111 +19,115 @@ func _ready() -> void:
 	# Never touch the player's real save.
 	Game.save_path = "user://autotest_save.json"
 	Game.delete_save()
+	Game.reset_all()
 	_run.call_deferred()
 
 
 func _run() -> void:
 	main = get_tree().current_scene
-	await _frames(40)
+	await _frames(60)
+	await _shot("01_title")
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(20)
 	main.camera.zoom = 7.0
-	await _shot("01_wake_up_chores")
 
-	# Walk near the field with a plain ground click, then farm 8 tiles of turnips.
-	await _click_world(main.plot.tile_center(Vector2i(3, 2)) + Vector3(0.9, 0, 0))
-	await _wait_idle()
-	for step in [[0, "hoe"], [3, "turnip"], [1, "water"]]:
-		Game.select_slot(step[0])
-		await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
-		await _wait_idle()
-	_log("day1 tilled=%d planted=%d watered=%d coins=%d chores=%s" % [_count("tilled"), _count("crop"), _count("watered"), Game.coins, Game.chores])
+	# Meet Hana (she visits 9-5).
+	Game.minutes = 9 * 60 + 30
+	Game.time_changed.emit(Game.day, Game.minutes)
+	await _frames(5)
+	await _click_world(main.hana.position)
+	await _wait_modal()
+	await _frames(20)
+	await _shot("02_hana_dialogue")
+	for i in 4:
+		if main.hud.is_modal_open():
+			main.hud.modal.buttons["next"].pressed.emit()
+			await _frames(5)
+	await _frames(10)
+	_log("hana met=%s hearts=%d hay=%d" % [Game.hana.met, Game.hana.hearts, Game.count("hay")])
 
-	for d in 2:
-		main.sleep(false)
-		await _wait_sleep()
-		Game.select_slot(1)
-		await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
-		await _wait_idle()
+	# Fill the trough (the farmer has to go through the pen gate).
+	await _click_world(main.animals.TROUGH)
+	await _wait_interact()
+	_log("trough=%d hay=%d player=%s in_pen=%s" % [Game.trough, Game.count("hay"), main.player.global_position, main.animals.in_pen(main.player.global_position)])
+	await _shot("03_trough_filled")
+
+	# Pet a hen and a cow.
+	for id in ["hen_pip", "cow_daisy"]:
+		await _click_world(main.animals.position_of(id))
+		await _wait_interact()
+		await _frames(20)
+		_log("%s petted=%s hearts=%d" % [id, Game.animals[id].petted, Game.animals[id].hearts])
+	await _shot("04_petting")
+
+	# Hover a hotbar slot to show its tooltip.
+	var slot: Control = main.hud.slots[3]
+	_motion_screen(slot.get_global_rect().get_center())
+	await _frames(10)
+	await _shot("05_tooltip")
+	_log("tooltip visible=%s title=%s" % [main.hud.tip.visible, main.hud.tip_title.text])
+	_motion_screen(Vector2(960, 500))
+	await _frames(5)
+
+	# Sleep: fed animals produce overnight.
 	main.sleep(false)
 	await _wait_sleep()
-	_log("day %d ripe=%s" % [Game.day, main.plot.is_ripe(Vector2i(2, 0))])
-	Game.select_slot(2)
-	await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
-	await _wait_idle()
-	await _frames(20)
-	_log("harvested: %s" % Game.inventory)
-	await _shot("02_harvest_basket")
-
-	# Market trip: click the truck (farmer walks over and the panel opens).
-	Game.minutes = 9 * 60
-	Game.time_changed.emit(Game.day, Game.minutes)
-	await _click_world(main.truck.position + Vector3(-0.3, 0, 0))
-	var guard := 0
-	while not main.hud.is_modal_open() and guard < 900:
-		guard += 1
-		await _frames(1)
-	await _frames(10)
-	await _shot("03_truck_panel")
-	main.hud.modal.buttons["load_all:turnip"].pressed.emit()
-	await _frames(10)
-	_log("loaded: cargo=%s basket=%s" % [Game.cargo, Game.inventory])
-	await _shot("04_truck_loaded")
-	var t0 := Game.minutes
-	main.hud.modal.buttons["drive"].pressed.emit()
-	guard = 0
-	while not (main.hud.is_modal_open() and main.hud.modal.has_method("_sell_everything")) and guard < 900:
-		guard += 1
-		await _frames(1)
-	await _frames(45)
-	await _shot("05_market")
-	var coins_before := Game.coins
-	main.hud.modal.buttons["sell_all"].pressed.emit()
-	await _frames(5)
-	main.hud.modal.buttons["buy5:seed_wheat"].pressed.emit()
-	await _frames(5)
-	main.hud.modal.buttons["buy1:seed_pumpkin"].pressed.emit()
-	await _frames(10)
-	_log("market: coins %d -> %d cargo=%s" % [coins_before, Game.coins, Game.cargo])
-	await _shot("06_market_after")
-	main.hud.modal.buttons["home"].pressed.emit()
-	guard = 0
-	while (main._on_trip or main.hud.is_modal_open()) and guard < 900:
-		guard += 1
-		await _frames(1)
+	_log("morning day %d eggs_waiting=%d daisy_ready=%s trough=%d" % [Game.day, Game.eggs_waiting, Game.animals.cow_daisy.product_ready, Game.trough])
+	main.camera.zoom = 6.0
+	await _click_world(main.animals.COOP_EGGS)
 	await _frames(30)
-	_log("home: time %s -> %s, inventory=%s cargo=%s" % [Game.time_text(t0), Game.time_text(), Game.inventory, Game.cargo])
-	await _shot("07_back_home")
+	await _shot("06_morning_eggs_milk")
+	await _wait_interact()
+	await _click_world(main.animals.position_of("cow_daisy"))
+	await _wait_interact()
+	await _frames(20)
+	_log("collected: egg=%d milk=%d chores=%s" % [Game.count("egg"), Game.count("milk"), Game.chores])
+	await _shot("07_after_collecting")
 
-	# Plant the wheat we bought.
-	await _click_world(main.plot.tile_center(Vector2i(1, 1)) + Vector3(1.6, 0, 0))
-	await _wait_idle()
-	Game.select_slot(0)
-	await _drag(Vector2i(0, 0), Vector2i(1, 2), false)
-	await _wait_idle()
-	Game.select_slot(5)
-	await _drag(Vector2i(0, 0), Vector2i(1, 2), false)
-	await _wait_idle()
-	_log("wheat planted: %d tiles with crop; seeds left=%d" % [_count("crop"), Game.count("seed_wheat")])
-	await _shot("08_wheat_planted")
-
-	# Save / load round trip.
+	# Save / load round trip (now with animals + Hana).
 	main.save_game()
 	var before := JSON.stringify(Game.to_dict(main.plot.to_dict()))
-	Game.coins = 0
-	Game.inventory = {}
-	main.plot.from_dict({})
-	var plot_data := Game.load_game()
-	main.plot.from_dict(plot_data)
+	Game.animals.cow_daisy.hearts = 0
+	Game.hana.hearts = 0
+	Game.load_game()
 	var after := JSON.stringify(Game.to_dict(main.plot.to_dict()))
 	_log("save/load identical: %s" % (before == after))
-	if before != after:
-		_log("before=" + before)
-		_log("after =" + after)
-	Game.delete_save()
+
+	# New game: wipes the save and reloads the scene straight into a fresh farm.
+	main.new_game()
+	await _frames(30)
+	main = get_tree().current_scene
+	await _frames(30)
+	_log("new game: day=%d coins=%d hay=%d hana_met=%s has_save=%s title=%s" % [Game.day, Game.coins, Game.count("hay"), Game.hana.met, Game.has_save(), main.title_layer != null])
+	await _shot("08_new_game")
 
 	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
 	f.store_string("\n".join(log_lines))
 	f.close()
 	get_tree().quit()
+
+
+func _wait_modal() -> void:
+	var guard := 0
+	while not main.hud.is_modal_open() and guard < 900:
+		guard += 1
+		await _frames(1)
+
+
+func _wait_interact() -> void:
+	await _frames(3)
+	var guard := 0
+	while (not main._interact.is_empty() or main.player.is_auto_walking()) and guard < 1500:
+		guard += 1
+		await _frames(1)
+	await _frames(10)
+
+
+func _motion_screen(vp_pos: Vector2) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.position = get_viewport().get_screen_transform() * vp_pos
+	ev.global_position = ev.position
+	Input.parse_input_event(ev)
 
 
 # ---------- simulated mouse ----------

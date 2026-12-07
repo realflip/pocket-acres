@@ -1,0 +1,123 @@
+extends Node3D
+## Hana, the neighbour. Visits the farm by the pen gate from 9 AM to 5 PM.
+
+const MODEL := "res://assets/characters/Casual_w.gltf"
+const SPOT := Vector3(0.45, 0.0, 3.75)
+const STAND := Vector3(0.75, 0.0, 3.05) # where the farmer stands to talk
+const VISIT_FROM := 9 * 60
+const VISIT_TO := 17 * 60
+const TALK_RANGE := 1.15
+
+var model: Node3D
+var anim: AnimationPlayer
+var _body: StaticBody3D
+var _waving := 0.0
+
+
+func _ready() -> void:
+	position = SPOT
+	model = ModelUtil.load_model(MODEL)
+	model.scale = Vector3.ONE * 0.58
+	add_child(model)
+	anim = model.find_child("AnimationPlayer", true, false)
+	if anim:
+		for n in ["Idle", "Idle_Neutral"]:
+			if anim.has_animation(n):
+				anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+		if anim.has_animation("Wave"):
+			anim.get_animation("Wave").loop_mode = Animation.LOOP_NONE
+		anim.play("Idle_Neutral" if anim.has_animation("Idle_Neutral") else "Idle")
+	_body = StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = 0.2
+	cap.height = 1.0
+	shape.shape = cap
+	shape.position.y = 0.5
+	_body.add_child(shape)
+	add_child(_body)
+	look_toward(Vector3(-2.0, 0, 3.0))
+	_update_presence()
+
+
+func _process(delta: float) -> void:
+	_update_presence()
+	if _waving > 0.0:
+		_waving -= delta
+		if _waving <= 0.0 and anim:
+			anim.play("Idle_Neutral" if anim.has_animation("Idle_Neutral") else "Idle", 0.3)
+
+
+func is_here() -> bool:
+	return Game.minutes >= VISIT_FROM and Game.minutes < VISIT_TO
+
+
+func _update_presence() -> void:
+	var here := is_here()
+	if visible != here:
+		visible = here
+		_body.process_mode = Node.PROCESS_MODE_INHERIT if here else Node.PROCESS_MODE_DISABLED
+		_body.get_child(0).disabled = not here
+
+
+func hit(p: Vector3) -> bool:
+	return is_here() and Vector2(p.x - position.x, p.z - position.z).length() < 0.45
+
+
+func near(p: Vector3) -> bool:
+	return is_here() and Vector2(p.x - position.x, p.z - position.z).length() < TALK_RANGE
+
+
+func look_toward(p: Vector3) -> void:
+	var d := p - position
+	model.rotation.y = atan2(d.x, d.z)
+
+
+func wave() -> void:
+	if anim and anim.has_animation("Wave"):
+		anim.play("Wave", 0.2)
+		_waving = 1.6
+
+
+## What Hana says right now. Returns {"lines": [..], "gift": {item: n}}.
+func conversation() -> Dictionary:
+	var h: Dictionary = Game.hana
+	var lines: Array[String] = []
+	var gift := {}
+	if not h.met:
+		lines.append("Oh, hello! You must be the new farmer. I'm Hana, from the house down the road.")
+		lines.append("Your animals will need feed. Fill the trough by the gate. One bale of hay per animal, every day.")
+		lines.append("Here, take some hay to get you started! You can buy more at the village market.")
+		gift = {"hay": 12}
+	elif h.talked:
+		lines.append(_pick([
+			"Back again? Ha! Don't let me keep you from your chores.",
+			"I'll be here until five if you need me.",
+			"Daisy really likes you, you know.",
+		]))
+	else:
+		lines.append(_daily_line())
+	return {"lines": lines, "gift": gift}
+
+
+func _daily_line() -> String:
+	if Game.trough < Game.animals.size() and Game.minutes < 15 * 60:
+		return "Morning! The trough looks a little empty. Your animals will be hungry tonight if you don't fill it."
+	if Game.eggs_waiting > 0:
+		return "I heard your hens clucking. There are fresh eggs waiting by the coop!"
+	for id in Game.animals:
+		if Game.animals[id].kind == "cow" and Game.animals[id].product_ready:
+			return "%s looks ready to be milked. Just click on her!" % Game.animals[id].name
+	if Game.cargo_used() > 0 and Game.market_open_reason() == "":
+		return "Taking the truck to market today? Go before four so you make it back before they close."
+	return _pick([
+		"Pumpkins take a while, but the market pays very well for them.",
+		"Wheat grows back after you cut it. And your cows can eat it too!",
+		"A watered field is a happy field. Rainy days are coming soon, I think.",
+		"The market folks say turnip prices are steady this week.",
+		"Nothing beats a quiet evening on the porch after a long day, doesn't it?",
+	])
+
+
+func _pick(options: Array) -> String:
+	return options[(Game.day * 31 + Game.minutes / 60) % options.size()]
