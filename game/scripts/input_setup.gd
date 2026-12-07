@@ -9,9 +9,13 @@ func _enter_tree() -> void:
 	_action("move_up", [KEY_W, KEY_UP], [], [[JOY_AXIS_LEFT_Y, -1.0]])
 	_action("move_down", [KEY_S, KEY_DOWN], [], [[JOY_AXIS_LEFT_Y, 1.0]])
 	_action("run", [KEY_SHIFT], [JOY_BUTTON_B])
-	_action("interact", [KEY_E, KEY_SPACE], [JOY_BUTTON_A])
-	_action("zoom_in", [KEY_EQUAL, KEY_KP_ADD], [JOY_BUTTON_RIGHT_SHOULDER])
-	_action("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT], [JOY_BUTTON_LEFT_SHOULDER])
+	_action("use", [KEY_E, KEY_SPACE], [JOY_BUTTON_A])
+	_action("tool_next", [KEY_TAB], [JOY_BUTTON_RIGHT_SHOULDER])
+	_action("tool_prev", [], [JOY_BUTTON_LEFT_SHOULDER])
+	for i in 9:
+		_action("slot_%d" % (i + 1), [KEY_1 + i])
+	_action("zoom_in", [KEY_EQUAL, KEY_KP_ADD], [JOY_BUTTON_DPAD_UP])
+	_action("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT], [JOY_BUTTON_DPAD_DOWN])
 
 
 func _action(name: String, keys: Array, buttons: Array = [], axes: Array = []) -> void:

@@ -24,10 +24,9 @@ You inherit a tiny farm that fits on a single floating island. Plant, tend and h
 | Walk | WASD / arrows | Left stick | Virtual joystick |
 | Run | Shift | B | Double-tap hold |
 | Use tool / interact | E / Space | A | Action button |
-| Select tool | 1–8 / mouse wheel* | LB / RB* | Tap hotbar |
-| Zoom | Mouse wheel / + − | — | Pinch |
-
-*When the hotbar exists, the mouse wheel switches to tools; zoom moves to Ctrl+wheel.
+| Select tool | 1–7 / mouse wheel / Tab | LB / RB | Tap hotbar |
+| Zoom | Ctrl + wheel / + − | D-pad up/down | Pinch |
+| Sleep | E at the farmhouse steps | A | Action button |
 
 ## Core loop
 **Morning → work the land → sell → sleep.**
@@ -50,8 +49,8 @@ You inherit a tiny farm that fits on a single floating island. Plant, tend and h
 | # | Name | Contents | Status |
 |---|---|---|---|
 | 1 | Walk the farm | Godot project, farm imported with collisions, farmer movement + anims, iso camera, lighting | ✅ done |
-| 2 | Crop loop | Tile grid on the plot, hoe/plant/water/harvest one crop, hotbar, day clock, sleep, inventory, simple HUD | next |
-| 3 | Sell & save | Shipping bin, coins, 4 crops, save/load, styled HUD from screenshots | |
+| 2 | Crop loop | Tile grid on the plot, hoe/plant/water/harvest (turnip + carrot), hotbar, day clock + lighting, sleep, inventory, styled HUD | ✅ done |
+| 3 | Sell & save | Shipping bin, coins, shop for seeds, wheat + pumpkin, save/load, chores panel | next |
 | 4 | Animals & neighbour | Chickens/cows, Hana + dialogue, chores list | |
 | 5 | Mobile | Touch joystick, action button, UI scaling, Android build | |
 | 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals, audio, VFX | |

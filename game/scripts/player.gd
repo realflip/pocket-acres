@@ -14,6 +14,8 @@ const SCREEN_RIGHT := Vector3(0.70710678, 0.0, -0.70710678)
 var model: Node3D
 var anim: AnimationPlayer
 var _current_anim := ""
+var _action_lock := 0.0
+var input_enabled := true
 
 
 func _ready() -> void:
@@ -30,6 +32,8 @@ func _ready() -> void:
 	add_child(model)
 	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
 	if anim:
+		if anim.has_animation("Interact"):
+			anim.get_animation("Interact").loop_mode = Animation.LOOP_NONE
 		for n in ["Idle", "Walk", "Run"]:
 			if anim.has_animation(n):
 				anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
@@ -37,7 +41,10 @@ func _ready() -> void:
 
 
 func _physics_process(delta: float) -> void:
-	var input := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var input := Vector2.ZERO
+	if input_enabled and _action_lock <= 0.0:
+		input = Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	_action_lock = maxf(0.0, _action_lock - delta)
 	var dir := SCREEN_RIGHT * input.x + SCREEN_UP * -input.y
 	var running := Input.is_action_pressed("run")
 	var speed := RUN_SPEED if running else WALK_SPEED
@@ -53,8 +60,19 @@ func _physics_process(delta: float) -> void:
 	if dir.length() > 0.1:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(dir.x, dir.z), TURN_SPEED * delta)
 		_play("Run" if running else "Walk")
-	else:
+	elif _action_lock <= 0.0:
 		_play("Idle")
+
+
+## Plays the tool/interact animation and briefly roots the farmer in place.
+func do_action(face_point: Vector3 = Vector3.INF) -> void:
+	if face_point != Vector3.INF:
+		var d := face_point - global_position
+		if Vector2(d.x, d.z).length() > 0.05:
+			model.rotation.y = atan2(d.x, d.z)
+	_action_lock = 0.35
+	_current_anim = ""
+	_play("Interact")
 
 
 ## Ground position of the tile the farmer is facing (used by tools next milestone).

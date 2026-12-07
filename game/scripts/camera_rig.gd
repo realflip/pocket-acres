@@ -41,11 +41,13 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed:
+	# Mouse wheel picks tools; hold Ctrl to zoom instead.
+	if event is InputEventMouseButton and event.pressed and event.ctrl_pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom = clampf(zoom - 0.8, min_zoom, max_zoom)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			zoom = clampf(zoom + 0.8, min_zoom, max_zoom)
+		get_viewport().set_input_as_handled()
 
 
 func _place() -> void:

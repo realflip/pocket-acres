@@ -1,0 +1,194 @@
+extends Node3D
+## The tillable field: a grid of tiles over the empty vegetable bed.
+## Each tile: tilled -> (seeded) -> watered daily -> grows -> ripe -> harvest.
+
+signal tile_changed(tile: Vector2i)
+
+const TILE := 0.5
+## Bed top-left corner in Godot space (Blender x, -y). Bed soil top sits at y = 0.10.
+@export var origin := Vector3(-2.9, 0.1, 0.7)
+@export var cols := 4
+@export var rows := 13
+
+const COL_TILLED := Color("6e4127")
+const COL_WET := Color("472816")
+
+var tiles := {} # Vector2i -> Dictionary
+var _mat_tilled: StandardMaterial3D
+var _mat_wet: StandardMaterial3D
+var _soil_mesh: BoxMesh
+var _seed_mesh: SphereMesh
+var _models := {} # path -> PackedScene
+
+
+func _ready() -> void:
+	_mat_tilled = _mat(COL_TILLED)
+	_mat_wet = _mat(COL_WET)
+	_soil_mesh = BoxMesh.new()
+	_soil_mesh.size = Vector3(TILE * 0.9, 0.04, TILE * 0.9)
+	_seed_mesh = SphereMesh.new()
+	_seed_mesh.radius = 0.06
+	_seed_mesh.height = 0.06
+	_seed_mesh.material = _mat(Color("5a3520"))
+	for c in cols:
+		for r in rows:
+			tiles[Vector2i(c, r)] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null}
+
+
+func _mat(c: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = 1.0
+	return m
+
+
+# ---------- coordinates ----------
+func world_to_tile(p: Vector3) -> Vector2i:
+	var t := Vector2i(floori((p.x - origin.x) / TILE), floori((p.z - origin.z) / TILE))
+	return t if tiles.has(t) else Vector2i(-1, -1)
+
+
+func has_tile(t: Vector2i) -> bool:
+	return tiles.has(t)
+
+
+func tile_center(t: Vector2i) -> Vector3:
+	return origin + Vector3((t.x + 0.5) * TILE, 0.0, (t.y + 0.5) * TILE)
+
+
+# ---------- queries ----------
+func is_ripe(t: Vector2i) -> bool:
+	var d: Dictionary = tiles.get(t, {})
+	return d.get("crop", "") != "" and d.age >= Game.CROPS[d.crop].days
+
+
+## What pressing "use" would do here with this item ("" = nothing). Used for prompts too.
+func action_for(t: Vector2i, item: String) -> String:
+	if not tiles.has(t):
+		return ""
+	var d: Dictionary = tiles[t]
+	if is_ripe(t):
+		return "harvest"
+	match item:
+		"hoe":
+			return "till" if not d.tilled else ""
+		"can":
+			return "water" if d.tilled and not d.watered else ""
+		"sickle":
+			return "clear" if d.crop != "" else ""
+	if Game.ITEMS.get(item, {}).has("plants"):
+		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 else ""
+	return ""
+
+
+# ---------- actions ----------
+## Returns the action performed ("" if nothing happened).
+func use_item(t: Vector2i, item: String) -> String:
+	var act := action_for(t, item)
+	if act == "":
+		return ""
+	var d: Dictionary = tiles[t]
+	match act:
+		"harvest":
+			var crop: String = d.crop
+			var item_id: String = Game.CROPS[crop].item
+			_pop_crop(d)
+			d.crop = ""
+			d.age = 0
+			Game.add_item(item_id)
+			Game.toast.emit("+1 " + Game.item_name(item_id), item_id)
+		"till":
+			if not Game.use_energy(Game.ITEMS.hoe.energy):
+				return ""
+			d.tilled = true
+		"water":
+			if not Game.use_energy(Game.ITEMS.can.energy):
+				return ""
+			d.watered = true
+		"clear":
+			d.crop = ""
+			d.age = 0
+		"plant":
+			Game.remove_item(item)
+			d.crop = Game.ITEMS[item].plants
+			d.age = 0
+	_refresh(t)
+	tile_changed.emit(t)
+	return act
+
+
+## Called once per night. Watered crops grow one day; soil dries.
+func grow_day() -> void:
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		if d.crop != "" and d.watered:
+			d.age += 1
+		d.watered = false
+		_refresh(t)
+
+
+# ---------- visuals ----------
+func _refresh(t: Vector2i) -> void:
+	var d: Dictionary = tiles[t]
+	if d.node:
+		d.node.queue_free()
+		d.node = null
+	if not d.tilled:
+		return
+	var root := Node3D.new()
+	root.position = tile_center(t)
+	add_child(root)
+	d.node = root
+	var soil := MeshInstance3D.new()
+	soil.mesh = _soil_mesh
+	soil.material_override = _mat_wet if d.watered else _mat_tilled
+	soil.position.y = 0.01
+	root.add_child(soil)
+	if d.crop == "":
+		return
+	var info: Dictionary = Game.CROPS[d.crop]
+	var model: Node3D
+	if d.age == 0:
+		model = MeshInstance3D.new()
+		(model as MeshInstance3D).mesh = _seed_mesh
+		model.position.y = 0.03
+	else:
+		var path: String
+		if d.age >= info.days:
+			path = info.ripe
+		else:
+			var stages: Array = info.stages
+			var idx := mini(stages.size() - 1, int(float(d.age - 1) * stages.size() / maxf(1.0, info.days - 1)))
+			path = stages[idx]
+		model = ModelUtil.load_model(path)
+		model.scale = Vector3.ONE * 0.85
+		model.rotation.y = float(hash(t) % 628) / 100.0
+		model.position.y = 0.03
+	root.add_child(model)
+	d["model"] = model
+
+
+func _pop_crop(d: Dictionary) -> void:
+	var m: Node3D = d.get("model")
+	if m == null or not is_instance_valid(m):
+		return
+	# Detach so the tile refresh doesn't delete it mid-animation.
+	var gp := m.global_transform
+	m.get_parent().remove_child(m)
+	add_child(m)
+	m.global_transform = gp
+	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(m, "position:y", m.position.y + 0.7, 0.25)
+	tw.parallel().tween_property(m, "scale", m.scale * 1.4, 0.25)
+	tw.tween_property(m, "scale", Vector3.ZERO, 0.15)
+	tw.tween_callback(m.queue_free)
+
+
+# ---------- save/load (milestone 3 will persist this) ----------
+func to_dict() -> Dictionary:
+	var out := {}
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		if d.tilled:
+			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age}
+	return out
