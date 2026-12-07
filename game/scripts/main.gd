@@ -81,7 +81,9 @@ var _marker_mat: StandardMaterial3D
 
 func _ready() -> void:
 	_build_environment()
-	add_child(FARM_SCENE.instantiate())
+	var farm := FARM_SCENE.instantiate()
+	add_child(farm)
+	FarmLook.apply(farm) # textured grass, soil, wheat, roofs, siding
 	_build_backdrop()
 
 	plot = PlotScript.new()

@@ -28,6 +28,12 @@ func _run() -> void:
 	if "--touch" in OS.get_cmdline_user_args():
 		await _run_touch()
 		return
+	if "--look" in OS.get_cmdline_user_args():
+		await _run_look()
+		return
+	if "--cinematic" in OS.get_cmdline_user_args():
+		await _run_cinematic()
+		return
 	await _frames(60)
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
@@ -124,6 +130,143 @@ func _run() -> void:
 	f.store_string("\n".join(log_lines))
 	f.close()
 	get_tree().quit()
+
+
+# ---------- look run (with -- --look): overview + close-up screenshots ----------
+func _run_look() -> void:
+	await _frames(40)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(20)
+	_decorate_farm()
+	Game.minutes = 8 * 60 + 30
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.clock_running = false
+	var shots := [
+		# name, focus (Godot), zoom, hud
+		["l01_overview_hud", Vector3(0.5, 0.4, -0.3), 16.6, true],
+		["l02_overview_clean", Vector3(0.5, 0.4, -0.3), 16.6, false],
+		["l03_house", Vector3(1.5, 0.8, -5.3), 6.0, false],
+		["l04_barn_wheat", Vector3(-4.0, 0.6, -1.0), 7.5, false],
+		["l05_pen", Vector3(4.0, 0.4, 4.8), 6.5, false],
+	]
+	for sh in shots:
+		main.hud.visible = sh[3]
+		main.camera.target = null
+		main.camera._focus = sh[1]
+		main.camera.zoom = sh[2]
+		main.camera.size = sh[2]
+		await _frames(25)
+		await _shot(sh[0])
+	_finish()
+
+
+## Plant a lived-in field for showcase shots/clips (not saved).
+func _decorate_farm() -> void:
+	var data := {}
+	var crops := ["turnip", "carrot", "wheat", "pumpkin"]
+	for c in 4:
+		for r in 13:
+			if r == 12:
+				continue
+			var crop: String = crops[(c + r / 4) % 4]
+			var days: int = Game.CROPS[crop].days
+			data["%d,%d" % [c, r]] = {"watered": (r % 3) != 0, "crop": crop, "age": clampi(days - (r % 3), 0, days)}
+	main.plot.from_dict(data)
+	Game.feeder = 6
+	Game.water = 6
+	Game.cargo = {"pumpkin": 6, "turnip": 8}
+	Game.cargo_changed.emit()
+	main.animals.refresh()
+
+
+func _finish() -> void:
+	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
+	f.store_string("\n".join(log_lines))
+	f.close()
+	get_tree().quit()
+
+
+# ---------- cinematic (with -- --cinematic, record using --write-movie) ----------
+func _run_cinematic() -> void:
+	await _frames(5)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(2)
+	_decorate_farm()
+	Game.minutes = 17 * 60 + 20
+	Game.time_changed.emit(Game.day, Game.minutes)
+	main.player.global_position = main.plot.tile_center(Vector2i(3, 2)) + Vector3(0.9, -0.1, 0)
+	# Shot 1: wide drift over the farm, no HUD.
+	main.hud.visible = false
+	main.camera.target = null
+	main.camera.zoom = 15.0
+	main.camera.size = 15.0
+	main.camera._focus = Vector3(-3.5, 0.4, 2.5)
+	var title := _title_card()
+	for i in 150:
+		var t := i / 150.0
+		main.camera._focus = Vector3(-3.5, 0.4, 2.5).lerp(Vector3(2.0, 0.4, -2.0), t)
+		main.camera.zoom = lerpf(15.0, 10.0, t)
+		await _frames(1)
+	# Shot 2: gameplay, HUD on: shift-drag harvest the ripe column.
+	main.hud.visible = true
+	main.camera.target = main.player
+	main.camera.zoom = 6.0
+	main.camera.size = 6.0
+	main.camera._focus = main.player.global_position
+	Game.select_slot(2)
+	var ripe: Array[Vector2i] = []
+	for r in 12:
+		if main.plot.is_ripe(Vector2i(3, r)):
+			ripe.append(Vector2i(3, r))
+	main.start_jobs(ripe.slice(0, 5), "sickle")
+	await _frames(190)
+	# Shot 3: the truck heads to market.
+	main.hud.visible = false
+	main.camera.target = null
+	main.camera._focus = main.truck.position + Vector3(0.5, 0.3, 0)
+	main.camera.zoom = 7.0
+	main.truck.drive_away(3.5)
+	for i in 110:
+		main.camera._focus = main.camera._focus.lerp(main.truck.position + Vector3(0, 0.3, 0), 0.05)
+		if i == 50:
+			var tw := create_tween()
+			tw.tween_property(title, "modulate:a", 1.0, 0.8)
+		await _frames(1)
+	await _frames(40)
+	get_tree().quit()
+
+
+func _title_card() -> Control:
+	var layer := CanvasLayer.new()
+	layer.layer = 40
+	add_child(layer)
+	var box := VBoxContainer.new()
+	box.anchor_left = 0.5
+	box.anchor_right = 0.5
+	box.anchor_top = 0.5
+	box.anchor_bottom = 0.5
+	box.offset_left = -500
+	box.offset_right = 500
+	box.offset_top = -120
+	box.offset_bottom = 120
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.modulate.a = 0.0
+	layer.add_child(box)
+	var logo := Label.new()
+	logo.text = "Pocket Acres"
+	logo.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	logo.add_theme_font_override("font", UiKit.font(true))
+	logo.add_theme_font_size_override("font_size", 110)
+	logo.add_theme_color_override("font_color", Color("ffd65a"))
+	logo.add_theme_color_override("font_outline_color", Color("b5571a"))
+	logo.add_theme_constant_override("outline_size", 26)
+	box.add_child(logo)
+	var sub := UiKit.label("devlog #1  ·  a cozy little farm", 34, Color("fff7e8"))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	sub.add_theme_constant_override("outline_size", 10)
+	box.add_child(sub)
+	return box
 
 
 # ---------- touch run (with -- --touch) ----------

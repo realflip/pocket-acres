@@ -14,3 +14,5 @@ renders/raw_*.png
 
 # Exported builds
 builds/
+
+renders/devlog/
