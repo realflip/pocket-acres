@@ -1,6 +1,8 @@
 extends Node3D
-## Builds the farm scene and runs the moment-to-moment loop:
-## pick a tool, act on the tile in front of the farmer, sleep to advance the day.
+## Builds the farm scene and runs the moment-to-moment loop.
+## Mouse: hover shows the action, click a tile = walk there and do it,
+## Shift+drag = select a rectangle of tiles and work through them, right-click cancels.
+## Keyboard/controller: E acts on the tile in front of the farmer.
 
 const FARM_SCENE := preload("res://assets/farm/farm.glb")
 const PlayerScript := preload("res://scripts/player.gd")
@@ -15,17 +17,38 @@ const AMBIENT_COLOR := Color("fff1dc")
 const HOUSE_DOOR := Vector3(1.7, 0.0, -4.05)
 const WAKE_POS := Vector3(1.6, 0.05, -2.95)
 const SLEEP_RANGE := 0.9
-const REACH := 0.5
+const DOOR_CLICK_RANGE := 1.1
+const REACH := 0.5 # keyboard: distance in front of the farmer
+const WORK_RANGE := 0.75 # mouse jobs: how close the farmer must be to a tile
+const GROUND_Y := 0.1
 
 var player: CharacterBody3D
 var camera: Camera3D
 var plot: Node3D
 var cursor: Node3D
+var markers: Node3D
 var hud: CanvasLayer
 var sun: DirectionalLight3D
 var env: Environment
-var _target := Vector2i(-1, -1)
+
+var _target := Vector2i(-1, -1) # keyboard target (in front of farmer)
+var hover_tile := Vector2i(-1, -1) # mouse target
+var _mouse_pos := Vector2(-1, -1)
+var _mouse_ground := Vector3.INF
+var _selecting := false
+var _sel_a := Vector2i.ZERO
+var _sel_b := Vector2i.ZERO
 var _sleeping := false
+
+## Job queue for mouse actions.
+var job_queue: Array[Vector2i] = []
+var job_item := ""
+var _job_walk_tile := Vector2i(-99, -99)
+var _job_cooldown := 0.0
+var _going_to_bed := false
+
+var _marker_mesh: BoxMesh
+var _marker_mat: StandardMaterial3D
 
 
 func _ready() -> void:
@@ -42,10 +65,21 @@ func _ready() -> void:
 	cursor.visible = false
 	add_child(cursor)
 
+	markers = Node3D.new()
+	markers.name = "JobMarkers"
+	add_child(markers)
+	_marker_mesh = BoxMesh.new()
+	_marker_mesh.size = Vector3(0.4, 0.01, 0.4)
+	_marker_mat = StandardMaterial3D.new()
+	_marker_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_marker_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_marker_mat.albedo_color = Color(1.0, 0.84, 0.35, 0.55)
+
 	player = PlayerScript.new()
 	player.name = "Player"
 	player.position = WAKE_POS
 	add_child(player)
+	player.manual_move.connect(cancel_jobs)
 
 	camera = CameraScript.new()
 	camera.name = "Camera"
@@ -58,18 +92,51 @@ func _ready() -> void:
 	add_child(hud)
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
-	Game.toast.emit("Good morning! Your field is ready to plant.", "sun")
+	Game.toast.emit("Good morning! Click the field to farm.", "sun")
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	_update_lighting()
 	if _sleeping:
 		return
+	_update_mouse_ground()
+	_process_jobs(delta)
 	_update_target()
+
+
+# ---------- input ----------
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse_pos = event.position
+		if _selecting:
+			_update_mouse_ground()
+			if _mouse_ground != Vector3.INF:
+				_sel_b = plot.world_to_tile_raw(_mouse_ground)
+			_refresh_markers()
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _sleeping:
+		return
+	if event is InputEventMouseButton:
+		_mouse_pos = event.position
+		_update_mouse_ground()
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_on_left_press(event.shift_pressed)
+			elif _selecting:
+				_on_select_release()
+			return
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			cancel_jobs()
+			_selecting = false
+			_refresh_markers()
+			return
+		if event.pressed and not event.ctrl_pressed:
+			if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+				Game.select_slot(Game.selected_slot + 1)
+			elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
+				Game.select_slot(Game.selected_slot - 1)
 		return
 	if event.is_action_pressed("use"):
 		use_pressed()
@@ -77,51 +144,44 @@ func _unhandled_input(event: InputEvent) -> void:
 		Game.select_slot(Game.selected_slot + 1)
 	elif event.is_action_pressed("tool_prev"):
 		Game.select_slot(Game.selected_slot - 1)
-	elif event is InputEventMouseButton and event.pressed:
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			Game.select_slot(Game.selected_slot + 1)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			Game.select_slot(Game.selected_slot - 1)
 	else:
 		for i in Game.HOTBAR.size():
 			if event.is_action_pressed("slot_%d" % (i + 1)):
 				Game.select_slot(i)
 
 
-# ---------- interaction ----------
-func _near_door() -> bool:
-	var d := player.global_position - HOUSE_DOOR
-	return Vector2(d.x, d.z).length() < SLEEP_RANGE
-
-
-func _update_target() -> void:
-	_target = plot.world_to_tile(player.facing_point(REACH))
-	if _target == Vector2i(-1, -1):
-		_target = plot.world_to_tile(player.global_position)
-	var item := Game.selected_item()
-	if _near_door():
-		cursor.visible = false
-		hud.set_prompt("Go to bed")
+func _on_left_press(shift: bool) -> void:
+	if _mouse_ground == Vector3.INF:
 		return
-	if plot.has_tile(_target):
-		var act: String = plot.action_for(_target, item)
-		cursor.visible = true
-		cursor.global_position = plot.tile_center(_target) + Vector3(0, 0.07, 0)
-		cursor.set_state(act != "")
-		hud.set_prompt(_prompt_text(act, item))
+	var raw: Vector2i = plot.world_to_tile_raw(_mouse_ground)
+	if shift:
+		_selecting = true
+		_sel_a = raw
+		_sel_b = raw
+		_refresh_markers()
+		return
+	if plot.has_tile(raw):
+		start_jobs([raw] as Array[Vector2i], Game.selected_item())
+	elif _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
+		cancel_jobs()
+		_going_to_bed = true
+		player.walk_to(HOUSE_DOOR, SLEEP_RANGE * 0.6)
 	else:
-		cursor.visible = false
-		hud.set_prompt("")
+		# Plain click on the ground: walk there.
+		cancel_jobs()
+		player.walk_to(_mouse_ground, 0.15)
 
 
-func _prompt_text(act: String, item: String) -> String:
-	match act:
-		"harvest": return "Harvest"
-		"till": return "Till soil"
-		"water": return "Water"
-		"plant": return "Plant " + Game.item_name(item).replace(" Seeds", "").to_lower()
-		"clear": return "Clear plant"
-	return ""
+func _on_select_release() -> void:
+	_selecting = false
+	var item := Game.selected_item()
+	var tiles: Array[Vector2i] = []
+	for t in plot.tiles_in_rect(_sel_a, _sel_b):
+		if plot.action_for(t, item) != "":
+			tiles.append(t)
+	if tiles.is_empty():
+		Game.toast.emit("Nothing to do there with the " + Game.item_name(item), item)
+	start_jobs(tiles, item)
 
 
 func use_pressed() -> void:
@@ -135,11 +195,178 @@ func use_pressed() -> void:
 		player.do_action(plot.tile_center(_target))
 
 
+# ---------- job queue ----------
+func start_jobs(tiles: Array[Vector2i], item: String) -> void:
+	cancel_jobs()
+	job_item = item
+	# Greedy nearest-first ordering from where the farmer stands.
+	var pos: Vector3 = player.global_position
+	var left := tiles.duplicate()
+	while not left.is_empty():
+		var best := 0
+		var best_d := INF
+		for i in left.size():
+			var d := _flat(plot.tile_center(left[i]) - pos)
+			if d < best_d:
+				best_d = d
+				best = i
+		var t: Vector2i = left[best]
+		left.remove_at(best)
+		job_queue.append(t)
+		pos = plot.tile_center(t)
+	_refresh_markers()
+
+
+func cancel_jobs() -> void:
+	if job_queue.is_empty() and not _going_to_bed:
+		return
+	job_queue.clear()
+	_going_to_bed = false
+	_job_walk_tile = Vector2i(-99, -99)
+	player.stop_walking()
+	_refresh_markers()
+
+
+func _process_jobs(delta: float) -> void:
+	if _going_to_bed:
+		if _near_door():
+			_going_to_bed = false
+			player.stop_walking()
+			sleep(false)
+		elif not player.is_auto_walking():
+			_going_to_bed = false
+		return
+	if _job_cooldown > 0.0:
+		_job_cooldown -= delta
+		return
+	if job_queue.is_empty():
+		return
+	var t: Vector2i = job_queue[0]
+	if plot.action_for(t, job_item) == "":
+		job_queue.pop_front()
+		_refresh_markers()
+		if Game.ITEMS.get(job_item, {}).has("plants") and Game.count(job_item) == 0:
+			Game.toast.emit("Out of " + Game.item_name(job_item), job_item)
+			cancel_jobs()
+		return
+	var c: Vector3 = plot.tile_center(t)
+	if player.flat_dist(c) > WORK_RANGE:
+		if _job_walk_tile != t:
+			_job_walk_tile = t
+			player.walk_to(c, WORK_RANGE - 0.15)
+		elif not player.is_auto_walking():
+			Game.toast.emit("Can't reach that spot", "")
+			cancel_jobs()
+		return
+	player.stop_walking()
+	var done: String = plot.use_item(t, job_item)
+	if done == "":
+		cancel_jobs() # e.g. out of energy
+		return
+	player.do_action(c)
+	job_queue.pop_front()
+	_job_walk_tile = Vector2i(-99, -99)
+	_job_cooldown = 0.3
+	_refresh_markers()
+
+
+func _refresh_markers() -> void:
+	for c in markers.get_children():
+		c.queue_free()
+	var tiles: Array[Vector2i] = plot.tiles_in_rect(_sel_a, _sel_b) if _selecting else job_queue
+	for t in tiles:
+		var m := MeshInstance3D.new()
+		m.mesh = _marker_mesh
+		m.material_override = _marker_mat
+		m.position = plot.tile_center(t) + Vector3(0, 0.06, 0)
+		markers.add_child(m)
+
+
+# ---------- targeting / prompts ----------
+func _update_mouse_ground() -> void:
+	_mouse_ground = Vector3.INF
+	if _mouse_pos.x < 0.0 or camera == null:
+		return
+	var from := camera.project_ray_origin(_mouse_pos)
+	var dir := camera.project_ray_normal(_mouse_pos)
+	var hit = Plane(Vector3.UP, GROUND_Y).intersects_ray(from, dir)
+	if hit != null:
+		_mouse_ground = hit
+
+
+func _near_door() -> bool:
+	return _flat(player.global_position - HOUSE_DOOR) < SLEEP_RANGE
+
+
+func _update_target() -> void:
+	var item := Game.selected_item()
+	_target = plot.world_to_tile(player.facing_point(REACH))
+	if _target == Vector2i(-1, -1):
+		_target = plot.world_to_tile(player.global_position)
+	hover_tile = plot.world_to_tile(_mouse_ground) if _mouse_ground != Vector3.INF else Vector2i(-1, -1)
+
+	if _selecting:
+		cursor.visible = false
+		var n := 0
+		var act := ""
+		for t in plot.tiles_in_rect(_sel_a, _sel_b):
+			var a: String = plot.action_for(t, item)
+			if a != "":
+				n += 1
+				act = a
+		var verb := _prompt_text(act, item) if act != "" else "Nothing to do on"
+		hud.set_prompt("%s %d tile%s" % [verb, n, "" if n == 1 else "s"], "Release")
+		return
+	if plot.has_tile(hover_tile):
+		var act: String = plot.action_for(hover_tile, item)
+		_show_cursor(hover_tile, act != "")
+		hud.set_prompt(_prompt_text(act, item), "Click")
+		return
+	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
+		cursor.visible = false
+		hud.set_prompt("Go to bed", "Click")
+		return
+	if _near_door():
+		cursor.visible = false
+		hud.set_prompt("Go to bed", "E")
+		return
+	if plot.has_tile(_target):
+		var act: String = plot.action_for(_target, item)
+		_show_cursor(_target, act != "")
+		hud.set_prompt(_prompt_text(act, item), "E")
+	else:
+		cursor.visible = false
+		hud.set_prompt("")
+
+
+func _show_cursor(t: Vector2i, ok: bool) -> void:
+	cursor.visible = true
+	cursor.global_position = plot.tile_center(t) + Vector3(0, 0.07, 0)
+	cursor.set_state(ok)
+
+
+func _prompt_text(act: String, item: String) -> String:
+	match act:
+		"harvest": return "Harvest"
+		"till": return "Till soil"
+		"water": return "Water"
+		"plant": return "Plant " + Game.item_name(item).replace(" Seeds", "").to_lower()
+		"clear": return "Clear plant"
+	return ""
+
+
+static func _flat(v: Vector3) -> float:
+	return Vector2(v.x, v.z).length()
+
+
 # ---------- day cycle ----------
 func sleep(passed_out: bool) -> void:
 	if _sleeping:
 		return
 	_sleeping = true
+	cancel_jobs()
+	_selecting = false
+	_refresh_markers()
 	Game.clock_running = false
 	player.input_enabled = false
 	hud.set_prompt("")

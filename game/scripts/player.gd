@@ -17,6 +17,13 @@ var _current_anim := ""
 var _action_lock := 0.0
 var input_enabled := true
 
+## Auto-walk (click-to-move). Cancelled by any manual movement.
+signal manual_move
+var auto_target := Vector3.INF
+var auto_stop := 0.6
+var _stuck_time := 0.0
+var _last_dist := INF
+
 
 func _ready() -> void:
 	var shape := CollisionShape3D.new()
@@ -47,6 +54,22 @@ func _physics_process(delta: float) -> void:
 	_action_lock = maxf(0.0, _action_lock - delta)
 	var dir := SCREEN_RIGHT * input.x + SCREEN_UP * -input.y
 	var running := Input.is_action_pressed("run")
+	if input.length() > 0.1 and is_auto_walking():
+		stop_walking()
+		manual_move.emit()
+	elif is_auto_walking() and _action_lock <= 0.0 and input_enabled:
+		var to := auto_target - global_position
+		to.y = 0.0
+		var dist := to.length()
+		if dist <= auto_stop:
+			stop_walking()
+		else:
+			dir = to / dist
+			running = dist > 3.0
+			_stuck_time = _stuck_time + delta if dist > _last_dist - 0.002 else 0.0
+			_last_dist = dist
+			if _stuck_time > 0.6:
+				stop_walking()
 	var speed := RUN_SPEED if running else WALK_SPEED
 
 	velocity.x = dir.x * speed
@@ -73,6 +96,25 @@ func do_action(face_point: Vector3 = Vector3.INF) -> void:
 	_action_lock = 0.35
 	_current_anim = ""
 	_play("Interact")
+
+
+func walk_to(p: Vector3, stop_distance: float = 0.6) -> void:
+	auto_target = p
+	auto_stop = stop_distance
+	_stuck_time = 0.0
+	_last_dist = INF
+
+
+func stop_walking() -> void:
+	auto_target = Vector3.INF
+
+
+func is_auto_walking() -> bool:
+	return auto_target != Vector3.INF
+
+
+func flat_dist(p: Vector3) -> float:
+	return Vector2(p.x - global_position.x, p.z - global_position.z).length()
 
 
 ## Ground position of the tile the farmer is facing (used by tools next milestone).

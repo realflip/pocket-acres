@@ -19,14 +19,21 @@ You inherit a tiny farm that fits on a single floating island. Plant, tend and h
 - Reference: `renders/PocketAcres_01..04*.png`, farmhouse close-up.
 
 ## Controls
-| Action | Keyboard | Controller | Touch (planned) |
+WASD moves; the mouse does the precise work (decided after playtesting M2 — lining up tiles with WASD was fiddly).
+
+| Action | Mouse + keyboard | Controller | Touch (planned) |
 |---|---|---|---|
-| Walk | WASD / arrows | Left stick | Virtual joystick |
-| Run | Shift | B | Double-tap hold |
-| Use tool / interact | E / Space | A | Action button |
-| Select tool | 1–7 / mouse wheel / Tab | LB / RB | Tap hotbar |
+| Walk | WASD / arrows (or click the ground) | Left stick | Virtual joystick |
+| Run | Shift | B | — |
+| Act on one tile / object | Left-click it — farmer walks over and does it | A (tile in front) | Tap |
+| Act on many tiles | Shift + drag a box, release to start | — | Long-press + drag |
+| Cancel current job | Right-click or any WASD key | Move stick | Tap farmer |
+| Select tool | 1–7, mouse wheel, Tab, or click the hotbar | LB / RB | Tap hotbar |
 | Zoom | Ctrl + wheel / + − | D-pad up/down | Pinch |
-| Sleep | E at the farmhouse steps | A | Action button |
+| Sleep | Click the farmhouse steps (or E there) | A at the steps | Tap steps |
+
+Hovering a tile shows a white outline and a "Click: …" prompt with what will happen.
+Multi-select skips tiles where the tool does nothing and stops when seeds or energy run out.
 
 ## Core loop
 **Morning → work the land → sell → sleep.**

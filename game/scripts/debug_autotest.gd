@@ -1,7 +1,7 @@
 extends Node
 ## Dev-only smoke test. Run the game with:  -- --autotest=<folder>
-## Plays a full crop loop through real input events (till, plant, water, sleep, harvest),
-## saves screenshots and a log, then quits.
+## Plays a full crop loop with simulated MOUSE input (click, Shift+drag, click the house),
+## plus one keyboard E action, saves screenshots and a log, then quits.
 
 var out_dir := ""
 var main: Node
@@ -22,52 +22,63 @@ func _ready() -> void:
 func _run() -> void:
 	main = get_tree().current_scene
 	await _frames(40)
+	main.camera.zoom = 7.0
 	await _shot("01_wake_up")
-	main.camera.zoom = 5.5
 
-	# Day 1: till, plant, water 6 tiles in the column next to the path.
-	for r in 6:
-		var t := Vector2i(3, r)
-		await _face(t)
-		await _use_slot(0) # hoe
-		await _use_slot(3 if r < 3 else 4) # turnip / carrot seeds
-		await _use_slot(1) # watering can
-	_log("day1 planted: " + str(main.plot.to_dict()))
-	await _shot("02_planted_and_watered")
+	# Walk near the field with a plain ground click.
+	await _click_world(main.plot.tile_center(Vector2i(3, 2)) + Vector3(0.9, 0, 0))
+	await _wait_idle()
+
+	# Day 1: Shift+drag an 8-tile box (cols 2-3, rows 0-3) with the hoe.
+	Game.select_slot(0)
+	await _drag(Vector2i(2, 0), Vector2i(3, 3), true)
+	await _wait_idle()
+	_log("tilled: %d" % _count("tilled"))
+	# Seeds: turnips in rows 0-1, carrots in rows 2-3.
+	Game.select_slot(3)
+	await _drag(Vector2i(2, 0), Vector2i(3, 1), false)
+	await _wait_idle()
+	Game.select_slot(4)
+	await _drag(Vector2i(2, 2), Vector2i(3, 3), false)
+	await _wait_idle()
+	# Water the whole box (drag starts outside the grid to test clamping).
+	Game.select_slot(1)
+	await _drag(Vector2i(1, -1), Vector2i(4, 4), false)
+	await _wait_idle()
+	_log("planted: %d watered: %d" % [_count("crop"), _count("watered")])
+
+	# Single click on a far tile: farmer should walk there and till it.
+	Game.select_slot(0)
+	await _click_tile(Vector2i(0, 9))
+	await _wait_idle()
+	_log("far click tilled (0,9): %s" % main.plot.tiles[Vector2i(0, 9)].tilled)
+	await _shot("03_after_far_click")
+
+	# Keyboard path still works: face a tile and press E.
+	await _face(Vector2i(3, 6))
+	await _press_use()
+	_log("keyboard E tilled (3,6): %s" % main.plot.tiles[Vector2i(3, 6)].tilled)
+
+	# Click the farmhouse steps to go to bed.
+	await _click_world(main.HOUSE_DOOR)
+	await _wait_sleep()
+	_log("slept via click -> day %d" % Game.day)
 
 	for d in 3:
-		await _sleep_and_wait(d == 0)
-		for r in 6:
-			await _face(Vector2i(3, r))
-			await _use_slot(1)
-		_log("day %d tiles: %s" % [Game.day, main.plot.to_dict()])
+		Game.select_slot(1)
+		await _drag(Vector2i(2, 0), Vector2i(3, 3), false)
+		await _wait_idle()
 		if d == 1:
-			await _shot("04_growing_day3")
-
-	await _sleep_and_wait(false)
-	_log("day %d ripe? %s" % [Game.day, [main.plot.is_ripe(Vector2i(3, 0)), main.plot.is_ripe(Vector2i(3, 5))]])
-	await _face(Vector2i(3, 3))
-	await _frames(5)
-	await _shot("05_ripe_day5")
-	for r in 6:
-		await _face(Vector2i(3, r))
-		var before: bool = main.plot.is_ripe(Vector2i(3, r))
-		var tgt: Vector2i = main._target
-		await _use_slot(2) # sickle (any item harvests ripe crops)
-		_log("harvest r=%d target=%s ripe_before=%s ripe_after=%s" % [r, tgt, before, main.plot.is_ripe(Vector2i(3, r))])
-	await _frames(20)
+			await _shot("04_growing")
+		main.sleep(false)
+		await _wait_sleep()
+	_log("day %d inventory before harvest: %s" % [Game.day, Game.inventory])
+	Game.select_slot(2)
+	await _drag(Vector2i(2, 0), Vector2i(3, 3), false, true)
+	await _wait_idle()
+	await _frames(15)
 	await _shot("06_harvested")
-	_log("inventory: %s energy=%d day=%d time=%s" % [Game.inventory, Game.energy, Game.day, Game.time_text()])
-
-	# Evening lighting check
-	Game.minutes = 19 * 60 + 30
-	Game.time_changed.emit(Game.day, Game.minutes)
-	await _frames(10)
-	await _shot("07_evening")
-	Game.minutes = 22 * 60
-	Game.time_changed.emit(Game.day, Game.minutes)
-	await _frames(10)
-	await _shot("08_night")
+	_log("inventory: %s energy=%d day=%d" % [Game.inventory, Game.energy, Game.day])
 
 	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
 	f.store_string("\n".join(log_lines))
@@ -75,23 +86,94 @@ func _run() -> void:
 	get_tree().quit()
 
 
+# ---------- simulated mouse ----------
+func _screen_pos(world: Vector3) -> Vector2:
+	var vp: Vector2 = main.camera.unproject_position(world)
+	return get_viewport().get_screen_transform() * vp
+
+
+func _motion(world: Vector3, shift: bool) -> void:
+	var ev := InputEventMouseMotion.new()
+	ev.position = _screen_pos(world)
+	ev.global_position = ev.position
+	ev.shift_pressed = shift
+	Input.parse_input_event(ev)
+
+
+func _button(world: Vector3, pressed: bool, shift: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = pressed
+	ev.position = _screen_pos(world)
+	ev.global_position = ev.position
+	ev.shift_pressed = shift
+	Input.parse_input_event(ev)
+
+
+func _click_world(world: Vector3) -> void:
+	_motion(world, false)
+	await _frames(2)
+	_button(world, true, false)
+	await _frames(2)
+	_button(world, false, false)
+	await _frames(3)
+
+
+func _click_tile(t: Vector2i) -> void:
+	await _click_world(main.plot.tile_center(t))
+
+
+func _tile_world(t: Vector2i) -> Vector3:
+	return main.plot.origin + Vector3((t.x + 0.5) * 0.5, 0.0, (t.y + 0.5) * 0.5)
+
+
+func _drag(a: Vector2i, b: Vector2i, screenshot: bool, ripe_shot: bool = false) -> void:
+	var wa := _tile_world(a)
+	var wb := _tile_world(b)
+	_motion(wa, true)
+	await _frames(2)
+	_button(wa, true, true)
+	await _frames(2)
+	for i in 6:
+		_motion(wa.lerp(wb, (i + 1) / 6.0), true)
+		await _frames(2)
+	if screenshot:
+		await _shot("02_shift_drag_selection")
+	if ripe_shot:
+		await _shot("05_ripe_selected")
+	_button(wb, false, true)
+	await _frames(3)
+	_log("drag %s..%s queued %d jobs (%s)" % [a, b, main.job_queue.size(), Game.selected_item()])
+
+
+func _wait_idle() -> void:
+	await _frames(4)
+	var guard := 0
+	while (not main.job_queue.is_empty() or main.player.is_auto_walking()) and guard < 2400:
+		guard += 1
+		await _frames(1)
+	await _frames(10)
+
+
+func _wait_sleep() -> void:
+	var guard := 0
+	while not main._sleeping and guard < 600:
+		guard += 1
+		await _frames(1)
+	while main._sleeping:
+		await _frames(5)
+	await _frames(10)
+
+
+# ---------- keyboard ----------
 func _face(t: Vector2i) -> void:
 	var p: CharacterBody3D = main.player
 	p.global_position = main.plot.tile_center(t) + Vector3(0.5, -0.1, 0.0)
 	p.velocity = Vector3.ZERO
 	p.model.rotation.y = -PI / 2.0
-	await _frames(3)
-
-
-func _use_slot(slot: int) -> void:
-	Game.select_slot(slot)
-	await _frames(2)
-	var expected: String = main.plot.action_for(main._target, Game.selected_item())
-	var before := str(main.plot.to_dict()) + str(Game.inventory)
-	await _press_use()
-	if expected != "" and before == str(main.plot.to_dict()) + str(Game.inventory):
-		_log("retry: '%s' on %s was dropped" % [expected, main._target])
-		await _press_use()
+	# Park the mouse off the field so the keyboard target is used.
+	_motion(main.plot.tile_center(t) + Vector3(3, 0, -3), false)
+	await _frames(4)
 
 
 func _press_use() -> void:
@@ -107,14 +189,16 @@ func _press_use() -> void:
 	await _frames(24)
 
 
-func _sleep_and_wait(capture: bool) -> void:
-	main.sleep(false)
-	if capture:
-		await _frames(75)
-		await _shot("03_sleep_fade")
-	while main._sleeping:
-		await _frames(5)
-	await _frames(10)
+# ---------- util ----------
+func _count(key: String) -> int:
+	var n := 0
+	for t in main.plot.tiles:
+		var d: Dictionary = main.plot.tiles[t]
+		if key == "crop":
+			n += 1 if d.crop != "" else 0
+		elif d.get(key, false):
+			n += 1
+	return n
 
 
 func _shot(name: String) -> void:

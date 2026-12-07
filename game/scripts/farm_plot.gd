@@ -48,6 +48,19 @@ func world_to_tile(p: Vector3) -> Vector2i:
 	return t if tiles.has(t) else Vector2i(-1, -1)
 
 
+## Tile index even outside the grid (for drag rectangles that start/end off the field).
+func world_to_tile_raw(p: Vector3) -> Vector2i:
+	return Vector2i(floori((p.x - origin.x) / TILE), floori((p.z - origin.z) / TILE))
+
+
+func tiles_in_rect(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	for c in range(clampi(mini(a.x, b.x), 0, cols - 1), clampi(maxi(a.x, b.x), 0, cols - 1) + 1):
+		for r in range(clampi(mini(a.y, b.y), 0, rows - 1), clampi(maxi(a.y, b.y), 0, rows - 1) + 1):
+			out.append(Vector2i(c, r))
+	return out
+
+
 func has_tile(t: Vector2i) -> bool:
 	return tiles.has(t)
 

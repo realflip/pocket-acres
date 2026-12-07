@@ -22,6 +22,7 @@ var slots: Array[PanelContainer] = []
 var slot_counts: Array[Label] = []
 var prompt: PanelContainer
 var prompt_label: Label
+var prompt_key: Label
 var toast_box: VBoxContainer
 var fade: ColorRect
 var fade_label: Label
@@ -187,7 +188,11 @@ func _build_hotbar(root: Control) -> void:
 	for i in Game.HOTBAR.size():
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(84, 84)
-		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.mouse_filter = Control.MOUSE_FILTER_STOP
+		var idx := i
+		slot.gui_input.connect(func(e: InputEvent):
+			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+				Game.select_slot(idx))
 		h.add_child(slot)
 		var inner := Control.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -229,7 +234,8 @@ func _build_prompt(root: Control) -> void:
 	ks.content_margin_top = 0
 	ks.content_margin_bottom = 0
 	key.add_theme_stylebox_override("panel", ks)
-	key.add_child(_label("E", 22, CREAM))
+	prompt_key = _label("E", 22, CREAM)
+	key.add_child(prompt_key)
 	h.add_child(key)
 	prompt_label = _label("", 24)
 	h.add_child(prompt_label)
@@ -290,9 +296,10 @@ func _update_hotbar() -> void:
 	item_name_label.text = Game.item_name(Game.selected_item())
 
 
-func set_prompt(text: String) -> void:
+func set_prompt(text: String, key: String = "E") -> void:
 	prompt.visible = text != ""
 	prompt_label.text = text
+	prompt_key.text = key
 
 
 func show_toast(text: String, icon: String) -> void:
