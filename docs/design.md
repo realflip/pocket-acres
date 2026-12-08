@@ -108,6 +108,8 @@ Weather odds of rain/snow: spring 25%, summer 15% (some storms), autumn 25%, win
 | 6 | Release | Steam/itch page, Android build, trailer, store assets |
 
 ### Progression: buy & upgrade (phase 3)
+The living catalog (prices, unlocks, 3a/3b/3c slices, your ideas) is on the whiteboard: https://claude.ai/artifact/PN74LnE9T7yLU4oYyJmvpm. The list below is the original summary.
+
 - **Storage shed** (requested 2026-12-07): bought, not there at the start. Drop off crops, eggs, milk and hay; take them out later. Upgrade levels raise its capacity (e.g. 50 → 100 → 200). Until then, the parked wheelbarrow (40) is your only storage.
 - **Greenhouse** (requested 2026-12-07): the winter answer. A small glass house with its own planting tiles where any crop grows in any season, winter included, and never needs rain. A big purchase, unlocked after the first year's harvest.
 - **Truck**: bigger bed, then a trailer (30 → 45 → 60 cargo).
