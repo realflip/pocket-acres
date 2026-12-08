@@ -3,22 +3,48 @@ extends Node3D
 ## the feed trough, and eggs waiting by the coop. Pure visuals + hit-testing;
 ## the state lives in Game.animals / Game.feeder / Game.water / Game.eggs_waiting.
 
-## Pen interior in Godot space (Blender x, -y). The gate is on the west fence.
-const PEN := Rect2(1.65, 2.75, 5.45, 4.3)
-const GATE_OUT := Vector3(0.75, 0.0, 4.6)
-const GATE_IN := Vector3(2.05, 0.0, 4.6)
-const TROUGH := Vector3(2.6, 0.0, 2.95)
-const TROUGH_STAND := Vector3(2.6, 0.0, 3.55)
-const COOP_EGGS := Vector3(5.45, 0.0, 3.45)
+## Where things are. These are the starter farm's spots (Godot space, Blender x, -y; the
+## gate is on the west fence); on a blank-canvas farm `configure()` sets them from the pen
+## you've built.
+var PEN := Rect2(1.65, 2.75, 5.45, 4.3)
+var GATE_OUT := Vector3(0.75, 0.0, 4.6)
+var GATE_IN := Vector3(2.05, 0.0, 4.6)
+var TROUGH := Vector3(2.6, 0.0, 2.95)
+var TROUGH_STAND := Vector3(2.6, 0.0, 3.55)
+var COOP_EGGS := Vector3(5.45, 0.0, 3.45)
 ## Hay feeder along the west fence (long axis along Z).
-const FEEDER := Vector3(2.02, 0.0, 6.2)
-const FEEDER_STAND := Vector3(2.6, 0.0, 5.55)
-const AVOID := [ # [centre, radius] spots animals shouldn't wander into
+var FEEDER := Vector3(2.02, 0.0, 6.2)
+var FEEDER_STAND := Vector3(2.6, 0.0, 5.55)
+var AVOID := [ # [centre, radius] spots animals shouldn't wander into
 	[Vector3(6.4, 0, 3.3), 0.85], [Vector3(2.6, 0, 2.95), 0.7], [Vector3(4.6, 0, 3.1), 0.6],
 	[Vector3(3.0, 0, 6.2), 0.55], [Vector3(4.1, 0, 6.6), 0.55], [Vector3(2.02, 0, 6.2), 0.65],
 ]
-const EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0, 3.45),
+var EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0, 3.45),
 	Vector3(5.6, 0, 3.0), Vector3(5.25, 0, 3.8), Vector3(5.65, 0, 3.85)]
+## True on a blank farm: the trough base and feeder are part of the pen the player built.
+var _placed := false
+
+
+## Blank-canvas farm: take positions from the pen (see BlankWorld.pen_spec). Call before
+## adding to the tree.
+func configure(spec: Dictionary) -> void:
+	if spec.is_empty():
+		return
+	_placed = true
+	PEN = spec.rect
+	TROUGH = spec.trough
+	TROUGH_STAND = spec.trough_stand
+	FEEDER = spec.feeder
+	FEEDER_STAND = spec.feeder_stand
+	GATE_IN = spec.gate_in
+	GATE_OUT = spec.gate_out
+	AVOID = spec.avoid
+	COOP_EGGS = spec.eggs
+	EGG_SPOTS = []
+	if spec.eggs != Vector3.INF:
+		for k in 6:
+			var a := k * TAU / 6.0
+			EGG_SPOTS.append(spec.eggs + Vector3(cos(a), 0, sin(a)) * (0.08 + 0.06 * (k % 2)))
 
 var critters := {} # id -> Critter
 var _eggs: Node3D
@@ -118,6 +144,12 @@ func _ready() -> void:
 	var feeder := Node3D.new()
 	feeder.position = FEEDER
 	add_child(feeder)
+	if _placed:
+		_feeder_hay = Node3D.new()
+		feeder.add_child(_feeder_hay)
+		_feeder_marker = _marker("hay", FEEDER + Vector3(0, 1.0, 0))
+		refresh()
+		return
 	var wood := _mat(Color("a8754a"))
 	var dark := _mat(Color("6b4528"))
 	_box(feeder, Vector3(0.36, 0.06, 0.95), Vector3(0, 0.3, 0), wood)
@@ -234,7 +266,7 @@ func _random_spot() -> Vector3:
 				break
 		if ok:
 			return p
-	return Vector3(4.0, 0, 5.0)
+	return Vector3(PEN.get_center().x, 0, PEN.get_center().y)
 
 
 # ---------- behaviour ----------
@@ -401,23 +433,20 @@ func feeder_hit(p: Vector3) -> bool:
 
 
 func eggs_hit(p: Vector3) -> bool:
-	return active and Game.eggs_waiting > 0 and Vector2(p.x - COOP_EGGS.x, p.z - COOP_EGGS.z).length() < 0.6
+	return active and Game.eggs_waiting > 0 and COOP_EGGS != Vector3.INF and Vector2(p.x - COOP_EGGS.x, p.z - COOP_EGGS.z).length() < 0.6
 
 
 func position_of(id: String) -> Vector3:
 	return critters[id].node.position
 
 
-static func in_pen(p: Vector3) -> bool:
+func in_pen(p: Vector3) -> bool:
 	return PEN.grow(0.25).has_point(Vector2(p.x, p.z))
 
 
 ## Path from a to b that goes through the gate if one is inside the pen and the other isn't.
-static func route(a: Vector3, b: Vector3) -> Array[Vector3]:
+func route(a: Vector3, b: Vector3) -> Array[Vector3]:
 	var out: Array[Vector3] = []
-	if Game.is_blank():
-		out.append(b)
-		return out
 	var ia := in_pen(a)
 	var ib := in_pen(b)
 	if ia and not ib:

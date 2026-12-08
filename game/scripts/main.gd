@@ -169,9 +169,7 @@ func _ready() -> void:
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
 	hud.build_pressed.connect(func(): enter_build())
 
-	animals = AnimalsScript.new()
-	animals.name = "Animals"
-	add_child(animals)
+	_make_animals()
 	barrow = WheelbarrowScript.new()
 	barrow.name = "Wheelbarrow"
 	barrow.player = player
@@ -296,8 +294,40 @@ func _on_build_finished() -> void:
 ## Something in the layout changed (called by Build mode). Returns crops lost to a field resize.
 func layout_changed() -> int:
 	var lost := apply_layout()
+	_sync_animals()
 	save_game()
 	return lost
+
+
+var _animal_sig := ""
+
+
+func _make_animals() -> void:
+	animals = AnimalsScript.new()
+	animals.name = "Animals"
+	if Game.is_blank():
+		animals.configure(world.pen_spec())
+		_animal_sig = _pen_signature()
+	add_child(animals)
+
+
+func _pen_signature() -> String:
+	return JSON.stringify([Game.layout.get("pen", {}), Game.layout.get("pieces", []), Game.layout.get("house", {})])
+
+
+## Blank farm: after the pen, coop or barn change, update who lives here and rebuild the
+## animals in their new spots (keeping their hearts and today's state).
+func _sync_animals() -> void:
+	if not Game.is_blank() or _pen_signature() == _animal_sig:
+		return
+	var before := Game.animals.size()
+	Game.sync_blank_animals()
+	var old := animals
+	remove_child(old)
+	old.queue_free()
+	_make_animals()
+	if Game.animals.size() > before:
+		Game.toast.emit("New arrivals! %d animal%s on the farm now." % [Game.animals.size(), "" if Game.animals.size() == 1 else "s"], "chicken")
 
 
 func _configure_plot() -> int:
@@ -325,7 +355,7 @@ func apply_layout() -> int:
 	var occ: Dictionary = world.occupancy()
 	for cand in [truck.park_pos + side * 1.3, truck.park_pos - side * 1.3, truck.park_pos - fwd * 1.6, truck.park_pos + side * 1.3 - fwd * 1.2]:
 		var t := Game.world_tile(cand)
-		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well"]:
+		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well", "pen", "coop", "barn"]:
 			spot = cand
 			break
 	spot.y = 0.0
@@ -864,7 +894,15 @@ static func _flat(v: Vector3) -> float:
 # ---------- walking ----------
 ## Walk somewhere, routing through the pen gate when needed.
 func go_to(p: Vector3, stop: float) -> void:
-	player.walk_path(AnimalsScript.route(player.global_position, p), stop)
+	if Game.is_blank() and world:
+		var pts: Array[Vector3] = world.find_path(player.global_position, p)
+		if pts.is_empty():
+			pts.append(p)
+		elif pts[-1].distance_to(p) > 0.05 and pts[-1].distance_to(p) < 0.6:
+			pts[-1] = p
+		player.walk_path(pts, stop)
+		return
+	player.walk_path(animals.route(player.global_position, p), stop)
 
 
 # ---------- animals, trough, eggs, Hana ----------

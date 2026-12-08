@@ -25,7 +25,7 @@ func _ready() -> void:
 		Game.layout.props = Game.layout.props.filter(func(p): return not (p.x >= 3 and p.x <= 20 and p.z >= 5 and p.z <= 22))
 		Game.layout.props.append({"id": 999, "kind": "tree", "x": 16, "z": 16, "v": 0})
 		Game.layout.props.append({"id": 998, "kind": "rock", "x": 17, "z": 17, "v": 1})
-		Game.layout.props.append({"id": 997, "kind": "well", "x": 15, "z": 14, "v": 0})
+		Game.layout.props.append({"id": 997, "kind": "well", "x": 8, "z": 16, "v": 0})
 	else:
 		Game.reset_all()
 	_run.call_deferred()
@@ -515,8 +515,53 @@ func _run_build() -> void:
 			tilled_after += 1
 	_log("moved field=%s tilled before=%d after=%d" % [Game.layout.field, tilled_before, tilled_after])
 	await _shot("b05_resize_handles")
+
+	# Animal pen, coop and barn (3a step 2).
+	Game.add_coins(3000)
+	b.select_tool("pen")
+	main.camera._focus = Vector3(2.5, 0, 2.0)
+	main.camera.zoom = 10.0
+	main.camera.size = 10.0
+	await _frames(20)
+	await _drag_world(_tile(13, 11), _tile(16, 13), 8)
+	_log("pen=%s coins=%d parts=%s" % [Game.layout.get("pen", {}), Game.coins, b._layer.find_child("Resources", true, false) != null])
+	var parts: Dictionary = main.world.pen_parts()
+	_log("pen gate_in=%s trough=%s feeder=%s" % [parts.get("gate_in"), parts.get("trough_tile"), parts.get("feeder_tile")])
+	b.select_tool("coop")
+	await _frames(5)
+	await _click_world(_tile(16, 16))
+	_log("coop outside pen refused: %s '%s'" % [Game.layout.pieces.size() == 0, b._status.text])
+	await _click_world(_tile(14, 11))
+	_log("coop=%s animals=%d coins=%d" % [Game.layout.pieces, Game.animals.size(), Game.coins])
+	b.select_tool("barn")
+	b.piece_rot = 0.0
+	await _frames(5)
+	await _click_world(_tile(14, 15))
+	_log("barn facing away refused: '%s'" % b._status.text)
+	b.piece_rot = PI
+	await _click_world(_tile(14, 15))
+	_log("pieces=%s animals=%s" % [Game.layout.pieces.map(func(p): return p.kind), Game.animals.keys()])
+	await _frames(20)
+	await _shot("b07_pen_coop_barn")
 	b.exit()
 	await _frames(10)
+	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
+	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
+	await _frames(5)
+	var route: Array[Vector3] = main.world.find_path(main.player.global_position, main.animals.TROUGH_STAND)
+	_log("path to trough: %d waypoints" % route.size())
+	main.go_to(main.animals.TROUGH_STAND, 0.2)
+	var t0 := 0
+	while main.player.auto_target != Vector3.INF and t0 < 900:
+		t0 += 1
+		await _frames(1)
+	_log("walked to trough: dist=%.2f in_pen=%s frames=%d" % [Vector2(main.player.global_position.x - main.animals.TROUGH_STAND.x, main.player.global_position.z - main.animals.TROUGH_STAND.z).length(), main.animals.in_pen(main.player.global_position), t0])
+	main.camera.target = null
+	main.camera._focus = Vector3(2.5, 0, 2.5)
+	main.camera.zoom = 7.5
+	main.camera.size = 7.5
+	await _frames(60)
+	await _shot("b08_animals_in_pen")
 
 	# Save / load keeps the layout.
 	main.save_game()

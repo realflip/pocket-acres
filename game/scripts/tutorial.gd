@@ -57,7 +57,7 @@ func _build_steps() -> void:
 			"slot": 1, "target": field, "done": "water", "n": 4, "state": "water"},
 		{"title": "Meet the animals",
 			"text": "Your cows and hens live in the pen. %s one to say hi! Every day they need hay in the feeder and water in the trough." % main.click_word(),
-			"target": func() -> Vector3: return main.animals.position_of("cow_daisy"),
+			"target": func() -> Vector3: return main.animals.position_of(main.animals.critters.keys()[0]) if not main.animals.critters.is_empty() else main.player.global_position,
 			"focus": true, "done": "pet", "n": 1},
 		{"title": "Your farm truck",
 			"text": "Load your harvest into the truck, then drive to the village market (8 AM - 5 PM) to sell it and buy seeds. %s the truck to look inside." % main.click_word(),

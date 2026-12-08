@@ -127,6 +127,20 @@ const START_OWNED := Rect2i(7, 7, 10, 10)
 ## Where the country lane meets your land. Your road must reach this tile.
 const GATE := Vector2i(12, 16)
 const LANE_X := 12
+## Animal pen (one per farm for now): a fenced zone you draw, with a gate, trough and feeder.
+const PEN_PRICE := 250
+const PEN_MIN := 3 # build tiles per side
+const PEN_MAX := 42 # build tiles in all
+## Buildings you can place (square footprints, in build tiles). Coins for now; step 3 swaps
+## this for lumber, stone and build sessions. Each brings its animals.
+const PIECES := {
+	"coop": {"name": "Chicken coop", "size": 2, "price": 600, "animals": {"chicken": 2},
+		"rule": "Goes inside your pen. Comes with 2 hens."},
+	"barn": {"name": "Barn", "size": 3, "price": 1500, "animals": {"cow": 1},
+		"rule": "Goes against your pen, door opening into it. Comes with a cow."},
+}
+const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel"]
+const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo"]
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
 
@@ -723,7 +737,12 @@ func load_game() -> Dictionary:
 	for c in data.get("chores", []):
 		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
 	chores_rewarded = bool(data.get("chores_rewarded", false))
+	farm_mode = str(data.get("farm_mode", "starter"))
+	layout = _clean_layout(data.get("layout", {}))
 	_default_animals()
+	if farm_mode == "blank":
+		animals = {}
+		sync_blank_animals()
 	var saved_animals: Dictionary = data.get("animals", {})
 	for id in saved_animals:
 		if animals.has(id):
@@ -739,10 +758,6 @@ func load_game() -> Dictionary:
 		"load": _int_dict(b.get("load", {}))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
-	farm_mode = str(data.get("farm_mode", "starter"))
-	layout = _clean_layout(data.get("layout", {}))
-	if farm_mode == "blank":
-		animals = {}
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
 	var h: Dictionary = data.get("hana", {})
@@ -908,7 +923,8 @@ func new_layout() -> Dictionary:
 			continue
 		props.append({"id": n, "kind": "well", "x": wt.x, "z": wt.y, "v": 0})
 		break
-	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "owned": [], "setup_done": false}
+	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "owned": [], "setup_done": false,
+		"pen": {}, "pieces": []}
 
 
 static func _clean_layout(d) -> Dictionary:
@@ -916,8 +932,9 @@ static func _clean_layout(d) -> Dictionary:
 		return {}
 	var out := {"house": d.get("house", {}), "stop": d.get("stop", {}), "roads": d.get("roads", {}),
 		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false)),
-		"owned": (d.get("owned", []) as Array).map(func(x): return int(x))}
-	for k in ["house", "stop", "field"]:
+		"owned": (d.get("owned", []) as Array).map(func(x): return int(x)),
+		"pen": d.get("pen", {}), "pieces": []}
+	for k in ["house", "stop", "field", "pen"]:
 		var src: Dictionary = out[k]
 		var clean := {}
 		for f in src:
@@ -925,7 +942,46 @@ static func _clean_layout(d) -> Dictionary:
 		out[k] = clean
 	for p in d.get("props", []):
 		out.props.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "v": int(p.get("v", 0))})
+	for p in d.get("pieces", []):
+		if PIECES.has(str(p.kind)):
+			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0))})
 	return out
+
+
+## Blank-canvas farm: the animals are whoever came with the coop and barn you've built
+## (and only once there's a pen for them). Keeps the hearts etc. of animals you already have.
+func sync_blank_animals() -> void:
+	var want := {}
+	if not layout.get("pen", {}).is_empty():
+		var hens := 0
+		var cows := 0
+		for p in layout.get("pieces", []):
+			var kinds: Dictionary = PIECES[p.kind].animals
+			for kind in kinds:
+				for k in int(kinds[kind]):
+					var id := "%s_%d_%d" % ["hen" if kind == "chicken" else "cow", int(p.id), k]
+					var nm: String = HEN_NAMES[hens % HEN_NAMES.size()] if kind == "chicken" else COW_NAMES[cows % COW_NAMES.size()]
+					if kind == "chicken":
+						hens += 1
+					else:
+						cows += 1
+					want[id] = {"kind": kind, "name": nm}
+	var out := {}
+	for id in want:
+		if animals.has(id):
+			out[id] = animals[id]
+		else:
+			out[id] = want[id]
+			out[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
+	var added := out.size() > animals.size()
+	animals = out
+	feeder = mini(feeder, animals.size())
+	water = mini(water, animals.size())
+	if added: # newcomers arrive with a full trough and feeder
+		feeder = animals.size()
+		water = animals.size()
+	if animals.is_empty():
+		eggs_waiting = 0
 
 
 func delete_save() -> void:

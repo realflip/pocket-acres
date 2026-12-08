@@ -227,6 +227,131 @@ static func well() -> Node3D:
 	return root
 
 
+## Chicken coop: a little raised hen house with a ramp (2 x 2 tiles, door faces local +Z).
+static func coop() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Coop"
+	var wood := mat("8a5a36")
+	var wall := mat("f0e2c4")
+	var trim := mat("b8643c")
+	for sx in [-0.45, 0.45]:
+		for sz in [-0.33, 0.33]:
+			_box(root, Vector3(0.09, 0.38, 0.09), Vector3(sx, 0.19, sz), wood)
+	_box(root, Vector3(1.16, 0.06, 0.9), Vector3(0, 0.38, 0), wood)
+	_box(root, Vector3(1.1, 0.66, 0.84), Vector3(0, 0.74, 0), wall)
+	for k in 3:
+		_box(root, Vector3(1.12, 0.025, 0.86), Vector3(0, 0.55 + k * 0.2, 0), mat("e2cfa8"))
+	for sx in [-0.55, 0.55]:
+		for sz in [-0.42, 0.42]:
+			_box(root, Vector3(0.07, 0.68, 0.07), Vector3(sx, 0.74, sz), trim)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(1.36, 0.5, 1.08)
+	roof.mesh = pm
+	roof.material_override = mat("b8432f")
+	roof.position.y = 1.32
+	root.add_child(roof)
+	_box(root, Vector3(0.3, 0.34, 0.03), Vector3(0, 0.62, 0.43), mat("4f3a2a"))
+	_box(root, Vector3(0.38, 0.05, 0.04), Vector3(0, 0.81, 0.44), trim)
+	# Ramp down to the ground, with little cleats.
+	var ramp := Node3D.new()
+	ramp.position = Vector3(0, 0.22, 0.74)
+	ramp.rotation.x = 0.62
+	root.add_child(ramp)
+	_box(ramp, Vector3(0.26, 0.03, 0.72), Vector3.ZERO, mat("c98a4b"))
+	for k in 4:
+		_box(ramp, Vector3(0.26, 0.025, 0.03), Vector3(0, 0.025, -0.27 + k * 0.18), wood)
+	# Nest box on the side, with a lid.
+	_box(root, Vector3(0.28, 0.32, 0.56), Vector3(0.69, 0.66, 0), wall)
+	var lid := _box(root, Vector3(0.34, 0.04, 0.62), Vector3(0.71, 0.85, 0), trim)
+	lid.rotation.z = -0.35
+	_box(root, Vector3(0.18, 0.16, 0.03), Vector3(-0.3, 0.9, 0.43), mat("9fd3e8", 0.15))
+	_body(root, Vector3(1.25, 1.3, 1.0), Vector3(0, 0.65, 0))
+	return root
+
+
+## A red gambrel-roof barn with a big X-braced door (3 x 3 tiles, door faces local +Z).
+static func barn() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Barn"
+	var red := mat("b8473a")
+	var white := mat("f7efe0")
+	_box(root, Vector3(2.66, 0.14, 2.46), Vector3(0, 0.07, 0), mat("a39b90", 0.95))
+	_box(root, Vector3(2.5, 1.3, 2.3), Vector3(0, 0.79, 0), red)
+	# Gable ends: the gambrel outline, extruded front to back.
+	var gable := CSGPolygon3D.new()
+	gable.polygon = PackedVector2Array([Vector2(-1.25, 0), Vector2(1.25, 0), Vector2(0.8, 0.72), Vector2(0, 1.02), Vector2(-0.8, 0.72)])
+	gable.depth = 2.3
+	gable.material = red
+	gable.position = Vector3(0, 1.44, 1.15)
+	root.add_child(gable)
+	# Roof: steep lower slopes, shallow upper ones, with a little overhang.
+	var roof: Material = _look("M_Shingle")
+	if roof == null:
+		roof = mat("4f4844")
+	var base := 1.44
+	for s in [-1, 1]:
+		var lo := _box(root, Vector3(1.06, 0.08, 2.62), Vector3(s * 1.1, base + 0.36, 0), roof)
+		lo.rotation.z = -s * atan2(0.86, 0.55)
+		lo.position += Vector3(s * 0.045, 0.03, 0)
+		var hi := _box(root, Vector3(0.96, 0.08, 2.62), Vector3(s * 0.42, base + 0.9, 0), roof)
+		hi.rotation.z = -s * atan2(0.32, 0.85)
+		hi.position += Vector3(s * 0.015, 0.045, 0)
+	_box(root, Vector3(0.12, 0.1, 2.66), Vector3(0, base + 1.07, 0), mat("3a3330"))
+	# White trim: corners and a band under the roof.
+	for sx in [-1.25, 1.25]:
+		for sz in [-1.15, 1.15]:
+			_box(root, Vector3(0.1, 1.3, 0.1), Vector3(sx, 0.79, sz), white)
+	_box(root, Vector3(2.6, 0.08, 0.05), Vector3(0, 1.42, 1.17), white)
+	# The big door: white frame, darker panel, X braces.
+	_box(root, Vector3(1.12, 1.08, 0.04), Vector3(0, 0.68, 1.16), white)
+	_box(root, Vector3(0.96, 0.94, 0.05), Vector3(0, 0.68, 1.17), mat("a33b30"))
+	for sgn in [-1, 1]:
+		var x := _box(root, Vector3(1.28, 0.08, 0.03), Vector3(0, 0.68, 1.2), white)
+		x.rotation.z = sgn * 0.78
+	_box(root, Vector3(0.03, 0.94, 0.03), Vector3(0, 0.68, 1.205), white)
+	# Hay loft door and side windows.
+	_box(root, Vector3(0.5, 0.46, 0.04), Vector3(0, base + 0.42, 1.16), white)
+	_box(root, Vector3(0.38, 0.34, 0.05), Vector3(0, base + 0.42, 1.17), mat("e9c15a"))
+	for sx in [-1.26, 1.26]:
+		for sz in [-0.55, 0.55]:
+			_box(root, Vector3(0.04, 0.36, 0.36), Vector3(sx, 0.95, sz), white)
+			_box(root, Vector3(0.05, 0.26, 0.26), Vector3(sx, 0.95, sz), mat("9fd3e8", 0.15))
+	hay_bale(root, Vector3(-1.0, 0, 1.55), 0.4, 0.24)
+	_body(root, Vector3(2.6, 1.6, 2.4), Vector3(0, 0.8, 0))
+	return root
+
+
+## Wooden trough on short legs (the water inside is drawn by the animals).
+static func trough_base() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Trough"
+	var wood := mat("8a5a36")
+	_box(root, Vector3(1.1, 0.2, 0.36), Vector3(0, 0.18, 0), mat("a8754a"))
+	for sx in [-0.45, 0.45]:
+		_box(root, Vector3(0.08, 0.1, 0.4), Vector3(sx, 0.05, 0), wood)
+	_body(root, Vector3(1.15, 0.4, 0.4), Vector3(0, 0.2, 0))
+	return root
+
+
+## Hay feeder: wooden manger on legs with slatted sides (long axis along local Z).
+static func feeder() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Feeder"
+	var wood := mat("a8754a")
+	var dark := mat("6b4528")
+	_box(root, Vector3(0.36, 0.06, 0.95), Vector3(0, 0.3, 0), wood)
+	for sx in [-1, 1]:
+		var side := _box(root, Vector3(0.04, 0.2, 0.95), Vector3(sx * 0.18, 0.42, 0), wood)
+		side.rotation.z = sx * -0.35
+		for sz in [-1, 1]:
+			_box(root, Vector3(0.06, 0.32, 0.06), Vector3(sx * 0.14, 0.14, sz * 0.4), dark)
+	for sz in [-1, 1]:
+		_box(root, Vector3(0.4, 0.2, 0.04), Vector3(0, 0.4, sz * 0.46), wood)
+	_body(root, Vector3(0.45, 0.6, 1.0), Vector3(0, 0.3, 0))
+	return root
+
+
 ## A village cottage for the countryside around the farm (no collision).
 static func cottage(v: int) -> Node3D:
 	var root := Node3D.new()
