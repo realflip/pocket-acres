@@ -110,6 +110,14 @@ Weather odds of rain/snow: spring 25%, summer 15% (some storms), autumn 25%, win
 ### Progression: buy & upgrade (phase 3)
 The living catalog (prices, unlocks, 3a/3b/3c slices, your ideas) is on the whiteboard: https://claude.ai/artifact/PN74LnE9T7yLU4oYyJmvpm. The list below is the original summary.
 
+**Decisions agreed 2026-12-07 (whiteboard is the source of truth):**
+- Blank canvas: a new farm starts as empty land (a few trees/rocks to clear for wood and stone, ~24×24 tiles). The player places the cabin first, then paints the road (truck needs a road from the edge to its stop), draws fields and pens, and places every building. Today's hand-built farm becomes an optional "starter layout".
+- Free placement in Build mode on a grid; fields and pens are resizable zones with minimum sizes. One control scheme for PC and phone (drag, big handles, on-screen rotate/OK).
+- Shops in the village: Market (crops, seeds, hay), Hardware & carpentry (materials, tools), Machine depot (trucks, tractor, machines; buys used back at 50%), Animal ranch (animals, horses), Outfitters (clothes, later).
+- You build buildings yourself: buy materials, haul them in the truck, place a blueprint, build in sessions (1 h + 10 energy each), see it take shape in stages; seasonal upkeep (skipped = half strength, never destroyed). Recipes per building size are on the whiteboard.
+- Season length setting: 7 / 14 / 28 days (default 28); crop growth scales with it. Unlocks follow achievements, not dates.
+- 3a build order: (1) Build mode + grid on empty land, house/road/fields; (2) split the farm into placeable pieces; (3) materials + building loop + hardware store; (4) shed, copper tools, truck models, season length.
+
 - **Storage shed** (requested 2026-12-07): bought, not there at the start. Drop off crops, eggs, milk and hay; take them out later. Upgrade levels raise its capacity (e.g. 50 → 100 → 200). Until then, the parked wheelbarrow (40) is your only storage.
 - **Greenhouse** (requested 2026-12-07): the winter answer. A small glass house with its own planting tiles where any crop grows in any season, winter included, and never needs rain. A big purchase, unlocked after the first year's harvest.
 - **Truck**: bigger bed, then a trailer (30 → 45 → 60 cargo).
