@@ -107,7 +107,7 @@ var animals := {}
 var feeder := 0 # hay units in the feeder (1 per animal per night)
 var water := 6 # water units in the trough (1 per animal per night)
 ## Wheelbarrow: held by the farmer, or parked at (x, z) with rotation.
-var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236}
+var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
@@ -196,14 +196,36 @@ func carry_room() -> int:
 	return maxi(0, carry_capacity() - carried_count())
 
 
-## "" if the wheelbarrow can be parked (what's left must fit in your hands).
-func can_park() -> String:
-	for id in HEAVY:
-		if count(id) > 0:
-			return "Unload the %s first (it's too heavy to carry by hand)" % item_name(id).to_lower()
-	if carried_count() > HAND_CAPACITY:
-		return "Too much to carry by hand. Load the truck first."
-	return ""
+## Park the wheelbarrow: everything you're carrying stays in it. Returns how many things it holds.
+func park_barrow(x: float, z: float, rot: float) -> int:
+	barrow.held = false
+	barrow.x = x
+	barrow.z = z
+	barrow.rot = rot
+	var load: Dictionary = barrow.get("load", {})
+	for id in inventory.keys():
+		if not str(id).begins_with("seed_") and int(inventory[id]) > 0:
+			load[id] = int(load.get(id, 0)) + int(inventory[id])
+			inventory.erase(id)
+	barrow.load = load
+	inventory_changed.emit()
+	return barrow_load_count()
+
+
+## Grab it again: whatever was left in it comes with you.
+func grab_barrow() -> void:
+	barrow.held = true
+	for id in barrow.get("load", {}):
+		add_item(id, int(barrow.load[id]))
+	barrow.load = {}
+	inventory_changed.emit()
+
+
+func barrow_load_count() -> int:
+	var n := 0
+	for id in barrow.get("load", {}):
+		n += int(barrow.load[id])
+	return n
 
 
 func pet_animal(id: String) -> bool:
@@ -577,7 +599,8 @@ func load_game() -> Dictionary:
 	feeder = int(data.get("feeder", data.get("trough", 0)))
 	water = int(data.get("water", animals.size()))
 	var b: Dictionary = data.get("barrow", {})
-	barrow = {"held": bool(b.get("held", false)), "x": float(b.get("x", -2.9)), "z": float(b.get("z", 0.15)), "rot": float(b.get("rot", -0.5236))}
+	barrow = {"held": bool(b.get("held", false)), "x": float(b.get("x", -2.9)), "z": float(b.get("z", 0.15)), "rot": float(b.get("rot", -0.5236)),
+		"load": _int_dict(b.get("load", {}))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	var h: Dictionary = data.get("hana", {})
@@ -615,7 +638,7 @@ func reset_all() -> void:
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 	tutorial_step = 0
-	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236}
+	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 	_default_animals()
 	_new_chores()
 	_acc = 0.0

@@ -468,6 +468,13 @@ func _update_basket() -> void:
 	if not any:
 		items.add_child(_label("Basket empty", 18, Color("a0714a"), false))
 	basket_box.add_child(items)
+	var parked := Game.barrow_load_count()
+	if not Game.barrow.held and parked > 0:
+		var pr := HBoxContainer.new()
+		pr.add_theme_constant_override("separation", 4)
+		pr.add_child(_icon("wheelbarrow", 26))
+		pr.add_child(_label("%d in the parked barrow" % parked, 18, Color("a0714a"), false))
+		basket_box.add_child(pr)
 
 
 # ---------- modal windows ----------

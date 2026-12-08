@@ -35,7 +35,7 @@ func _ready() -> void:
 
 func _build_steps() -> void:
 	var touch: bool = main.touch.enabled
-	var field := func() -> Vector3: return main.plot.tile_center(Vector2i(1, 5))
+	var field := func() -> Vector3: return main.plot.tile_center(_field_tile())
 	_steps = [
 		{"title": "Welcome to Pocket Acres!",
 			"text": "Hi, I'm Hana from next door! Let's get your farm going. " +
@@ -61,9 +61,10 @@ func _build_steps() -> void:
 		{"title": "Your farm truck",
 			"text": "Load your harvest into the truck, then drive to the village market (8 AM - 5 PM) to sell it and buy seeds. %s the truck to look inside." % main.click_word(),
 			"target": func() -> Vector3: return main.truck.position, "focus": true, "done": "open_truck", "n": 1},
-		{"title": "Visiting hours",
-			"text": "I come by the pen gate from 9 AM to 5 PM. Stop and chat when you see me. I might even bring you something!",
-			"target": func() -> Vector3: return main.hana.SPOT, "focus": true, "done": "info"},
+		{"title": "Visiting hours", "hana": true,
+			"text": _hana_text,
+			"target": func() -> Vector3: return main.hana.position if main.hana.is_here() else main.hana.SPOT,
+			"focus": true, "done": "info"},
 		{"title": "Time for bed",
 			"text": "Your watered seeds grow overnight. When you're done for the day, %s your front door to sleep. Be in bed before 2 AM!" % main.click_word().to_lower(),
 			"target": func() -> Vector3: return main.HOUSE_DOOR, "focus": true, "done": "new_day", "n": 1},
@@ -178,7 +179,9 @@ func _show_step() -> void:
 	_progress = 0
 	_start_pos = main.player.global_position
 	_title.text = s.title
-	_text.text = s.text
+	if s.get("hana", false):
+		s.done = "talk" if main.hana.is_here() else "info"
+	_text.text = s.text.call() if s.text is Callable else s.text
 	_count.text = "%d / %d" % [Game.tutorial_step + 1, _steps.size()]
 	var info: bool = s.done == "info"
 	_next_btn.text = s.get("button", "Next" if info else "Skip step")
@@ -251,6 +254,33 @@ func _process(delta: float) -> void:
 	var show: bool = _wait <= 0.0 and hud.visible and not hud.is_modal_open() and not main._sleeping and not main._on_trip
 	_layer.visible = show
 	_pointer.visible = show and s.has("target")
+
+
+func _hana_text() -> String:
+	if main.hana.is_here():
+		return "There I am, by the pen gate! %s me to say hello. I come by every day from 9 AM to 5 PM, and I might even bring you something." % main.click_word()
+	return "This is my spot by the pen gate, but I'm not here yet. I come by every day from 9 AM to 5 PM. Stop and chat when you see me!"
+
+
+## The tile the arrow should point at for the current farming step:
+## somewhere that step can actually be done, nearest the farmer.
+func _field_tile() -> Vector2i:
+	var kind: String = _steps[maxi(Game.tutorial_step, 0)].done if _active else ""
+	var best := Vector2i(1, 5)
+	var best_d := INF
+	for t in main.plot.tiles:
+		var d: Dictionary = main.plot.tiles[t]
+		var ok := false
+		match kind:
+			"till": ok = not d.tilled
+			"plant": ok = d.tilled and d.crop == ""
+			"water": ok = d.crop != "" and not d.watered
+		if ok:
+			var dist := _flat(main.plot.tile_center(t) - main.player.global_position)
+			if dist < best_d:
+				best_d = dist
+				best = t
+	return best
 
 
 static func _flat(v: Vector3) -> float:

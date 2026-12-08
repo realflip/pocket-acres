@@ -101,7 +101,7 @@ func _run() -> void:
 	await _shot("04_water_full")
 
 	# Can't park with heavy hay; put it back in the truck, then park.
-	_log("park with hay: '%s'" % Game.can_park())
+	_log("barrow load before park: hay=%d" % Game.count("hay"))
 	await _click_world(main.truck.position + Vector3(-0.3, 0, 0))
 	await _wait_modal()
 	await _frames(5)
@@ -112,6 +112,20 @@ func _run() -> void:
 	main._do_interact({"kind": "barrow", "id": ""})
 	await _frames(10)
 	_log("parked: held=%s cargo=%s" % [Game.barrow.held, Game.cargo])
+	# Park a full barrow: the load stays in it, then comes back when grabbed.
+	main._do_interact({"kind": "barrow", "id": ""})
+	Game.add_item("hay", 5)
+	Game.add_item("turnip", 3)
+	main._do_interact({"kind": "barrow", "id": ""})
+	await _frames(5)
+	_log("park full: held=%s hands=%d barrow_load=%s" % [Game.barrow.held, Game.carried_count(), Game.barrow.load])
+	main._do_interact({"kind": "barrow", "id": ""})
+	await _frames(5)
+	_log("grab again: held=%s hay=%d turnip=%d load=%s" % [Game.barrow.held, Game.count("hay"), Game.count("turnip"), Game.barrow.load])
+	Game.remove_item("hay", 5)
+	Game.remove_item("turnip", 3)
+	main._do_interact({"kind": "barrow", "id": ""})
+	await _frames(5)
 
 	# Chore click: camera pans, farmer stays.
 	var before: Vector3 = main.player.global_position
@@ -387,6 +401,25 @@ func _run_phase1() -> void:
 	main.tutorial._next_btn.pressed.emit()
 	await _frames(10)
 	_log("tutorial done step=%d active=%s" % [Game.tutorial_step, main.tutorial.is_active()])
+	main.open_settings()
+	await _frames(5)
+	main.hud.modal.replay_tutorial.emit()
+	await _frames(15)
+	await _shot("p12b_replay_dialog")
+	main.close_settings()
+	main.tutorial.restart()
+	Game.minutes = 7 * 60
+	Game.tutorial_step = 7
+	main.tutorial._show_step()
+	await _frames(30)
+	await _shot("p12c_hana_not_here")
+	Game.minutes = 10 * 60
+	main.tutorial._show_step()
+	await _frames(30)
+	_log("hana here step done=%s" % main.tutorial._steps[7].done)
+	await _shot("p12d_hana_here")
+	main.tutorial.skip()
+	await _frames(5)
 
 	# Settings via Esc
 	var esc := InputEventAction.new()

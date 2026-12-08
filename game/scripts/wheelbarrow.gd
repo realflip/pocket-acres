@@ -73,33 +73,26 @@ func near(p: Vector3) -> bool:
 
 
 func grab() -> void:
-	Game.barrow.held = true
 	_shape.disabled = true
-	Game.inventory_changed.emit()
+	Game.grab_barrow()
 
 
-## Returns "" on success, otherwise why it can't be parked.
-func park() -> String:
-	var why := Game.can_park()
-	if why != "":
-		return why
-	Game.barrow.held = false
-	Game.barrow.x = position.x
-	Game.barrow.z = position.z
-	Game.barrow.rot = rotation.y
+## Park it where it stands. Whatever you're carrying stays in it. Returns how many things it holds.
+func park() -> int:
 	_shape.disabled = false
-	Game.inventory_changed.emit()
-	return ""
+	return Game.park_barrow(position.x, position.z, rotation.y)
 
 
 ## Show what's being carried: hay lumps for hay, crates for everything else.
 func _refresh_load() -> void:
 	for c in _load.get_children():
 		c.queue_free()
-	if not Game.barrow.held:
-		return
 	var hay := Game.count("hay")
 	var other := Game.carried_count() - hay
+	if not Game.barrow.held:
+		var load: Dictionary = Game.barrow.get("load", {})
+		hay = int(load.get("hay", 0))
+		other = Game.barrow_load_count() - hay
 	var spots := 8
 	var n_hay := ceili(float(hay) / Game.BARROW_CAPACITY * spots * 1.6)
 	var n_crate := ceili(float(other) / Game.BARROW_CAPACITY * spots * 1.6)

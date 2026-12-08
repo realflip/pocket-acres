@@ -221,7 +221,7 @@ func _start_playing(loaded: bool) -> void:
 func _on_pause_key() -> void:
 	if hud.is_modal_open():
 		var m: Control = hud.modal
-		if m is SettingsPanelScript:
+		if m is SettingsPanelScript or m.has_meta("replay_dialog"):
 			close_settings()
 		elif m.has_signal("closed"):
 			m.closed.emit()
@@ -237,14 +237,51 @@ func open_settings() -> void:
 	Game.clock_running = false
 	var p := SettingsPanelScript.new()
 	p.closed.connect(close_settings)
-	p.replay_tutorial.connect(func():
-		close_settings()
-		tutorial.restart())
+	p.replay_tutorial.connect(_ask_replay_tutorial)
 	p.quit_to_title.connect(func():
 		save_game()
 		get_tree().reload_current_scene())
 	hud.open_modal(p)
 	player.input_enabled = false
+
+
+## Replay on this farm (tips only), or start a brand-new farm with the tutorial.
+func _ask_replay_tutorial() -> void:
+	var parts := UiKit.modal("Replay tutorial", 640)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	var l := UiKit.label("Hana can walk you through the basics again on this farm (your crops and progress stay as they are), or you can start a brand-new farm from day 1 with the tutorial.", 22, UiKit.DARK, false)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 580
+	body.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	body.add_child(row)
+	var tips := UiKit.button("Tips on this farm", "green", 22)
+	tips.pressed.connect(func():
+		close_settings()
+		tutorial.restart())
+	row.add_child(tips)
+	var fresh := UiKit.button("New farm", "tan", 22)
+	fresh.pressed.connect(func():
+		if fresh.text == "New farm":
+			fresh.text = "Erase this farm?"
+			return
+		new_game())
+	row.add_child(fresh)
+	var cancel := UiKit.button("Back", "tan", 22)
+	cancel.pressed.connect(open_settings_again)
+	row.add_child(cancel)
+	hud.open_modal(root)
+	root.set_meta("replay_dialog", true)
+
+
+func open_settings_again() -> void:
+	hud.close_modal()
+	Game.clock_running = _clock_before_pause
+	player.input_enabled = true
+	open_settings()
 
 
 func close_settings() -> void:
@@ -721,7 +758,10 @@ func _thing_prompt(t: Dictionary) -> String:
 				return "Pet %s  (%s)" % [a.name, hearts]
 			return "%s  (%s, %s)" % [a.name, hearts, "fed" if a.fed else "hungry"]
 		"barrow":
-			return "Park wheelbarrow" if Game.barrow.held else "Grab wheelbarrow"
+			if Game.barrow.held:
+				return "Park wheelbarrow"
+			var n := Game.barrow_load_count()
+			return "Grab wheelbarrow" + ("  (%d inside)" % n if n > 0 else "")
 		"water":
 			return "Refill water trough  (%d/%d)" % [Game.water, Game.animals.size()]
 		"feeder":
@@ -806,17 +846,14 @@ func _do_interact(t: Dictionary) -> void:
 			if not did:
 				Game.toast.emit("%s: %d/5 hearts, %s" % [a.name, Game.hearts_of(t.id), "fed" if a.fed else "hungry"], "heart")
 		"barrow":
+			Sfx.play("barrow")
 			if Game.barrow.held:
-				var why: String = barrow.park()
-				if why != "":
-					Game.toast.emit(why, "wheelbarrow")
-				else:
-					Sfx.play("barrow")
-					Game.toast.emit("Parked the wheelbarrow", "wheelbarrow")
+				var n: int = barrow.park()
+				Game.toast.emit("Parked the wheelbarrow" + (". Your %d thing%s stay in it" % [n, "" if n == 1 else "s"] if n > 0 else ""), "wheelbarrow")
 			else:
+				var n := Game.barrow_load_count()
 				barrow.grab()
-				Sfx.play("barrow")
-				Game.toast.emit("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.BARROW_CAPACITY, "wheelbarrow")
+				Game.toast.emit(("Pushing the wheelbarrow with %d thing%s in it" % [n, "" if n == 1 else "s"]) if n > 0 else ("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.BARROW_CAPACITY), "wheelbarrow")
 			return
 		"water":
 			player.do_action(animals.TROUGH)
@@ -836,6 +873,8 @@ func _do_interact(t: Dictionary) -> void:
 					Sfx.play("hay")
 					Vfx.dust(self, animals.FEEDER + Vector3(0, 0.3, 0), 10, Color("e8c45a"))
 					Game.toast.emit("Added %d feed  (%d/%d)" % [added, Game.feeder, Game.animals.size()], "hay")
+				elif int(Game.barrow.get("load", {}).get("hay", 0)) > 0:
+					Game.toast.emit("Your hay is in the parked wheelbarrow. Grab it (Q) and come back", "wheelbarrow")
 				elif Game.cargo_count("hay") > 0:
 					Game.toast.emit("Your hay is in the truck. Unload it into the wheelbarrow", "wheelbarrow")
 				else:
