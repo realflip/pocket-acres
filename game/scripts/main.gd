@@ -244,7 +244,7 @@ func _start_playing(loaded: bool) -> void:
 	Game.clock_running = true
 	Sfx.sync()
 	if Game.is_blank() and not Game.layout.get("setup_done", false):
-		camera.zoom = 13.0
+		camera.zoom = 10.5
 		Game.toast.emit("Welcome to your land! Lay out your farm: cabin, road and a first field.", "build")
 		build.enter(true)
 		return

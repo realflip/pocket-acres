@@ -2,8 +2,6 @@ class_name FarmPieces
 ## Models for the blank-canvas farm, built in code from the same textured materials as the
 ## hand-built farm (FarmLook), so roofs get snow in winter and leaves turn in autumn.
 
-const TREE_MODELS := ["res://assets/nature/tree_oak.glb", "res://assets/nature/tree_default.glb",
-	"res://assets/nature/tree_fat.glb", "res://assets/nature/tree_simple.glb"]
 const ROCK_MODELS := ["res://assets/nature/rock_largeA.glb", "res://assets/nature/rock_largeB.glb",
 	"res://assets/nature/rock_tallA.glb", "res://assets/nature/rock_smallA.glb"]
 
@@ -110,13 +108,34 @@ static func truck_stop() -> Node3D:
 static func field_bed(w: int, h: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "FieldBed"
-	var soil: Material = _look("M_Tilled")
-	_box(root, Vector3(w, 0.09, h), Vector3(w * 0.5, 0.045, h * 0.5), soil if soil else mat("8a5534"))
+	# Untilled earth, a bit greyer and lighter than tilled soil so your work stands out.
+	if not _mats.has("bed_soil"):
+		_mats["bed_soil"] = FarmLook._noise_mat("7d6047", "96785a", 0.2, 0.3, 0.75, {"detail": 0.6, "detail_scale": 2.5, "roughness_v": 0.98})
+	_box(root, Vector3(w, 0.09, h), Vector3(w * 0.5, 0.045, h * 0.5), _mats["bed_soil"])
+	# A few clods and pebbles.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = w * 31 + h
+	var clod := mat("6b4f39", 0.98)
+	for k in w * h * 2:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = rng.randf_range(0.025, 0.045)
+		sm.height = sm.radius * 1.2
+		sm.radial_segments = 5
+		sm.rings = 2
+		mi.mesh = sm
+		mi.material_override = clod
+		mi.position = Vector3(rng.randf_range(0.1, w - 0.1), 0.09, rng.randf_range(0.1, h - 0.1))
+		root.add_child(mi)
 	var plank := mat("a8754a")
-	_box(root, Vector3(w + 0.12, 0.14, 0.08), Vector3(w * 0.5, 0.07, -0.02), plank)
-	_box(root, Vector3(w + 0.12, 0.14, 0.08), Vector3(w * 0.5, 0.07, h + 0.02), plank)
-	_box(root, Vector3(0.08, 0.14, h), Vector3(-0.02, 0.07, h * 0.5), plank)
-	_box(root, Vector3(0.08, 0.14, h), Vector3(w + 0.02, 0.07, h * 0.5), plank)
+	var top := mat("c08a58")
+	for e in [[Vector3(w + 0.16, 0.2, 0.1), Vector3(w * 0.5, 0.1, -0.03)], [Vector3(w + 0.16, 0.2, 0.1), Vector3(w * 0.5, 0.1, h + 0.03)],
+			[Vector3(0.1, 0.2, h), Vector3(-0.03, 0.1, h * 0.5)], [Vector3(0.1, 0.2, h), Vector3(w + 0.03, 0.1, h * 0.5)]]:
+		_box(root, e[0], e[1], plank)
+		_box(root, e[0] * Vector3(1, 0, 1) + Vector3(0.02, 0.03, 0.02), e[1] + Vector3(0, 0.11, 0), top)
+	for cx in [-0.04, w + 0.04]:
+		for cz in [-0.04, h + 0.04]:
+			_box(root, Vector3(0.16, 0.32, 0.16), Vector3(cx, 0.16, cz), mat("8a5a36"))
 	return root
 
 
@@ -147,41 +166,66 @@ static func road_tile(kind: String, salt: int) -> Node3D:
 
 # ---------- props ----------
 static func tree(v: int) -> Node3D:
-	var path: String = TREE_MODELS[v % TREE_MODELS.size()]
 	var root := Node3D.new()
 	root.name = "Tree"
-	if ResourceLoader.exists(path):
-		var m := ModelUtil.load_model(path)
-		m.scale = Vector3.ONE * (1.6 + 0.15 * (v % 3))
-		root.add_child(m)
+	var bark := mat("7a4e2e")
+	var k := v % 4
+	var sc := 0.95 + 0.1 * float((v * 7) % 3)
+	if k == 3:
+		# A pine: a short trunk and three stacked cones.
+		_trunk(root, 0.09, 0.12, 0.6, bark)
+		var pine := mat("3f8a35", 0.9, "leafsDark")
+		for i in 3:
+			var mi := MeshInstance3D.new()
+			var c := CylinderMesh.new()
+			c.top_radius = 0.0
+			c.bottom_radius = [0.62, 0.5, 0.36][i]
+			c.height = [0.85, 0.75, 0.65][i]
+			c.radial_segments = 8
+			c.rings = 1
+			c.material = pine
+			mi.mesh = c
+			mi.position.y = [0.85, 1.3, 1.72][i]
+			root.add_child(mi)
 	else:
-		var bark := mat("7a4e2e")
-		var leaves := mat("5fae3d", 0.9, "leafsGreen")
+		# A big round broadleaf: a trunk and a cluster of leafy puffs.
+		_trunk(root, 0.1, 0.15, 0.95, bark)
+		var light := mat("5fae3d", 0.9, "leafsGreen")
 		var dark := mat("3f8a35", 0.9, "leafsDark")
-		var trunk := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = 0.09
-		cm.bottom_radius = 0.13
-		cm.height = 0.8
-		cm.radial_segments = 6
-		trunk.mesh = cm
-		trunk.material_override = bark
-		trunk.position.y = 0.4
-		root.add_child(trunk)
-		for k in 3:
+		var puffs := [
+			[Vector3(0, 1.35, 0), 0.6, light], [Vector3(0.38, 1.18, 0.12), 0.42, dark],
+			[Vector3(-0.36, 1.22, -0.14), 0.45, light], [Vector3(0.05, 1.75, -0.05), 0.42, light],
+			[Vector3(-0.12, 1.08, 0.34), 0.38, dark], [Vector3(0.2, 1.3, -0.36), 0.36, dark],
+		]
+		if k == 1:
+			puffs.append([Vector3(-0.3, 1.62, 0.2), 0.34, light])
+		for pf in puffs:
 			var mi := MeshInstance3D.new()
 			var sm := SphereMesh.new()
-			var r := 0.42 - k * 0.07
-			sm.radius = r
-			sm.height = r * 1.9
-			sm.radial_segments = 7
-			sm.rings = 4
-			sm.material = leaves if k != 1 else dark
+			sm.radius = pf[1]
+			sm.height = pf[1] * 1.8
+			sm.radial_segments = 10
+			sm.rings = 6
+			sm.material = pf[2]
 			mi.mesh = sm
-			mi.position = Vector3([0.0, 0.18, -0.15][k], 0.95 + k * 0.28, [0.0, 0.1, -0.08][k])
+			mi.position = pf[0]
 			root.add_child(mi)
+	root.scale = Vector3.ONE * sc
 	_body(root, Vector3(0.35, 1.2, 0.35), Vector3(0, 0.6, 0))
 	return root
+
+
+static func _trunk(root: Node3D, top: float, bottom: float, h: float, m: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = top
+	cm.bottom_radius = bottom
+	cm.height = h
+	cm.radial_segments = 7
+	mi.mesh = cm
+	mi.material_override = m
+	mi.position.y = h * 0.5
+	root.add_child(mi)
 
 
 static func rock(v: int) -> Node3D:

@@ -14,6 +14,16 @@ var stop_node: Node3D
 var field_node: Node3D
 var _parcels: Node3D
 var _parcel_nodes := {} # parcel id -> Node3D (crop cover + blocker + price label)
+var _fence: Node3D
+var _decor: Node3D
+var _decor_queued := false
+
+## Decor colours by season: grass tufts, bushes.
+const TUFT := {"spring": "6cbd45", "summer": "5aa83a", "autumn": "b5a64a", "winter": "e6ecef"}
+const BUSH := {"spring": ["4f9a3a", "6cbd45"], "summer": ["3f8a30", "5aa83a"],
+	"autumn": ["b9772e", "d39a3c"], "winter": ["cfdad5", "e6ecef"]}
+const FLOWERS := {"spring": ["f6f1e7", "f2c94c", "e86a8a", "b49be0"], "summer": ["f6f1e7", "f2c94c", "e86a8a", "f08a4b"],
+	"autumn": ["f2c94c", "f08a4b"], "winter": []}
 
 
 func _ready() -> void:
@@ -38,6 +48,9 @@ func _ready() -> void:
 	refresh_house()
 	refresh_stop()
 	refresh_field()
+	refresh_fence()
+	refresh_decor()
+	Game.day_started.connect(func(_d): queue_decor())
 
 
 func _build_ground() -> void:
@@ -51,13 +64,28 @@ func _build_ground() -> void:
 	top.mesh = pm
 	top.material_override = FarmLook._table.get("M_Grass")
 	_ground.add_child(top)
+	# A diorama slab: a grass lip that overhangs a little, a thick soil layer, then stone.
+	var lip := MeshInstance3D.new()
+	var lm := BoxMesh.new()
+	lm.size = Vector3(size + 0.12, 0.16, size + 0.12)
+	lip.mesh = lm
+	lip.material_override = FarmLook._table.get("M_Grass")
+	lip.position.y = -0.085
+	_ground.add_child(lip)
 	var side := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(size, 1.6, size)
+	bm.size = Vector3(size, 1.2, size)
 	side.mesh = bm
 	side.material_override = FarmLook._table.get("M_SoilSide")
-	side.position.y = -0.81
+	side.position.y = -0.76
 	_ground.add_child(side)
+	var base := MeshInstance3D.new()
+	var rm := BoxMesh.new()
+	rm.size = Vector3(size - 0.1, 0.55, size - 0.1)
+	base.mesh = rm
+	base.material_override = FarmPieces.mat("8f8274", 0.95)
+	base.position.y = -1.6
+	_ground.add_child(base)
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -89,13 +117,28 @@ func _add_parcel(pc: Dictionary) -> void:
 	var w := float(r.size.x)
 	var h := float(r.size.y)
 	if pc.kind == "wheat":
-		var mi := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = Vector3(w - 0.2, 0.34, h - 0.2)
-		bm.material = FarmLook._table.get("M_WheatMass") # surface material, so seasons find it
-		mi.mesh = bm
-		mi.position = Vector3(w * 0.5, 0.17, h * 0.5)
-		root.add_child(mi)
+		# Rows of wheat over bare soil (the soil shows between the rows, and all winter).
+		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), FarmPieces.mat("8a5f3c", 0.98))
+		var along_x: bool = pc.id % 2 == 0
+		var length := (w if along_x else h) - 0.5
+		var across := h if along_x else w
+		var n := int((across - 0.3) / 0.55)
+		var off := (across - n * 0.55) * 0.5
+		# Each row is a soft, rounded hedge of wheat (a capsule lying on its side).
+		var cap := CapsuleMesh.new()
+		cap.radius = 0.21
+		cap.height = length
+		cap.radial_segments = 10
+		cap.rings = 3
+		cap.material = FarmLook._table.get("M_WheatMass") # surface material, so seasons find it
+		for k in n:
+			var mi := MeshInstance3D.new()
+			mi.mesh = cap
+			var c := off + 0.275 + k * 0.55
+			mi.position = Vector3(w * 0.5, 0.2, c) if along_x else Vector3(c, 0.2, h * 0.5)
+			mi.rotation = Vector3(0, 0, PI / 2.0) if along_x else Vector3(PI / 2.0, 0, 0)
+			mi.scale = Vector3(1.15, 1.0, 1.0) if along_x else Vector3(1.0, 1.0, 1.15)
+			root.add_child(mi)
 	else:
 		# Rice paddy: shallow water with rows of green shoots, inside a low earth bund.
 		var bund := FarmPieces.mat("8a6a44", 0.95)
@@ -110,7 +153,7 @@ func _add_parcel(pc: Dictionary) -> void:
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		var blade := BoxMesh.new()
-		blade.size = Vector3(0.05, 0.26, 0.05)
+		blade.size = Vector3(0.05, 0.34, 0.05)
 		blade.material = FarmPieces.mat("6cbf45", 0.8, "grass")
 		mm.mesh = blade
 		var nx := int((w - 0.5) / 0.33)
@@ -120,7 +163,8 @@ func _add_parcel(pc: Dictionary) -> void:
 		for i in nx:
 			for j in nz:
 				var jitter := Vector3(sin(i * 12.9 + j * 4.1) * 0.04, 0, cos(i * 7.3 + j * 9.7) * 0.04)
-				mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, i * 0.7 + j), Vector3(0.4 + i * 0.33, 0.15, 0.4 + j * 0.33) + jitter))
+				var tilt := Basis(Vector3.UP, i * 0.7 + j) * Basis(Vector3.RIGHT, sin(i * 3.1 + j * 1.7) * 0.18)
+				mm.set_instance_transform(k, Transform3D(tilt, Vector3(0.4 + i * 0.33, 0.19, 0.4 + j * 0.33) + jitter))
 				k += 1
 		var mmi := MultiMeshInstance3D.new()
 		mmi.multimesh = mm
@@ -169,6 +213,8 @@ func buy_parcel(id: int) -> void:
 	for p in Game.layout.get("props", []):
 		if not _prop_nodes.has(p.id) and Game.owned(Vector2i(p.x, p.z)):
 			_add_prop(p)
+	refresh_fence()
+	queue_decor()
 
 
 ## The country lane from your gate south to the village, plus two gate posts.
@@ -180,11 +226,20 @@ func _build_lane() -> void:
 		var n := FarmPieces.road_tile("road", z)
 		n.position = Game.tile_world(Game.LANE_X, z)
 		lane.add_child(n)
+	# A farm gate: two tall posts, a beam across and a little sign.
 	var post := FarmPieces.mat("8a5a36")
 	var gp := Game.tile_world(Game.GATE.x, Game.GATE.y) + Vector3(0, 0, 0.5)
-	for sx in [-0.55, 0.55]:
-		FarmPieces._box(lane, Vector3(0.12, 0.7, 0.12), gp + Vector3(sx, 0.35, 0), post)
-		FarmPieces._box(lane, Vector3(0.2, 0.06, 0.2), gp + Vector3(sx, 0.72, 0), FarmPieces.mat("f0a529"))
+	for sx in [-0.52, 0.52]:
+		FarmPieces._box(lane, Vector3(0.16, 1.9, 0.16), gp + Vector3(sx, 0.95, 0), post)
+		FarmPieces._box(lane, Vector3(0.22, 0.06, 0.22), gp + Vector3(sx, 1.92, 0), FarmPieces.mat("6b4428"))
+	FarmPieces._box(lane, Vector3(1.4, 0.14, 0.14), gp + Vector3(0, 1.78, 0), post)
+	FarmPieces._box(lane, Vector3(0.7, 0.26, 0.05), gp + Vector3(0, 1.52, 0.04), FarmPieces.mat("f0a529"))
+	for sx in [-0.2, 0.2]:
+		FarmPieces._box(lane, Vector3(0.03, 0.14, 0.03), gp + Vector3(sx, 1.66, 0.04), post)
+	# Grass verges along the lane.
+	for z in range(Game.GATE.y + 1, size):
+		for sx in [-0.46, 0.46]:
+			FarmPieces._box(lane, Vector3(0.08, 0.04, 1.0), Game.tile_world(Game.LANE_X, z) + Vector3(sx, 0.02, 0), FarmPieces.mat("6aa344"))
 
 
 # ---------- props (trees, rocks) ----------
@@ -214,6 +269,7 @@ func remove_prop(id: int) -> void:
 	if _prop_nodes.has(id):
 		_prop_nodes[id].queue_free()
 		_prop_nodes.erase(id)
+	queue_decor()
 
 
 # ---------- roads ----------
@@ -226,6 +282,7 @@ func refresh_roads() -> void:
 		var n := FarmPieces.road_tile(roads[key], t.x * 131 + t.y)
 		n.position = Game.tile_world(t.x, t.y)
 		_roads.add_child(n)
+	queue_decor()
 
 
 static func key_tile(key: String) -> Vector2i:
@@ -249,6 +306,7 @@ func refresh_house() -> void:
 	house_node.position = Game.tile_world(h.x, h.z)
 	house_node.rotation.y = h.rot
 	add_child(house_node)
+	queue_decor()
 
 
 static func house_tiles(h: Dictionary) -> Array[Vector2i]:
@@ -296,6 +354,7 @@ func refresh_stop() -> void:
 		var d: Vector2i = route[1] - route[0]
 		stop_node.rotation.y = atan2(float(d.x), float(d.y))
 	add_child(stop_node)
+	queue_decor()
 
 
 ## Road tiles from the stop to your gate (shortest), or [] if not connected.
@@ -354,6 +413,7 @@ func refresh_field() -> void:
 	field_node = FarmPieces.field_bed(f.w, f.h)
 	field_node.position = field_origin(f) - Vector3(0, 0.1, 0)
 	add_child(field_node)
+	queue_decor()
 
 
 ## Top-left corner of a field zone, at soil height (what FarmPlot uses as its origin).
@@ -391,3 +451,163 @@ func occupancy(skip := "") -> Dictionary:
 	if not s.is_empty() and skip != "stop":
 		occ[Vector2i(s.x, s.z)] = "stop"
 	return occ
+
+
+# ---------- fence around your land ----------
+## A wooden rail fence along the edge of the land you own, open at the gate.
+func refresh_fence() -> void:
+	if _fence:
+		_fence.queue_free()
+	_fence = Node3D.new()
+	_fence.name = "Fence"
+	add_child(_fence)
+	var posts := {}
+	var rails_x: Array[Vector3] = []
+	var rails_z: Array[Vector3] = []
+	for i in size:
+		for j in size:
+			var t := Vector2i(i, j)
+			if not Game.owned(t):
+				continue
+			var c := Game.tile_world(i, j)
+			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+				if Game.owned(t + d):
+					continue
+				if t == Game.GATE and d == Vector2i(0, 1):
+					continue # the gate opening
+				var mid := c + Vector3(d.x, 0, d.y) * 0.5
+				var along := Vector3(1, 0, 0) if d.y != 0 else Vector3(0, 0, 1)
+				(rails_x if d.y != 0 else rails_z).append(mid)
+				for e in [mid - along * 0.5, mid + along * 0.5]:
+					posts["%.2f,%.2f" % [e.x, e.z]] = e
+	var wood := FarmPieces.mat("a8754a")
+	var rail := FarmPieces.mat("c08a58")
+	_multi(_fence, _box_mesh(Vector3(0.1, 0.62, 0.1), wood), posts.values().map(func(p): return p + Vector3(0, 0.31, 0)))
+	var rx: Array = []
+	var rz: Array = []
+	for m in rails_x:
+		rx.append(m + Vector3(0, 0.24, 0))
+		rx.append(m + Vector3(0, 0.46, 0))
+	for m in rails_z:
+		rz.append(m + Vector3(0, 0.24, 0))
+		rz.append(m + Vector3(0, 0.46, 0))
+	_multi(_fence, _box_mesh(Vector3(1.0, 0.07, 0.05), rail), rx)
+	_multi(_fence, _box_mesh(Vector3(0.05, 0.07, 1.0), rail), rz)
+
+
+static func _box_mesh(sz: Vector3, m: Material) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = sz
+	b.material = m
+	return b
+
+
+## One MultiMesh of `mesh` at each position (Vector3) or transform (Transform3D) in `items`.
+static func _multi(parent: Node3D, mesh: Mesh, items: Array) -> MultiMeshInstance3D:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = items.size()
+	for k in items.size():
+		var it = items[k]
+		mm.set_instance_transform(k, it if it is Transform3D else Transform3D(Basis(), it))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	parent.add_child(mmi)
+	return mmi
+
+
+# ---------- little things: grass tufts, flowers, bushes ----------
+func queue_decor() -> void:
+	if _decor_queued or not is_inside_tree():
+		return
+	_decor_queued = true
+	refresh_decor.call_deferred()
+
+
+## Scatter grass tufts, flowers and the odd bush on free land you own. They're only looks:
+## building over them is fine (they're re-scattered around whatever you build).
+func refresh_decor() -> void:
+	_decor_queued = false
+	if _decor:
+		_decor.queue_free()
+	_decor = Node3D.new()
+	_decor.name = "Decor"
+	add_child(_decor)
+	var season := Game.season()
+	var occ := occupancy()
+	var door: Vector2i = Game.world_tile(door_point()) if not Game.layout.get("house", {}).is_empty() else Vector2i(-9, -9)
+	var tufts: Array = []
+	var heads := {} # colour -> Array[Transform3D]
+	var leaves: Array = []
+	var bush_a: Array = []
+	var bush_b: Array = []
+	var cols: Array = FLOWERS[season]
+	for i in size:
+		for j in size:
+			var t := Vector2i(i, j)
+			if not Game.owned(t) or occ.has(t) or t == door or t == Game.GATE:
+				continue
+			var rng := RandomNumberGenerator.new()
+			rng.seed = i * 7919 + j * 104729 + 17
+			var c := Game.tile_world(i, j)
+			for _k in rng.randi_range(2, 4):
+				var p := c + Vector3(rng.randf_range(-0.42, 0.42), 0.0, rng.randf_range(-0.42, 0.42))
+				for b in 3:
+					var basis := Basis(Vector3.UP, rng.randf() * TAU) * Basis(Vector3.RIGHT, rng.randf_range(-0.35, 0.35))
+					basis = basis.scaled(Vector3.ONE * rng.randf_range(0.7, 1.2))
+					tufts.append(Transform3D(basis, p + Vector3(rng.randf_range(-0.04, 0.04), 0.07, rng.randf_range(-0.04, 0.04))))
+			var edge := false
+			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+				if not Game.owned(t + d):
+					edge = true
+			var roll := rng.randf()
+			if edge and roll < 0.16:
+				# A round bush against the fence.
+				var bp := c + Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
+				var r0 := rng.randf_range(0.26, 0.34)
+				bush_a.append(Transform3D(Basis().scaled(Vector3(r0, r0 * 0.85, r0) * 2.0), bp + Vector3(0, r0 * 0.7, 0)))
+				for q in 2:
+					var r1 := r0 * rng.randf_range(0.65, 0.8)
+					var o := Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
+					bush_b.append(Transform3D(Basis().scaled(Vector3(r1, r1 * 0.85, r1) * 2.0), bp + o + Vector3(0, r1 * 0.6, 0)))
+			elif roll < 0.3 and not cols.is_empty():
+				# A little patch of flowers.
+				var fp := c + Vector3(rng.randf_range(-0.25, 0.25), 0, rng.randf_range(-0.25, 0.25))
+				var col: String = cols[rng.randi() % cols.size()]
+				if not heads.has(col):
+					heads[col] = []
+				for q in rng.randi_range(3, 6):
+					var o := Vector3(rng.randf_range(-0.16, 0.16), 0, rng.randf_range(-0.16, 0.16))
+					heads[col].append(Transform3D(Basis(), fp + o + Vector3(0, rng.randf_range(0.12, 0.18), 0)))
+					leaves.append(Transform3D(Basis().scaled(Vector3(1.0, 0.5, 1.0)), fp + o + Vector3(0, 0.05, 0)))
+	var blade := PrismMesh.new()
+	blade.size = Vector3(0.07, 0.16, 0.015)
+	blade.material = FarmPieces.mat(TUFT[season], 0.9)
+	_multi(_decor, blade, tufts).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if not leaves.is_empty():
+		var leaf := SphereMesh.new()
+		leaf.radius = 0.06
+		leaf.height = 0.12
+		leaf.radial_segments = 6
+		leaf.rings = 3
+		leaf.material = FarmPieces.mat(TUFT[season], 0.9)
+		_multi(_decor, leaf, leaves).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for col in heads:
+		var head := SphereMesh.new()
+		head.radius = 0.045
+		head.height = 0.08
+		head.radial_segments = 6
+		head.rings = 3
+		head.material = FarmPieces.mat(col, 0.7)
+		_multi(_decor, head, heads[col]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for pair in [[bush_a, 0], [bush_b, 1]]:
+		if (pair[0] as Array).is_empty():
+			continue
+		var puff := SphereMesh.new()
+		puff.radius = 0.5
+		puff.height = 1.0
+		puff.radial_segments = 9
+		puff.rings = 5
+		puff.material = FarmPieces.mat(BUSH[season][pair[1]], 0.9)
+		_multi(_decor, puff, pair[0])
