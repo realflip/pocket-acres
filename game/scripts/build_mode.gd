@@ -9,12 +9,13 @@ const FIELD_MAX := 16 # build tiles (= 64 crop tiles) until land upgrades come
 const CLEAR_ENERGY := 4
 const TOOLS := [
 	["house", "cabin", "Cabin", "Place or move your cabin. Its door faces the arrow; R or Rotate turns it."],
-	["road", "road", "Road", "Paint a dirt road. The truck needs a road from the edge of your land to its stop."],
+	["road", "road", "Road", "Paint a dirt road. The truck needs a road from your gate (where the lane comes in, south side) to its stop."],
 	["path", "path", "Path", "Paint stepping-stone paths. Just for looks (and walking)."],
 	["erase", "erase", "Erase", "Remove road and path tiles."],
-	["field", "field", "Field", "Drag to draw your field (2×2 to %d tiles). Drag a corner to resize it." % FIELD_MAX],
-	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to the edge of your land."],
+	["field", "field", "Field", "Drag to draw your field (2×2 to %d tiles). Drag a corner to resize it, or its middle to move it (crops come along)." % FIELD_MAX],
+	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["clear", "axe", "Clear", "Clear a tree (+5 lumber) or rock (+4 stone). Uses %d energy." % CLEAR_ENERGY],
+	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
 ]
 
 var main: Node
@@ -50,6 +51,9 @@ var _drag_start := Vector2i(-1, -1)
 var _drag_corner := -1
 var _painted := {}
 var _clock_was := true
+var _move_from := Vector2i.ZERO
+var _pending_parcel := -1
+var _parcel_preview: MeshInstance3D
 
 
 func _ready() -> void:
@@ -75,6 +79,15 @@ func _ready() -> void:
 	_field_preview.material_override = fm
 	_field_preview.visible = false
 	world.add_child(_field_preview)
+	_parcel_preview = MeshInstance3D.new()
+	_parcel_preview.mesh = BoxMesh.new()
+	var pm := StandardMaterial3D.new()
+	pm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	pm.albedo_color = Color(1.0, 0.85, 0.35, 0.45)
+	_parcel_preview.material_override = pm
+	_parcel_preview.visible = false
+	world.add_child(_parcel_preview)
 	var hm := StandardMaterial3D.new()
 	hm.albedo_color = Color("ffd65a")
 	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -123,6 +136,8 @@ func exit() -> void:
 	_grid.visible = false
 	_cursor.visible = false
 	_field_preview.visible = false
+	_parcel_preview.visible = false
+	world.show_parcel_labels(false)
 	_clear_ghost()
 	for h in _handles:
 		h.visible = false
@@ -146,6 +161,8 @@ func _can_finish() -> bool:
 
 
 func _stop_ok() -> bool:
+	if world == null:
+		return false
 	var s: Dictionary = Game.layout.stop
 	return not s.is_empty() and world.road_route(Vector2i(s.x, s.z)).size() > 0
 
@@ -154,9 +171,9 @@ func _missing_text() -> String:
 	if Game.layout.house.is_empty():
 		return "Place your cabin first."
 	if Game.layout.stop.is_empty():
-		return "Place a truck stop on a road that reaches the edge of your land."
+		return "Place a truck stop on a road that reaches your gate."
 	if not _stop_ok():
-		return "The truck stop isn't connected to the edge by road."
+		return "The truck stop isn't connected to your gate by road."
 	return "Draw your first field."
 
 
@@ -269,6 +286,9 @@ func select_tool(id: String) -> void:
 	tool = id
 	_cancel_pending()
 	_drag_corner = -1
+	world.show_parcel_labels(id == "land")
+	if id == "land":
+		_say("You have %s coins." % world._fmt(Game.coins))
 	_refresh_ui()
 
 
@@ -282,7 +302,7 @@ func _refresh_ui() -> void:
 		_title.text = "Lay out your farm"
 		var g := [
 			["Place your cabin", not Game.layout.house.is_empty()],
-			["Road from the edge + truck stop", _stop_ok()],
+			["Road from the gate + truck stop", _stop_ok()],
 			["Draw your first field", not Game.layout.field.is_empty()],
 		]
 		var lines := PackedStringArray()
@@ -296,8 +316,15 @@ func _refresh_ui() -> void:
 	_done_btn.disabled = not _can_finish()
 	var res: Label = _layer.find_child("Resources", true, false)
 	res.text = "Lumber %d  ·  Stone %d  ·  Energy %d" % [Game.count("lumber"), Game.count("stone"), Game.energy]
-	_ok_btn.visible = tool == "house" and _pending != Vector2i(-1, -1)
+	_ok_btn.visible = (tool == "house" and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
 	_cancel_btn.visible = _ok_btn.visible
+	if tool == "land" and _pending_parcel >= 0:
+		var pc: Dictionary = Game.parcels()[_pending_parcel]
+		_ok_btn.text = "Buy  %s" % world._fmt(pc.price)
+		_ok_btn.disabled = Game.coins < pc.price
+	else:
+		_ok_btn.text = "Place"
+		_ok_btn.disabled = false
 	_rotate_btn.visible = tool == "house"
 	_update_field_handles()
 
@@ -414,10 +441,15 @@ func _press(t: Vector2i) -> void:
 			_place_stop(t)
 		"clear":
 			_clear(t)
+		"land":
+			_pick_parcel(t)
 		"field":
 			_drag_corner = _corner_near()
-			if _drag_corner < 0 and not Game.layout.field.is_empty():
-				_say("Drag one of the yellow corners to resize your field.")
+			if _drag_corner < 0 and _field_rect().has_point(t):
+				_drag_corner = 4 # move the whole field
+				_move_from = t
+			elif _drag_corner < 0 and not Game.layout.field.is_empty():
+				_say("Drag a yellow corner to resize your field, or its middle to move it.")
 
 
 func _drag_to(t: Vector2i) -> void:
@@ -485,15 +517,15 @@ func _house_problem(t: Vector2i) -> String:
 	var occ: Dictionary = world.occupancy("house")
 	var reserved := _truck_spot_tiles()
 	for c in world.house_tiles(h):
-		if not Game.on_land(c) or Game.on_edge(c):
-			return "Too close to the edge."
+		if not Game.owned(c):
+			return "That's not your land (yet)."
 		if occ.has(c):
 			return "Something's in the way (%s)." % occ[c]
 		if c in reserved:
 			return "That's where the truck is parked."
 	var door: Vector3 = Game.tile_world(t.x, t.y) + world.house_front(h) * 2.0
 	var dt := Game.world_tile(door)
-	if not Game.on_land(dt) or occ.get(dt, "road") in ["field", "tree", "rock"]:
+	if not Game.owned(dt) or occ.get(dt, "road") in ["field", "tree", "rock"]:
 		return "Leave room in front of the door."
 	return ""
 
@@ -514,6 +546,9 @@ func _place_house(t: Vector2i) -> void:
 
 
 func _confirm_pending() -> void:
+	if tool == "land":
+		_buy_pending_parcel()
+		return
 	if _pending == Vector2i(-1, -1):
 		return
 	var p := _house_problem(_pending)
@@ -526,6 +561,9 @@ func _confirm_pending() -> void:
 
 func _cancel_pending() -> void:
 	_pending = Vector2i(-1, -1)
+	_pending_parcel = -1
+	if _parcel_preview:
+		_parcel_preview.visible = false
 	_clear_ghost()
 	if _ok_btn:
 		_ok_btn.visible = false
@@ -534,16 +572,12 @@ func _cancel_pending() -> void:
 
 # ---------- roads & paths ----------
 func _truck_spot_tiles() -> Array[Vector2i]:
-	var out: Array[Vector2i] = []
-	if Game.layout.stop.is_empty():
-		var e := Game.world_tile(Game.layout_entry_point())
-		out.append(e)
-		out.append(e + Vector2i(0, -1))
+	var out: Array[Vector2i] = [] # the truck waits out on the lane until there's a stop
 	return out
 
 
 func _tile_action_ok(t: Vector2i) -> bool:
-	if not Game.on_land(t):
+	if not Game.owned(t):
 		return false
 	var occ: Dictionary = world.occupancy()
 	var what: String = occ.get(t, "")
@@ -561,6 +595,10 @@ func _tile_action_ok(t: Vector2i) -> bool:
 
 func _paint(t: Vector2i) -> void:
 	if _painted.has(t) or not Game.on_land(t):
+		return
+	if not Game.owned(t):
+		_painted[t] = true
+		_say("That's not your land (yet). Buy it with the Land tool.")
 		return
 	_painted[t] = true
 	var key: String = world.tile_key(t)
@@ -602,12 +640,12 @@ func _place_stop(t: Vector2i) -> void:
 		Sfx.play("error", -6.0)
 		return
 	if world.road_route(t).is_empty():
-		_say("This road doesn't reach the edge of your land yet.")
+		_say("This road doesn't reach your gate yet (where the lane comes in, south side).")
 		Sfx.play("error", -6.0)
 		return
 	var route: Array[Vector2i] = world.road_route(t)
 	if route.size() < 2:
-		_say("Leave at least one road tile between the stop and the edge, so the truck can turn in.")
+		_say("Leave at least one road tile between the stop and the gate, so the truck can turn in.")
 		Sfx.play("error", -6.0)
 		return
 	Game.layout.stop = {"x": t.x, "z": t.y}
@@ -686,6 +724,8 @@ func _field_rect_for_drag(t: Vector2i) -> Rect2i:
 		var a := _drag_start
 		var b := Vector2i(clampi(t.x, 0, Game.LAND_SIZE - 1), clampi(t.y, 0, Game.LAND_SIZE - 1))
 		return Rect2i(Vector2i(mini(a.x, b.x), mini(a.y, b.y)), Vector2i(absi(a.x - b.x) + 1, absi(a.y - b.y) + 1))
+	if _drag_corner == 4:
+		return Rect2i(cur.position + (t - _move_from), cur.size) if Game.on_land(t) else Rect2i()
 	if _drag_corner < 0:
 		return Rect2i()
 	# Resize: the opposite corner stays put; this corner follows the pointer (grid lines).
@@ -712,8 +752,8 @@ func _field_problem(r: Rect2i) -> String:
 	for i in r.size.x:
 		for j in r.size.y:
 			var t := r.position + Vector2i(i, j)
-			if not Game.on_land(t):
-				return "That's off your land."
+			if not Game.owned(t):
+				return "That's not your land (yet)."
 			if occ.has(t):
 				return "Something's in the way (%s)." % occ[t]
 			if t in reserved:
@@ -741,8 +781,11 @@ func _apply_field(r: Rect2i) -> void:
 		_say(p)
 		Sfx.play("error", -6.0)
 		return
-	if r == _field_rect():
+	var old := _field_rect()
+	if r == old:
 		return
+	if _drag_corner == 4:
+		main.field_move = Vector3(r.position.x - old.position.x, 0, r.position.y - old.position.y)
 	Game.layout.field = {"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y}
 	world.refresh_field()
 	var lost: int = main.layout_changed()
@@ -759,3 +802,41 @@ func _update_field_handles() -> void:
 		_handles[i].visible = show
 		if show:
 			_handles[i].position = _corner_world(cs[i])
+
+
+# ---------- buying land ----------
+func _pick_parcel(t: Vector2i) -> void:
+	if Game.owned(t):
+		_say("That's already yours.")
+		return
+	var pc := Game.parcel_at(t)
+	if pc.is_empty():
+		_say("That's the lane to the village: it isn't for sale.")
+		return
+	_pending_parcel = pc.id
+	var r: Rect2i = pc.rect
+	(_parcel_preview.mesh as BoxMesh).size = Vector3(r.size.x, 0.5, r.size.y)
+	_parcel_preview.position = Vector3(-Game.LAND_SIZE * 0.5 + r.position.x + r.size.x * 0.5, 0.25, -Game.LAND_SIZE * 0.5 + r.position.y + r.size.y * 0.5)
+	_parcel_preview.visible = true
+	_say("%s field, %d × %d: %s coins. You have %s." % [pc.kind.capitalize(), r.size.x, r.size.y, world._fmt(pc.price), world._fmt(Game.coins)])
+	_refresh_ui()
+
+
+func _buy_pending_parcel() -> void:
+	if _pending_parcel < 0:
+		return
+	var pc: Dictionary = Game.parcels()[_pending_parcel]
+	if Game.coins < pc.price:
+		_say("Not enough coins yet: %s needed." % world._fmt(pc.price))
+		Sfx.play("error", -6.0)
+		return
+	Game.add_coins(-pc.price)
+	world.buy_parcel(pc.id)
+	main.season_fx.adopt(world)
+	var r: Rect2i = pc.rect
+	Vfx.sparkle(world, Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0.2, -Game.LAND_SIZE * 0.5 + r.get_center().y), Color("ffe27a"), 24)
+	Sfx.play("chores_done", -2.0)
+	_say("It's yours! %d × %d more land." % [r.size.x, r.size.y])
+	_cancel_pending()
+	main.layout_changed()
+	_refresh_ui()

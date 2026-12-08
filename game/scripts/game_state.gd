@@ -121,7 +121,12 @@ const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "whea
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
 const MATERIALS := ["lumber", "stone"] # don't count toward what you carry
-const LAND_SIZE := 24 # blank-canvas land is LAND_SIZE x LAND_SIZE build tiles of 1 unit
+const LAND_SIZE := 24 # blank-canvas diorama is LAND_SIZE x LAND_SIZE build tiles of 1 unit
+## You start owning the middle; the ring around it is farmland for sale (wheat & rice).
+const START_OWNED := Rect2i(5, 5, 14, 14)
+## Where the country lane meets your land. Your road must reach this tile.
+const GATE := Vector2i(12, 18)
+const LANE_X := 12
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
 
@@ -786,8 +791,8 @@ func reset_all(mode: String = "starter") -> void:
 		animals = {} # you build a coop or barn first
 		feeder = 0
 		water = 0
-		var e := layout_entry_point()
-		barrow = {"held": false, "x": e.x + 1.5, "z": e.z - 1.5, "rot": 0.0, "load": {}}
+		var e := tile_world(GATE.x + 1, GATE.y - 1)
+		barrow = {"held": false, "x": e.x + 0.3, "z": e.z, "rot": 0.0, "load": {}}
 	_new_chores()
 	_acc = 0.0
 
@@ -814,9 +819,50 @@ static func on_edge(t: Vector2i) -> bool:
 	return t.x == 0 or t.y == 0 or t.x == LAND_SIZE - 1 or t.y == LAND_SIZE - 1
 
 
-## Where the truck first arrives: the middle of the south edge.
+## Where the truck waits before you've built a stop: on the lane, just outside your gate.
 func layout_entry_point() -> Vector3:
-	return tile_world(LAND_SIZE / 2, LAND_SIZE - 1)
+	return tile_world(LANE_X, GATE.y + 2)
+
+
+## The land you can buy: 4 corners and 8 side strips around your starting square.
+static func parcels() -> Array:
+	var o := START_OWNED
+	var lo := o.position
+	var hi := o.end # exclusive
+	var n := LAND_SIZE
+	var list := [
+		[Rect2i(0, 0, lo.x, lo.y), 2500], [Rect2i(hi.x, 0, n - hi.x, lo.y), 2500],
+		[Rect2i(0, hi.y, lo.x, n - hi.y), 2500], [Rect2i(hi.x, hi.y, n - hi.x, n - hi.y), 2500],
+		[Rect2i(lo.x, 0, 7, lo.y), 3500], [Rect2i(lo.x + 7, 0, o.size.x - 7, lo.y), 3500],
+		[Rect2i(lo.x, hi.y, LANE_X - lo.x, n - hi.y), 3500], [Rect2i(LANE_X + 1, hi.y, hi.x - LANE_X - 1, n - hi.y), 3000],
+		[Rect2i(0, lo.y, lo.x, 7), 3500], [Rect2i(0, lo.y + 7, lo.x, o.size.y - 7), 3500],
+		[Rect2i(hi.x, lo.y, n - hi.x, 7), 3500], [Rect2i(hi.x, lo.y + 7, n - hi.x, o.size.y - 7), 3500],
+	]
+	var out := []
+	for i in list.size():
+		out.append({"id": i, "rect": list[i][0], "price": list[i][1], "kind": "rice" if i in [2, 4, 7, 9, 11] else "wheat"})
+	return out
+
+
+static func parcel_at(t: Vector2i) -> Dictionary:
+	for p in parcels():
+		if (p.rect as Rect2i).has_point(t):
+			return p
+	return {}
+
+
+## Is this build tile yours?
+func owned(t: Vector2i) -> bool:
+	if not on_land(t):
+		return false
+	if START_OWNED.has_point(t):
+		return true
+	var p := parcel_at(t)
+	return not p.is_empty() and p.id in layout.get("owned", [])
+
+
+static func on_lane(t: Vector2i) -> bool:
+	return t.x == LANE_X and t.y > GATE.y and t.y < LAND_SIZE
 
 
 ## A fresh piece of land with a scattering of trees and rocks to clear.
@@ -827,15 +873,21 @@ func new_layout() -> Dictionary:
 	var used := {}
 	var n := 0
 	var tries := 0
-	while props.size() < 34 and tries < 2000:
+	var o := START_OWNED
+	while props.size() < 48 and tries < 3000:
 		tries += 1
 		var t := Vector2i(rng.randi_range(0, LAND_SIZE - 1), rng.randi_range(0, LAND_SIZE - 1))
-		var edge_d: int = mini(mini(t.x, t.y), mini(LAND_SIZE - 1 - t.x, LAND_SIZE - 1 - t.y))
-		# Mostly a loose ring of trees near the edges, a few inside; keep the arrival spot clear.
-		if edge_d > 4 and rng.randf() < 0.75:
+		if on_lane(t):
 			continue
-		if absi(t.x - LAND_SIZE / 2) <= 2 and t.y >= LAND_SIZE - 4:
-			continue
+		# In your starting square: mostly a loose ring near its edges; keep the gate clear.
+		if o.has_point(t):
+			var edge_d: int = mini(mini(t.x - o.position.x, t.y - o.position.y), mini(o.end.x - 1 - t.x, o.end.y - 1 - t.y))
+			if edge_d > 2 and rng.randf() < 0.75:
+				continue
+			if absi(t.x - GATE.x) <= 1 and t.y >= GATE.y - 2:
+				continue
+		elif rng.randf() < 0.55:
+			continue # parcels for sale get a lighter sprinkling
 		var key := "%d,%d" % [t.x, t.y]
 		if used.has(key):
 			continue
@@ -843,14 +895,15 @@ func new_layout() -> Dictionary:
 		var kind := "tree" if rng.randf() < 0.65 else "rock"
 		props.append({"id": n, "kind": kind, "x": t.x, "z": t.y, "v": rng.randi_range(0, 3)})
 		n += 1
-	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "setup_done": false}
+	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "owned": [], "setup_done": false}
 
 
 static func _clean_layout(d) -> Dictionary:
 	if typeof(d) != TYPE_DICTIONARY or d.is_empty():
 		return {}
 	var out := {"house": d.get("house", {}), "stop": d.get("stop", {}), "roads": d.get("roads", {}),
-		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false))}
+		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false)),
+		"owned": (d.get("owned", []) as Array).map(func(x): return int(x))}
 	for k in ["house", "stop", "field"]:
 		var src: Dictionary = out[k]
 		var clean := {}

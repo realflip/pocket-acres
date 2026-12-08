@@ -55,6 +55,7 @@ var season_fx: Node3D
 var farm: Node3D
 var world: Node3D # blank-canvas land (null on the hand-built farm)
 var build: Node # Build mode (blank-canvas farms only)
+var field_move := Vector3.ZERO # set by Build mode when the field is dragged to a new spot
 var _clock_before_pause := true
 ## Touch: a tap acts on release; holding still starts a drag-select.
 var _touch_down := false
@@ -303,7 +304,9 @@ func _configure_plot() -> int:
 	var f: Dictionary = Game.layout.get("field", {})
 	if f.is_empty():
 		return plot.configure(Vector3(0, 0.1, 0), 0, 0)
-	return plot.configure(world.field_origin(f), f.w * 2, f.h * 2)
+	var mv := field_move
+	field_move = Vector3.ZERO
+	return plot.configure(world.field_origin(f), f.w * 2, f.h * 2, mv)
 
 
 ## Push Game.layout into everything that depends on it: field, door, truck, Hana, camera.
@@ -317,11 +320,18 @@ func apply_layout() -> int:
 	truck.set_layout(world.truck_path(), entry + Vector3(0, 0.04, 0), Vector3(0, 0, 1))
 	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
 	var side := Vector3(-fwd.z, 0, fwd.x)
+	# Hana stands beside the truck, on your side of the fence and out of the way.
 	var spot: Vector3 = truck.park_pos + side * 1.3 - fwd * 0.4
+	var occ: Dictionary = world.occupancy()
+	for cand in [truck.park_pos + side * 1.3, truck.park_pos - side * 1.3, truck.park_pos - fwd * 1.6, truck.park_pos + side * 1.3 - fwd * 1.2]:
+		var t := Game.world_tile(cand)
+		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock"]:
+			spot = cand
+			break
 	spot.y = 0.0
 	hana.spot = spot
 	hana.position = spot
-	var half := Game.LAND_SIZE * 0.5 - 0.5
+	var half := Game.LAND_SIZE * 0.5 - 1.0
 	camera.bounds = Rect2(-half, -half, half * 2.0, half * 2.0)
 	return lost
 

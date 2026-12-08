@@ -38,7 +38,7 @@ func _ready() -> void:
 
 ## Move/resize the field (blank-canvas farms). Tiles that stay inside keep their crops;
 ## anything now outside is dropped. Returns how many planted tiles were lost.
-func configure(new_origin: Vector3, new_cols: int, new_rows: int) -> int:
+func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector3.ZERO) -> int:
 	var keep := {} # world-space key -> data
 	for t in tiles:
 		var d: Dictionary = tiles[t]
@@ -46,7 +46,7 @@ func configure(new_origin: Vector3, new_cols: int, new_rows: int) -> int:
 			d.node.queue_free()
 			d.node = null
 		if d.tilled:
-			var w := tile_center(t)
+			var w := tile_center(t) + move # a moved field takes its crops along
 			keep[Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))] = d
 	origin = new_origin
 	cols = new_cols

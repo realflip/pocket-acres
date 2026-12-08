@@ -391,7 +391,7 @@ func _run_build() -> void:
 
 	# Field: too big first, then 4 x 4.
 	b.select_tool("field")
-	await _drag_world(_tile(4, 12), _tile(9, 17), 10)
+	await _drag_world(_tile(5, 11), _tile(10, 16), 10)
 	_log("field too big: %s '%s'" % [Game.layout.field, b._status.text])
 	await _drag_world(_tile(5, 12), _tile(8, 15), 8)
 	_log("field=%s plot=%dx%d origin=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.origin])
@@ -401,6 +401,18 @@ func _run_build() -> void:
 	await _click_world(_tile(16, 16))
 	await _click_world(_tile(17, 17))
 	_log("cleared: lumber=%d stone=%d energy=%d props=%d" % [Game.count("lumber"), Game.count("stone"), Game.energy, Game.layout.props.size()])
+	# Buy the north-west corner parcel; roads can't go on land you don't own.
+	b.select_tool("road")
+	await _click_world(_tile(2, 2))
+	_log("road on unowned: '%s'" % b._status.text)
+	Game.coins = 5000
+	b.select_tool("land")
+	await _frames(5)
+	await _shot("b02a_land_for_sale")
+	await _click_world(_tile(2, 2))
+	b._ok_btn.pressed.emit()
+	await _frames(10)
+	_log("bought parcel 0: owned=%s coins=%d tile(2,2) owned=%s" % [Game.layout.owned, Game.coins, Game.owned(Vector2i(2, 2))])
 	b.select_tool("field")
 	await _frames(10)
 	await _shot("b02_layout_done")
@@ -473,6 +485,18 @@ func _run_build() -> void:
 	var corner := Vector3(-12.0 + f.x + f.w, 0.2, -12.0 + f.z + f.h)
 	await _drag_world(corner, corner + Vector3(-1.0, 0, 0), 6)
 	_log("resized field=%s plot=%dx%d tilled kept=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.tiles.get(Vector2i(1, 1), {}).get("tilled", false)])
+	# Move the field by dragging its middle: crops come along.
+	var tilled_before := 0
+	for t in main.plot.tiles:
+		if main.plot.tiles[t].tilled:
+			tilled_before += 1
+	var mid := Vector3(-12.0 + f.x + 1.5, 0.1, -12.0 + f.z + 1.5)
+	await _drag_world(mid, mid + Vector3(0, 0, -2.0), 8)
+	var tilled_after := 0
+	for t in main.plot.tiles:
+		if main.plot.tiles[t].tilled:
+			tilled_after += 1
+	_log("moved field=%s tilled before=%d after=%d" % [Game.layout.field, tilled_before, tilled_after])
 	await _shot("b05_resize_handles")
 	b.exit()
 	await _frames(10)

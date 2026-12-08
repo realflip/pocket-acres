@@ -68,8 +68,30 @@ func setup(farm_root: Node3D, cam: Camera3D) -> void:
 					_deco[prefix] = []
 				_deco[prefix].append(n)
 				break
-	# Leaf materials: give every mesh that uses one a shared override we can recolour.
-	for mi in farm.find_children("*", "MeshInstance3D", true, false):
+	_scan(farm)
+	FarmLook._build_table()
+	for r in ROOFS:
+		var m: ShaderMaterial = FarmLook._table.get(r)
+		if m:
+			_roof_orig[r] = [m.get_shader_parameter("color_a"), m.get_shader_parameter("color_b")]
+	_rain = _make_rain()
+	_snow = _make_snow()
+	Game.weather_changed.connect(func(_w): refresh())
+	Game.day_started.connect(func(_d): refresh())
+	refresh()
+
+
+## New trees etc. appeared (bought land): give them the seasonal leaf colours too.
+func adopt(n: Node) -> void:
+	_scan(n)
+	_apply_season(_season)
+
+
+## Leaf materials: give every mesh that uses one a shared override we can recolour.
+func _scan(root: Node) -> void:
+	FarmLook._build_table()
+	var wheat: Material = FarmLook._table.get("M_WheatMass")
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		var m3 := mi as MeshInstance3D
 		if m3.mesh == null:
 			continue
@@ -78,7 +100,7 @@ func setup(farm_root: Node3D, cam: Camera3D) -> void:
 			if src == null:
 				continue
 			var key := src.resource_name.get_slice(".", 0)
-			if key == "M_WheatMass":
+			if (key == "M_WheatMass" or src == wheat) and not m3 in _wheat_mass:
 				_wheat_mass.append(m3)
 			if LEAVES.has(key):
 				if not _leaf_mats.has(key):
@@ -91,16 +113,6 @@ func setup(farm_root: Node3D, cam: Camera3D) -> void:
 					_leaf_mats[key] = copy
 				if _leaf_mats[key]:
 					m3.set_surface_override_material(i, _leaf_mats[key])
-	FarmLook._build_table()
-	for r in ROOFS:
-		var m: ShaderMaterial = FarmLook._table.get(r)
-		if m:
-			_roof_orig[r] = [m.get_shader_parameter("color_a"), m.get_shader_parameter("color_b")]
-	_rain = _make_rain()
-	_snow = _make_snow()
-	Game.weather_changed.connect(func(_w): refresh())
-	Game.day_started.connect(func(_d): refresh())
-	refresh()
 
 
 func refresh() -> void:
@@ -124,7 +136,8 @@ func _apply_season(s: String) -> void:
 		w.set_shader_parameter("color_b", Color(WHEAT[s][1]))
 		w.set_shader_parameter("color_c", Color(WHEAT[s][1]).lightened(0.15))
 	for mi in _wheat_mass:
-		mi.visible = s != "winter"
+		if is_instance_valid(mi):
+			mi.visible = s != "winter"
 	for key in _leaf_mats:
 		var m: BaseMaterial3D = _leaf_mats[key]
 		if m:

@@ -12,6 +12,8 @@ var _prop_nodes := {} # id -> Node3D
 var house_node: Node3D
 var stop_node: Node3D
 var field_node: Node3D
+var _parcels: Node3D
+var _parcel_nodes := {} # parcel id -> Node3D (crop cover + blocker + price label)
 
 
 func _ready() -> void:
@@ -23,7 +25,15 @@ func _ready() -> void:
 	_props.name = "Props"
 	add_child(_props)
 	for p in Game.layout.get("props", []):
-		_add_prop(p)
+		if Game.owned(Vector2i(p.x, p.z)):
+			_add_prop(p)
+	_parcels = Node3D.new()
+	_parcels.name = "ParcelsForSale"
+	add_child(_parcels)
+	for pc in Game.parcels():
+		if not pc.id in Game.layout.get("owned", []):
+			_add_parcel(pc)
+	_build_lane()
 	refresh_roads()
 	refresh_house()
 	refresh_stop()
@@ -69,6 +79,114 @@ func _build_ground() -> void:
 		_ground.add_child(w)
 
 
+# ---------- land for sale ----------
+func _add_parcel(pc: Dictionary) -> void:
+	var r: Rect2i = pc.rect
+	var root := Node3D.new()
+	root.name = "Parcel%d" % pc.id
+	root.position = Vector3(-size * 0.5 + r.position.x, 0, -size * 0.5 + r.position.y)
+	_parcels.add_child(root)
+	var w := float(r.size.x)
+	var h := float(r.size.y)
+	if pc.kind == "wheat":
+		var mi := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(w - 0.2, 0.34, h - 0.2)
+		bm.material = FarmLook._table.get("M_WheatMass") # surface material, so seasons find it
+		mi.mesh = bm
+		mi.position = Vector3(w * 0.5, 0.17, h * 0.5)
+		root.add_child(mi)
+	else:
+		# Rice paddy: shallow water with rows of green shoots, inside a low earth bund.
+		var bund := FarmPieces.mat("8a6a44", 0.95)
+		for e in [[Vector3(w, 0.1, 0.16), Vector3(w * 0.5, 0.05, 0.08)], [Vector3(w, 0.1, 0.16), Vector3(w * 0.5, 0.05, h - 0.08)],
+				[Vector3(0.16, 0.1, h), Vector3(0.08, 0.05, h * 0.5)], [Vector3(0.16, 0.1, h), Vector3(w - 0.08, 0.05, h * 0.5)]]:
+			FarmPieces._box(root, e[0], e[1], bund)
+		var water := StandardMaterial3D.new()
+		water.albedo_color = Color("7fb9b8")
+		water.roughness = 0.08
+		water.metallic_specular = 0.8
+		FarmPieces._box(root, Vector3(w - 0.3, 0.03, h - 0.3), Vector3(w * 0.5, 0.03, h * 0.5), water)
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		var blade := BoxMesh.new()
+		blade.size = Vector3(0.05, 0.26, 0.05)
+		blade.material = FarmPieces.mat("6cbf45", 0.8, "grass")
+		mm.mesh = blade
+		var nx := int((w - 0.5) / 0.33)
+		var nz := int((h - 0.5) / 0.33)
+		mm.instance_count = nx * nz
+		var k := 0
+		for i in nx:
+			for j in nz:
+				var jitter := Vector3(sin(i * 12.9 + j * 4.1) * 0.04, 0, cos(i * 7.3 + j * 9.7) * 0.04)
+				mm.set_instance_transform(k, Transform3D(Basis(Vector3.UP, i * 0.7 + j), Vector3(0.4 + i * 0.33, 0.15, 0.4 + j * 0.33) + jitter))
+				k += 1
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		root.add_child(mmi)
+	# You can't walk into land you don't own.
+	FarmPieces._body(root, Vector3(w, 1.4, h), Vector3(w * 0.5, 0.7, h * 0.5))
+	var label := Label3D.new()
+	label.text = "For sale\n%s coins" % _fmt(pc.price)
+	label.font = UiKit.font(true)
+	label.font_size = 64
+	label.outline_size = 16
+	label.pixel_size = 0.006
+	label.modulate = Color("fff7e8")
+	label.outline_modulate = Color("8a5a36")
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.position = Vector3(w * 0.5, 0.9, h * 0.5)
+	label.visible = false
+	label.name = "PriceLabel"
+	root.add_child(label)
+	_parcel_nodes[pc.id] = root
+
+
+static func _fmt(n: int) -> String:
+	var t := str(n)
+	return t if t.length() <= 3 else t.substr(0, t.length() - 3) + "," + t.substr(t.length() - 3)
+
+
+func show_parcel_labels(on: bool) -> void:
+	for id in _parcel_nodes:
+		var l: Label3D = _parcel_nodes[id].get_node_or_null("PriceLabel")
+		if l:
+			l.visible = on
+
+
+## Buy a parcel: the crops go, it becomes yours (with whatever trees and rocks were there).
+func buy_parcel(id: int) -> void:
+	var owned: Array = Game.layout.get("owned", [])
+	if id in owned:
+		return
+	owned.append(id)
+	Game.layout.owned = owned
+	if _parcel_nodes.has(id):
+		_parcel_nodes[id].queue_free()
+		_parcel_nodes.erase(id)
+	for p in Game.layout.get("props", []):
+		if not _prop_nodes.has(p.id) and Game.owned(Vector2i(p.x, p.z)):
+			_add_prop(p)
+
+
+## The country lane from your gate south to the village, plus two gate posts.
+func _build_lane() -> void:
+	var lane := Node3D.new()
+	lane.name = "Lane"
+	add_child(lane)
+	for z in range(Game.GATE.y + 1, size):
+		var n := FarmPieces.road_tile("road", z)
+		n.position = Game.tile_world(Game.LANE_X, z)
+		lane.add_child(n)
+	var post := FarmPieces.mat("8a5a36")
+	var gp := Game.tile_world(Game.GATE.x, Game.GATE.y) + Vector3(0, 0, 0.5)
+	for sx in [-0.55, 0.55]:
+		FarmPieces._box(lane, Vector3(0.12, 0.7, 0.12), gp + Vector3(sx, 0.35, 0), post)
+		FarmPieces._box(lane, Vector3(0.2, 0.06, 0.2), gp + Vector3(sx, 0.72, 0), FarmPieces.mat("f0a529"))
+
+
 # ---------- props (trees, rocks) ----------
 func _add_prop(p: Dictionary) -> void:
 	var n: Node3D = FarmPieces.tree(p.v) if p.kind == "tree" else FarmPieces.rock(p.v)
@@ -79,6 +197,8 @@ func _add_prop(p: Dictionary) -> void:
 
 
 func prop_at(t: Vector2i) -> Dictionary:
+	if not Game.owned(t):
+		return {}
 	for p in Game.layout.get("props", []):
 		if p.x == t.x and p.z == t.y:
 			return p
@@ -157,7 +277,7 @@ func door_point() -> Vector3:
 func wake_point() -> Vector3:
 	var d := door_point()
 	if d == Vector3.INF:
-		return Game.layout_entry_point() + Vector3(-1.2, 0.05, -1.2)
+		return Game.tile_world(Game.GATE.x - 1, Game.GATE.y - 1) + Vector3(0, 0.05, 0)
 	return d + house_front(Game.layout.house) * 0.5 + Vector3(0, 0.05, 0)
 
 
@@ -178,7 +298,7 @@ func refresh_stop() -> void:
 	add_child(stop_node)
 
 
-## Road tiles from the stop to the edge of the land (shortest), or [] if not connected.
+## Road tiles from the stop to your gate (shortest), or [] if not connected.
 func road_route(from: Vector2i) -> Array[Vector2i]:
 	var roads: Dictionary = Game.layout.get("roads", {})
 	var out: Array[Vector2i] = []
@@ -189,7 +309,7 @@ func road_route(from: Vector2i) -> Array[Vector2i]:
 	var goal := Vector2i(-1, -1)
 	while not queue.is_empty():
 		var t: Vector2i = queue.pop_front()
-		if Game.on_edge(t):
+		if t == Game.GATE:
 			goal = t
 			break
 		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -217,13 +337,9 @@ func truck_path() -> Array[Vector3]:
 	for t in route:
 		pts.append(Game.tile_world(t.x, t.y) + Vector3(0, 0.04, 0))
 	if route.size() >= 1:
-		var last: Vector2i = route[route.size() - 1]
-		var out_dir := Vector3.ZERO
-		if last.x == 0: out_dir = Vector3(-1, 0, 0)
-		elif last.x == size - 1: out_dir = Vector3(1, 0, 0)
-		elif last.y == 0: out_dir = Vector3(0, 0, -1)
-		else: out_dir = Vector3(0, 0, 1)
-		pts.append(pts[pts.size() - 1] + out_dir * 7.0)
+		# Out through the gate and down the lane to the village.
+		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, 0))
+		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, 7.0))
 	return pts
 
 
@@ -260,7 +376,8 @@ static func field_tiles(f: Dictionary) -> Array[Vector2i]:
 func occupancy(skip := "") -> Dictionary:
 	var occ := {}
 	for p in Game.layout.get("props", []):
-		occ[Vector2i(p.x, p.z)] = p.kind
+		if Game.owned(Vector2i(p.x, p.z)):
+			occ[Vector2i(p.x, p.z)] = p.kind
 	var roads: Dictionary = Game.layout.get("roads", {})
 	for key in roads:
 		occ[key_tile(key)] = roads[key]
