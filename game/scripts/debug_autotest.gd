@@ -408,6 +408,18 @@ func _run_build() -> void:
 	b._done_btn.pressed.emit()
 	await _frames(20)
 	_log("done: active=%s setup_done=%s clock=%s tutorial_active=%s" % [b.active, Game.layout.setup_done, Game.clock_running, main.tutorial.is_active()])
+	# The reported bug: water the soil first, then plant. The "Water them" step must still finish.
+	Game.tutorial_step = 4
+	main.tutorial._show_step()
+	await _frames(10)
+	for t in [Vector2i(6, 0), Vector2i(6, 1), Vector2i(6, 2)]:
+		var d: Dictionary = main.plot.tiles[t]
+		d.tilled = true
+		d.watered = true
+		d.crop = "turnip"
+		main.plot._refresh(t)
+	await _frames(20)
+	_log("water-before-plant: tutorial step now %d (was 4)" % Game.tutorial_step)
 	main.tutorial.skip()
 	await _frames(10)
 

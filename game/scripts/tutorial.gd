@@ -22,6 +22,7 @@ var _progress := 0
 var _start_pos := Vector3.ZERO
 var _t := 0.0
 var _active := false
+var _base_tilled := 0 # tilled tiles when the current step began
 var _focused := false # camera has shown this step's target
 var _wait := 0.0 # seconds to stay hidden (e.g. the morning fade)
 
@@ -43,17 +44,17 @@ func _build_steps() -> void:
 			"done": "moved"},
 		{"title": "Till the soil",
 			"text": "Pick the hoe (1), then %s a patch of your field to dig it up." % main.click_word().to_lower(),
-			"slot": 0, "target": field, "focus": true, "done": "till", "n": 1},
+			"slot": 0, "target": field, "focus": true, "done": "till", "n": 1, "state": "till1"},
 		{"title": "Work faster",
 			"text": ("Long-press the field, then drag" if touch else "Hold Shift and drag across the field") +
 				" to till lots of tiles at once. Till 4 more!",
-			"slot": 0, "target": field, "done": "till", "n": 4},
+			"slot": 0, "target": field, "done": "till", "n": 4, "state": "till4"},
 		{"title": "Plant some seeds",
 			"text": "Pick a seed packet (4) and plant seeds on the dug-up soil. Plant 4. Each season has its own seeds.",
-			"slot": 3, "target": field, "done": "plant", "n": 4},
+			"slot": 3, "target": field, "done": "plant", "n": 4, "state": "plant"},
 		{"title": "Water them",
 			"text": "Seeds only grow on days they're watered. Pick the watering can (2) and water your seeds.",
-			"slot": 1, "target": field, "done": "water", "n": 4},
+			"slot": 1, "target": field, "done": "water", "n": 4, "state": "water"},
 		{"title": "Meet the animals",
 			"text": "Your cows and hens live in the pen. %s one to say hi! Every day they need hay in the feeder and water in the trough." % main.click_word(),
 			"target": func() -> Vector3: return main.animals.position_of("cow_daisy"),
@@ -180,6 +181,7 @@ func _show_step() -> void:
 		_advance.call_deferred() # no animals yet on a blank-canvas farm
 		return
 	_progress = 0
+	_base_tilled = _field_counts().tilled
 	_start_pos = main.player.global_position
 	_title.text = s.title
 	if s.get("hana", false):
@@ -230,11 +232,52 @@ func _on_action(kind: String, n: int) -> void:
 		_count.text = "%d / %d  ·  %d left" % [Game.tutorial_step + 1, _steps.size(), s.n - _progress]
 
 
+## What's on the field right now.
+func _field_counts() -> Dictionary:
+	var c := {"tilled": 0, "untilled": 0, "empty_tilled": 0, "crops": 0, "dry_crops": 0}
+	for t in main.plot.tiles:
+		var d: Dictionary = main.plot.tiles[t]
+		if not d.tilled:
+			c.untilled += 1
+		elif d.crop == "":
+			c.empty_tilled += 1
+		else:
+			c.crops += 1
+			if not d.watered:
+				c.dry_crops += 1
+		if d.tilled:
+			c.tilled += 1
+	return c
+
+
+## Farming steps also finish when the field already looks done, whatever order the player
+## did things in (e.g. watering the soil before planting), so the tutorial can't get stuck.
+func _state_done(s: Dictionary) -> bool:
+	var c := _field_counts()
+	match s.get("state", ""):
+		"till1":
+			return c.tilled >= 1
+		"till4":
+			return c.tilled >= _base_tilled + 4 or c.tilled >= 5 or c.untilled == 0
+		"plant":
+			var seeds := 0
+			for id in Game.season_seeds():
+				seeds += Game.count(id)
+			return c.crops >= 4 or (c.crops > 0 and (c.empty_tilled == 0 or seeds == 0))
+		"water":
+			return c.crops > 0 and c.dry_crops == 0
+	return false
+
+
 func _process(delta: float) -> void:
 	if not _active:
 		return
 	_t += delta
 	var s: Dictionary = _steps[Game.tutorial_step]
+	if _wait <= 0.0 and s.has("state") and _state_done(s):
+		Vfx.sparkle(main, main.player.global_position, Color("ffe27a"), 14)
+		_advance()
+		return
 	if s.done == "moved" and _flat(main.player.global_position - _start_pos) > 1.5:
 		_on_action("moved", 1)
 		return
