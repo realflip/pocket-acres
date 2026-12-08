@@ -25,6 +25,7 @@ func _ready() -> void:
 		Game.layout.props = Game.layout.props.filter(func(p): return not (p.x >= 3 and p.x <= 20 and p.z >= 5 and p.z <= 22))
 		Game.layout.props.append({"id": 999, "kind": "tree", "x": 16, "z": 16, "v": 0})
 		Game.layout.props.append({"id": 998, "kind": "rock", "x": 17, "z": 17, "v": 1})
+		Game.layout.props.append({"id": 997, "kind": "well", "x": 15, "z": 14, "v": 0})
 	else:
 		Game.reset_all()
 	_run.call_deferred()
@@ -356,6 +357,8 @@ func _run_build() -> void:
 	await _frames(20)
 	var b = main.build
 	_log("blank start: active=%s setup=%s props=%d hud_visible=%s" % [b.active, b.first_setup, Game.layout.props.size(), main.hud.visible])
+	var wells: Array = Game.layout.props.filter(func(p): return p.kind == "well")
+	_log("well: %s nodes=%d" % [wells, main.world.find_children("Well", "", true, false).size()])
 	main.camera._focus = Vector3(0, 0, 2.5)
 	main.camera.zoom = 15.0
 	main.camera.size = 15.0

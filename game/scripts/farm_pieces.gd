@@ -89,6 +89,161 @@ static func cabin() -> Node3D:
 	_box(root, Vector3(0.36, 0.42, 0.05), Vector3(1.17, 0.85, 0.2), trim).rotation.y = PI / 2.0
 	_box(root, Vector3(0.3, 0.9, 0.3), Vector3(-0.75, 2.05, -0.35), mat("a0503a"))
 	_body(root, Vector3(2.5, 1.8, 2.1), Vector3(0, 0.9, 0))
+	_yard(root)
+	return root
+
+
+## Lived-in bits around the cabin, inside its 3 x 3 footprint: flower pots by the step,
+## barrels and crates out back, a woodpile on one side.
+static func _yard(root: Node3D) -> void:
+	var pot := mat("b8643c")
+	for sx in [-0.62, 0.62]:
+		_cyl(root, 0.11, 0.08, 0.16, Vector3(sx, 0.08, 1.3), pot)
+		var bloom := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.12
+		sm.height = 0.18
+		sm.radial_segments = 7
+		sm.rings = 3
+		sm.material = mat("6cbd45", 0.9, "leafsGreen")
+		bloom.mesh = sm
+		bloom.position = Vector3(sx, 0.22, 1.3)
+		root.add_child(bloom)
+		for k in 3:
+			_ball(root, 0.035, Vector3(sx + [-0.06, 0.05, 0.0][k], 0.3, 1.3 + [0.02, 0.04, -0.06][k]), mat(["e86a8a", "f2c94c", "f6f1e7"][k], 0.7))
+	# Barrels and a crate stack behind the cabin.
+	for b in [[Vector3(1.1, 0, -1.28), 0.17], [Vector3(0.78, 0, -1.3), 0.15]]:
+		barrel(root, b[0], b[1])
+	crate(root, Vector3(-1.0, 0.13, -1.28), 0.26, 0.3)
+	crate(root, Vector3(-1.0, 0.36, -1.28), 0.2, -0.2)
+	crate(root, Vector3(-0.72, 0.11, -1.3), 0.22, 0.1)
+	# Woodpile against the east wall.
+	var log_m := mat("8a5a36")
+	var end_m := mat("d9b07a")
+	for k in 5:
+		var y := 0.07 + (0.12 if k >= 3 else 0.0)
+		var z := -0.45 + (k % 3) * 0.14 + (0.07 if k >= 3 else 0.0)
+		var mi := _cyl(root, 0.065, 0.065, 0.5, Vector3(1.31, y, z), log_m)
+		mi.rotation.z = PI / 2.0
+		for ex in [-0.25, 0.25]:
+			var cap := _cyl(root, 0.06, 0.06, 0.01, Vector3(1.31 + ex, y, z), end_m)
+			cap.rotation.z = PI / 2.0
+
+
+static func _cyl(parent: Node3D, top: float, bottom: float, h: float, pos: Vector3, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var c := CylinderMesh.new()
+	c.top_radius = top
+	c.bottom_radius = bottom
+	c.height = h
+	c.radial_segments = 10
+	c.rings = 1
+	mi.mesh = c
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+static func _ball(parent: Node3D, r: float, pos: Vector3, m: Material) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = r
+	sm.height = r * 2.0
+	sm.radial_segments = 6
+	sm.rings = 3
+	mi.mesh = sm
+	mi.material_override = m
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+## A wooden barrel with two iron hoops, standing on the ground at `pos`.
+static func barrel(parent: Node3D, pos: Vector3, r := 0.17) -> void:
+	var h := r * 2.4
+	_cyl(parent, r * 0.88, r * 0.88, h, pos + Vector3(0, h * 0.5, 0), mat("9a6536"))
+	_cyl(parent, r, r, h * 0.55, pos + Vector3(0, h * 0.5, 0), mat("a8703e"))
+	for y in [0.2, 0.8]:
+		_cyl(parent, r * 0.93, r * 0.93, 0.025, pos + Vector3(0, h * y, 0), mat("4a4a4f", 0.5))
+	_cyl(parent, r * 0.8, r * 0.8, 0.01, pos + Vector3(0, h + 0.002, 0), mat("c49a66"))
+
+
+## A slatted wooden crate (a cube of side `s`) centred at `pos`.
+static func crate(parent: Node3D, pos: Vector3, s := 0.26, rot := 0.0) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	root.rotation.y = rot
+	parent.add_child(root)
+	_box(root, Vector3(s, s, s), Vector3.ZERO, mat("c79a5e"))
+	var slat := mat("9a6e3e")
+	for sy in [-1, 1]:
+		_box(root, Vector3(s + 0.01, 0.035, s + 0.01), Vector3(0, sy * (s * 0.5 - 0.02), 0), slat)
+	for sx in [-1, 1]:
+		_box(root, Vector3(0.035, s + 0.01, s + 0.01), Vector3(sx * (s * 0.5 - 0.02), 0, 0), slat)
+
+
+## A round hay bale lying on its side.
+static func hay_bale(parent: Node3D, pos: Vector3, rot := 0.0, r := 0.3) -> void:
+	var mi := _cyl(parent, r, r, r * 1.25, pos + Vector3(0, r, 0), mat("e2bd5c", 0.95))
+	mi.rotation = Vector3(PI / 2.0, rot, 0)
+	var swirl := mat("c99f45", 0.95)
+	for side in [-1, 1]:
+		var cap := MeshInstance3D.new()
+		var c := CylinderMesh.new()
+		c.top_radius = r * 0.55
+		c.bottom_radius = r * 0.55
+		c.height = 0.01
+		c.radial_segments = 10
+		cap.mesh = c
+		cap.material_override = swirl
+		cap.position = Vector3(0, side * r * 0.63, 0)
+		mi.add_child(cap)
+
+
+## An old stone well with a little roof and a bucket. Sits on one build tile.
+static func well() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Well"
+	var stone := mat("a39b90", 0.95)
+	var dark := mat("8a8277", 0.95)
+	for k in 10:
+		var a := k * TAU / 10.0
+		var b := _box(root, Vector3(0.18, 0.42, 0.13), Vector3(cos(a) * 0.3, 0.21, sin(a) * 0.3), stone if k % 2 == 0 else dark)
+		b.rotation.y = -a + PI / 2.0
+	_cyl(root, 0.26, 0.26, 0.02, Vector3(0, 0.36, 0), mat("3f6f86", 0.1))
+	var wood := mat("8a5a36")
+	for sx in [-0.34, 0.34]:
+		_box(root, Vector3(0.07, 0.75, 0.07), Vector3(sx, 0.78, 0), wood)
+	var bar := _cyl(root, 0.03, 0.03, 0.72, Vector3(0, 0.98, 0), mat("6b4428"))
+	bar.rotation.z = PI / 2.0
+	_box(root, Vector3(0.01, 0.3, 0.01), Vector3(0.05, 0.82, 0), mat("d9c7a0"))
+	barrel(root, Vector3(0.05, 0.6, 0), 0.07)
+	var roof: Material = _look("M_RoofWood")
+	for side in [-1, 1]:
+		var r := _box(root, Vector3(0.95, 0.04, 0.42), Vector3(0, 1.26, side * 0.17), roof if roof else mat("8a5a34"))
+		r.rotation.x = side * 0.55
+	_body(root, Vector3(0.75, 0.8, 0.75), Vector3(0, 0.4, 0))
+	return root
+
+
+## A village cottage for the countryside around the farm (no collision).
+static func cottage(v: int) -> Node3D:
+	var root := Node3D.new()
+	var walls := mat(["f1e4c8", "e8d6b5", "f4ece0"][v % 3])
+	var roof: Material = _look(["M_RoofTile", "M_RoofWood", "M_RoofTile"][v % 3])
+	_box(root, Vector3(1.6, 0.9, 1.2), Vector3(0, 0.45, 0), walls)
+	var pm := PrismMesh.new()
+	pm.size = Vector3(1.5, 0.7, 1.8)
+	var r := MeshInstance3D.new()
+	r.mesh = pm
+	r.material_override = roof if roof else mat("a94c35")
+	r.rotation.y = PI / 2.0
+	r.position.y = 1.25
+	root.add_child(r)
+	_box(root, Vector3(0.32, 0.55, 0.04), Vector3(0.3, 0.28, 0.61), mat("8a5a36"))
+	_box(root, Vector3(0.3, 0.26, 0.04), Vector3(-0.35, 0.55, 0.61), mat("9fd3e8", 0.15))
+	_box(root, Vector3(0.18, 0.5, 0.18), Vector3(-0.45, 1.5, -0.2), mat("a0503a"))
 	return root
 
 

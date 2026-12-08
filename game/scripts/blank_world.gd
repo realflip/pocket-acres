@@ -3,6 +3,8 @@ extends Node3D
 ## Everything here is drawn from Game.layout; call the refresh_* functions after changing it.
 
 const HOUSE_SIZE := 3 # build tiles
+## Countryside around your land (looks only): this many tiles on each side.
+const RING := 5
 
 var size := Game.LAND_SIZE
 var _ground: Node3D
@@ -44,6 +46,7 @@ func _ready() -> void:
 		if not pc.id in Game.layout.get("owned", []):
 			_add_parcel(pc)
 	_build_lane()
+	_build_countryside()
 	refresh_roads()
 	refresh_house()
 	refresh_stop()
@@ -58,30 +61,31 @@ func _build_ground() -> void:
 	_ground.name = "Ground"
 	add_child(_ground)
 	FarmLook._build_table()
+	var total := size + RING * 2
 	var top := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
-	pm.size = Vector2(size, size)
+	pm.size = Vector2(total, total)
 	top.mesh = pm
 	top.material_override = FarmLook._table.get("M_Grass")
 	_ground.add_child(top)
 	# A diorama slab: a grass lip that overhangs a little, a thick soil layer, then stone.
 	var lip := MeshInstance3D.new()
 	var lm := BoxMesh.new()
-	lm.size = Vector3(size + 0.12, 0.16, size + 0.12)
+	lm.size = Vector3(total + 0.12, 0.16, total + 0.12)
 	lip.mesh = lm
 	lip.material_override = FarmLook._table.get("M_Grass")
 	lip.position.y = -0.085
 	_ground.add_child(lip)
 	var side := MeshInstance3D.new()
 	var bm := BoxMesh.new()
-	bm.size = Vector3(size, 1.2, size)
+	bm.size = Vector3(total, 1.2, total)
 	side.mesh = bm
 	side.material_override = FarmLook._table.get("M_SoilSide")
 	side.position.y = -0.76
 	_ground.add_child(side)
 	var base := MeshInstance3D.new()
 	var rm := BoxMesh.new()
-	rm.size = Vector3(size - 0.1, 0.55, size - 0.1)
+	rm.size = Vector3(total - 0.1, 0.55, total - 0.1)
 	base.mesh = rm
 	base.material_override = FarmPieces.mat("8f8274", 0.95)
 	base.position.y = -1.6
@@ -89,7 +93,7 @@ func _build_ground() -> void:
 	var body := StaticBody3D.new()
 	var cs := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
-	bs.size = Vector3(size, 1.0, size)
+	bs.size = Vector3(total, 1.0, total)
 	cs.shape = bs
 	cs.position.y = -0.5
 	body.add_child(cs)
@@ -139,6 +143,13 @@ func _add_parcel(pc: Dictionary) -> void:
 			mi.rotation = Vector3(0, 0, PI / 2.0) if along_x else Vector3(PI / 2.0, 0, 0)
 			mi.scale = Vector3(1.15, 1.0, 1.0) if along_x else Vector3(1.0, 1.0, 1.15)
 			root.add_child(mi)
+		# A couple of round bales left on the headland.
+		if pc.id % 3 != 1:
+			var hb := Node3D.new()
+			hb.name = "A_crops_wheatStage_bales" # hidden in winter like the decorative wheat
+			root.add_child(hb)
+			FarmPieces.hay_bale(hb, Vector3(0.35, 0, 0.35), 0.3)
+			FarmPieces.hay_bale(hb, Vector3(0.85, 0, 0.3), -0.2, 0.27)
 	else:
 		# Rice paddy: shallow water with rows of green shoots, inside a low earth bund.
 		var bund := FarmPieces.mat("8a6a44", 0.95)
@@ -222,7 +233,7 @@ func _build_lane() -> void:
 	var lane := Node3D.new()
 	lane.name = "Lane"
 	add_child(lane)
-	for z in range(Game.GATE.y + 1, size):
+	for z in range(Game.GATE.y + 1, size + RING):
 		var n := FarmPieces.road_tile("road", z)
 		n.position = Game.tile_world(Game.LANE_X, z)
 		lane.add_child(n)
@@ -237,16 +248,20 @@ func _build_lane() -> void:
 	for sx in [-0.2, 0.2]:
 		FarmPieces._box(lane, Vector3(0.03, 0.14, 0.03), gp + Vector3(sx, 1.66, 0.04), post)
 	# Grass verges along the lane.
-	for z in range(Game.GATE.y + 1, size):
+	for z in range(Game.GATE.y + 1, size + RING):
 		for sx in [-0.46, 0.46]:
 			FarmPieces._box(lane, Vector3(0.08, 0.04, 1.0), Game.tile_world(Game.LANE_X, z) + Vector3(sx, 0.02, 0), FarmPieces.mat("6aa344"))
 
 
 # ---------- props (trees, rocks) ----------
 func _add_prop(p: Dictionary) -> void:
-	var n: Node3D = FarmPieces.tree(p.v) if p.kind == "tree" else FarmPieces.rock(p.v)
+	var n: Node3D
+	match p.kind:
+		"tree": n = FarmPieces.tree(p.v)
+		"well": n = FarmPieces.well()
+		_: n = FarmPieces.rock(p.v)
 	n.position = Game.tile_world(p.x, p.z)
-	n.rotation.y = p.v * 1.7
+	n.rotation.y = p.v * 1.7 if p.kind != "well" else 0.4
 	_props.add_child(n)
 	_prop_nodes[p.id] = n
 
@@ -398,7 +413,7 @@ func truck_path() -> Array[Vector3]:
 	if route.size() >= 1:
 		# Out through the gate and down the lane to the village.
 		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, 0))
-		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, 7.0))
+		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, RING + 3.0))
 	return pts
 
 
@@ -543,10 +558,13 @@ func refresh_decor() -> void:
 	var bush_a: Array = []
 	var bush_b: Array = []
 	var cols: Array = FLOWERS[season]
+	var worn := door_path(occ)
+	if not worn.is_empty():
+		_draw_worn(worn)
 	for i in size:
 		for j in size:
 			var t := Vector2i(i, j)
-			if not Game.owned(t) or occ.has(t) or t == door or t == Game.GATE:
+			if not Game.owned(t) or occ.has(t) or worn.has(t) or t == Game.GATE:
 				continue
 			var rng := RandomNumberGenerator.new()
 			rng.seed = i * 7919 + j * 104729 + 17
@@ -581,6 +599,20 @@ func refresh_decor() -> void:
 					var o := Vector3(rng.randf_range(-0.16, 0.16), 0, rng.randf_range(-0.16, 0.16))
 					heads[col].append(Transform3D(Basis(), fp + o + Vector3(0, rng.randf_range(0.12, 0.18), 0)))
 					leaves.append(Transform3D(Basis().scaled(Vector3(1.0, 0.5, 1.0)), fp + o + Vector3(0, 0.05, 0)))
+	# Sparser, taller grass out in the countryside.
+	var rng2 := RandomNumberGenerator.new()
+	rng2.seed = 4242
+	for i in range(-RING, size + RING):
+		for j in range(-RING, size + RING):
+			if i >= 0 and j >= 0 and i < size and j < size:
+				continue
+			if i == Game.LANE_X and j >= size:
+				continue
+			for _k in rng2.randi_range(1, 3):
+				var p := Game.tile_world(i, j) + Vector3(rng2.randf_range(-0.45, 0.45), 0.08, rng2.randf_range(-0.45, 0.45))
+				for b in 3:
+					var basis := Basis(Vector3.UP, rng2.randf() * TAU) * Basis(Vector3.RIGHT, rng2.randf_range(-0.35, 0.35))
+					tufts.append(Transform3D(basis.scaled(Vector3.ONE * rng2.randf_range(0.9, 1.4)), p))
 	var blade := PrismMesh.new()
 	blade.size = Vector3(0.07, 0.16, 0.015)
 	blade.material = FarmPieces.mat(TUFT[season], 0.9)
@@ -601,6 +633,22 @@ func refresh_decor() -> void:
 		head.rings = 3
 		head.material = FarmPieces.mat(col, 0.7)
 		_multi(_decor, head, heads[col]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# A hedgerow just outside your land (round bushes in a row), open where the lane leaves.
+	var hrng := RandomNumberGenerator.new()
+	hrng.seed = 99
+	var hh := size * 0.5 + 0.6
+	var lane_x := Game.tile_world(Game.LANE_X, 0).x
+	var step := 0.42
+	var count := int((size + 1.4) / step)
+	for side in 4:
+		for k in count + 1:
+			var u := -hh + k * step
+			var p: Vector3 = [Vector3(u, 0, -hh), Vector3(u, 0, hh), Vector3(-hh, 0, u), Vector3(hh, 0, u)][side]
+			if side == 1 and absf(u - lane_x) < 0.75:
+				continue
+			var r := hrng.randf_range(0.27, 0.34)
+			var o := Vector3(hrng.randf_range(-0.06, 0.06), 0, hrng.randf_range(-0.06, 0.06))
+			(bush_a if k % 2 == 0 else bush_b).append(Transform3D(Basis().scaled(Vector3(r, r * 0.95, r) * 2.0), p + o + Vector3(0, r * 0.8, 0)))
 	for pair in [[bush_a, 0], [bush_b, 1]]:
 		if (pair[0] as Array).is_empty():
 			continue
@@ -611,3 +659,116 @@ func refresh_decor() -> void:
 		puff.rings = 5
 		puff.material = FarmPieces.mat(BUSH[season][pair[1]], 0.9)
 		_multi(_decor, puff, pair[0])
+
+
+# ---------- a worn path to the front door ----------
+## Tiles of a worn footpath from the cabin door to the nearest road or path (shortest, over
+## free land). Just the door tile if nothing's reachable; empty without a cabin.
+func door_path(occ: Dictionary) -> Dictionary:
+	var out := {}
+	var h: Dictionary = Game.layout.get("house", {})
+	if h.is_empty():
+		return out
+	var start := Game.world_tile(door_point())
+	if not Game.owned(start) or occ.has(start):
+		return out
+	var prev := {start: start}
+	var queue: Array[Vector2i] = [start]
+	var goal := Vector2i(-1, -1)
+	while not queue.is_empty():
+		var t: Vector2i = queue.pop_front()
+		var done := false
+		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var n: Vector2i = t + d
+			if occ.get(n, "") in ["road", "path", "stop"]:
+				goal = t
+				done = true
+				break
+		if done:
+			break
+		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var n: Vector2i = t + d
+			if not prev.has(n) and Game.owned(n) and not occ.has(n) and prev.size() < 120:
+				prev[n] = t
+				queue.append(n)
+	if goal == Vector2i(-1, -1):
+		out[start] = true
+		return out
+	var t := goal
+	while true:
+		out[t] = true
+		if t == start:
+			break
+		t = prev[t]
+	return out
+
+
+func _draw_worn(tiles: Dictionary) -> void:
+	var m: Material = FarmLook._table.get("M_Path")
+	var parts: Array = []
+	for t in tiles:
+		var c := Game.tile_world(t.x, t.y)
+		parts.append(Transform3D(Basis().scaled(Vector3(0.62, 1, 0.62)), c + Vector3(0, 0.008, 0)))
+		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
+			var n: Vector2i = t + d
+			var occ_n: bool = tiles.has(n) or Game.layout.get("roads", {}).has(tile_key(n))
+			if occ_n:
+				var half := Vector3(d.x, 0, d.y) * 0.3
+				var sz := Vector3(0.6 if d.x != 0 else 0.5, 1, 0.6 if d.y != 0 else 0.5)
+				parts.append(Transform3D(Basis().scaled(sz), c + half + Vector3(0, 0.008, 0)))
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(1, 1)
+	pm.material = m if m else FarmPieces.mat("cfa66e")
+	_multi(_decor, pm, parts).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+# ---------- countryside around your land (looks only) ----------
+func _build_countryside() -> void:
+	var cs := Node3D.new()
+	cs.name = "Countryside"
+	add_child(cs)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var half := size * 0.5
+	var hx := Game.tile_world(Game.LANE_X, 0).x
+	# A pond in the north-east corner.
+	var pc := Vector3(half + 3.0, 0, -half - 3.0)
+	var water := StandardMaterial3D.new()
+	water.albedo_color = Color("6fb3c4")
+	water.roughness = 0.05
+	water.metallic_specular = 0.9
+	FarmPieces._cyl(cs, 1.6, 1.6, 0.04, pc + Vector3(0, 0.01, 0), water).scale = Vector3(1.0, 1.0, 0.7)
+	for k in 14:
+		var a := k * TAU / 14.0 + rng.randf_range(-0.1, 0.1)
+		FarmPieces._ball(cs, rng.randf_range(0.1, 0.17), pc + Vector3(cos(a) * 1.65, 0.03, sin(a) * 1.15), FarmPieces.mat("a39b90", 0.95))
+	for k in 5:
+		var a := rng.randf() * TAU
+		FarmPieces._cyl(cs, 0.012, 0.015, 0.5, pc + Vector3(cos(a) * 1.4, 0.25, sin(a) * 0.95), FarmPieces.mat("5f8f3a", 0.9))
+	# Village cottages by the lane, at the far south edge.
+	var lane_x := hx
+	for v in 3:
+		var c := FarmPieces.cottage(v)
+		c.position = Vector3(lane_x + [-2.2, 2.3, -4.6][v], 0, half + [3.0, 3.4, 3.6][v])
+		c.rotation.y = [0.0, PI, 0.2][v]
+		cs.add_child(c)
+	# Trees scattered around the outer edge, thicker towards the rim.
+	for i in range(-RING, size + RING):
+		for j in range(-RING, size + RING):
+			if i >= -1 and j >= -1 and i <= size and j <= size:
+				continue
+			if absi(i - Game.LANE_X) <= 1 and j >= size:
+				continue
+			var p := Game.tile_world(i, j)
+			if p.distance_to(pc) < 2.4:
+				continue
+			if p.z > half + 1.5 and absf(p.x - lane_x) < 6.0:
+				continue # leave the village clear
+			var rim := mini(mini(i + RING, j + RING), mini(size + RING - 1 - i, size + RING - 1 - j))
+			if rng.randf() > (0.34 if rim <= 1 else 0.1):
+				continue
+			var tr := FarmPieces.tree(rng.randi_range(0, 7))
+			for b in tr.find_children("*", "StaticBody3D", true, false):
+				b.queue_free()
+			tr.position = p + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
+			tr.rotation.y = rng.randf() * TAU
+			cs.add_child(tr)

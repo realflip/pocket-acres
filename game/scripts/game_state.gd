@@ -900,6 +900,14 @@ func new_layout() -> Dictionary:
 		var kind := "tree" if rng.randf() < 0.65 else "rock"
 		props.append({"id": n, "kind": kind, "x": t.x, "z": t.y, "v": rng.randi_range(0, 3)})
 		n += 1
+	# An old stone well somewhere in your starting land (clear it for stone if it's in the way).
+	var o2 := START_OWNED
+	for _t in 50:
+		var wt := Vector2i(rng.randi_range(o2.position.x + 1, o2.end.x - 2), rng.randi_range(o2.position.y + 1, o2.end.y - 2))
+		if used.has("%d,%d" % [wt.x, wt.y]) or (absi(wt.x - GATE.x) <= 1 and wt.y >= GATE.y - 3):
+			continue
+		props.append({"id": n, "kind": "well", "x": wt.x, "z": wt.y, "v": 0})
+		break
 	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "owned": [], "setup_done": false}
 
 

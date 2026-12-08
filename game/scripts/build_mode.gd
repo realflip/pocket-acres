@@ -522,7 +522,7 @@ func _house_problem(t: Vector2i) -> String:
 			return "That's where the truck is parked."
 	var door: Vector3 = Game.tile_world(t.x, t.y) + world.house_front(h) * 2.0
 	var dt := Game.world_tile(door)
-	if not Game.owned(dt) or occ.get(dt, "road") in ["field", "tree", "rock"]:
+	if not Game.owned(dt) or occ.get(dt, "road") in ["field", "tree", "rock", "well"]:
 		return "Leave room in front of the door."
 	return ""
 
@@ -586,7 +586,7 @@ func _tile_action_ok(t: Vector2i) -> bool:
 		"stop":
 			return what == "road" and world.road_route(t).size() > 0
 		"clear":
-			return what in ["tree", "rock"]
+			return what in ["tree", "rock", "well"]
 	return true
 
 
@@ -611,8 +611,8 @@ func _paint(t: Vector2i) -> void:
 			world.refresh_roads()
 			Sfx.play("plant", -8.0, 0.1, 30)
 		return
-	if what in ["house", "field", "tree", "rock"]:
-		if what in ["tree", "rock"]:
+	if what in ["house", "field", "tree", "rock", "well"]:
+		if what in ["tree", "rock", "well"]:
 			_say("Clear the %s first (Clear tool)." % what)
 		return
 	if what == "stop":

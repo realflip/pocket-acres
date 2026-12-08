@@ -28,8 +28,8 @@ WASD moves; the mouse does the precise work (decided after playtesting M2 — li
 | Act on one tile / object | Left-click it — farmer walks over and does it | A (tile in front) | Tap |
 | Act on many tiles | Shift + drag a box, release to start | — | Long-press (hold still ~0.5 s) + drag, lift to start |
 | Cancel current job | Right-click or any WASD key | Move stick | Move the joystick |
-| Select tool | 1–7, mouse wheel, Tab, or click the hotbar | LB / RB | Tap hotbar |
-| Zoom | Ctrl + wheel / + − | D-pad up/down | Pinch, or the + / − buttons |
+| Select tool | 1–7, Shift + wheel, Tab, or click the hotbar | LB / RB | Tap hotbar |
+| Zoom | Mouse wheel / + − | D-pad up/down | Pinch, or the + / − buttons |
 | Wheelbarrow grab/park | Q or click it | Y | CART button or tap it |
 | Use (keyboard-style) | E / Space | A | USE button |
 | Sleep | Click the farmhouse steps (or E there) | A at the steps | Tap steps |
@@ -80,6 +80,8 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | P1 | Feel & onboarding | 10-step first-day tutorial with Hana (card, 3D arrow, hotbar arrow, skippable, saved); sound effects, day/night music, birdsong + animal sounds (all synthesized placeholders, tools/synth_*.py); dust/splash/sparkle particles + floating "+1" text; settings/pause menu (volumes, fullscreen, touch mode, replay tutorial, save & quit); new farms start with a full feeder | ✅ done |
 | P2 | Seasons & weather | 4 seasons × 28 days (Stardew-style), year counter; seasonal crops (see below), out-of-season crops wither at the season change; hotbar + market show only this season's seeds; nothing grows outside in winter; weather (sunny / cloudy / rain / storm / snow, forecast in the clock tooltip), rain waters the field; seasonal look (grass, trees, wheat, snow on roofs, decorative crops + flowers), rain/snow particles, lightning, rain + winter wind sounds | ✅ done |
 | 3a-1 | Build mode on empty land | New farm choice (Blank canvas / Starter farm). Blank: 24×24 land with trees and rocks, Build mode (hammer button or B; clock stops): place/rotate the cabin, paint road and stepping-stone paths, erase, truck stop (must connect to the edge by road), draw a field (2×2 to 16 tiles) and resize it by its corners, clear trees (+5 lumber) and rocks (+4 stone). Truck drives your road; Hana waits by the stop; no animals until you build for them | ✅ done |
+| 3a-1b | Smaller start, land for sale | You own the middle 10×10 of the 24×24 land; the ring around it is 12 wheat and rice parcels for sale (about 60 coins a tile: 1,700–2,900), bought with the Land tool. A country lane enters at the gate (south); your road must reach it. Drag the middle of the field to move it (crops come along) | ✅ done |
+| 3a-look | Diorama look pass | Thick diorama slab (grass lip, soil, stone); rail fence around your land with a farm gate; wheat in soft rows, rice paddies, hay bales; untilled field bed with plank border; round trees and pines; grass, flowers and bushes on free land (seasonal); a worn path from the cabin door to the road; barrels, crates, woodpile and flower pots at the cabin; an old well (clear it for stone); countryside around the land: hedgerow, trees, pond and a village by the lane | ✅ done |
 | 6+ | Content & polish | Shop/upgrades, building placement, festivals | |
 
 ## Seasons & crops

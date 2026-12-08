@@ -325,7 +325,7 @@ func apply_layout() -> int:
 	var occ: Dictionary = world.occupancy()
 	for cand in [truck.park_pos + side * 1.3, truck.park_pos - side * 1.3, truck.park_pos - fwd * 1.6, truck.park_pos + side * 1.3 - fwd * 1.2]:
 		var t := Game.world_tile(cand)
-		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock"]:
+		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well"]:
 			spot = cand
 			break
 	spot.y = 0.0
