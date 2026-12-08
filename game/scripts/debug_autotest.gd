@@ -429,6 +429,34 @@ func _run_seasons() -> void:
 	_log("save/load weather=%s (was %s) date=%s" % [Game.weather, w, Game.date_text()])
 	_set_day(113, "sunny")
 	await _overview("s05_spring_year2")
+	# Debug skip: F9 from the last test day goes to the next season's day 1.
+	var before := Game.season()
+	main.debug_next_season()
+	await _wait_sleep()
+	main.debug_next_weather()
+	_log("debug skip: %s -> %s weather=%s" % [before, Game.date_text(), Game.weather])
+	# Clicking a HUD card must not move the farmer.
+	main.player.stop_walking()
+	await _frames(5)
+	var p0: Vector3 = main.player.global_position
+	var clock_pos: Vector2 = get_viewport().get_screen_transform() * main.hud.day_label.get_global_rect().get_center()
+	var mv := InputEventMouseMotion.new()
+	mv.position = clock_pos
+	mv.global_position = clock_pos
+	Input.parse_input_event(mv)
+	await _frames(3)
+	var hov = get_viewport().gui_get_hovered_control()
+	_log("hovered: %s filter=%s" % [hov, hov.mouse_filter if hov else -1])
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = pressed
+		ev.position = clock_pos
+		ev.global_position = clock_pos
+		Input.parse_input_event(ev)
+		await _frames(2)
+	await _frames(40)
+	_log("click on clock card: farmer moved %.2f (auto-walking=%s)" % [main.player.global_position.distance_to(p0), main.player.is_auto_walking()])
 	_finish()
 
 

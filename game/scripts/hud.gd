@@ -241,6 +241,7 @@ func _build_hotbar(root: Control) -> void:
 	wrap.add_child(item_name_label)
 
 	var p := _panel(26)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP # gaps between slots don't click through either
 	wrap.add_child(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
@@ -560,8 +561,8 @@ func _build_tooltip(root: Control) -> void:
 
 ## source returns [title, description, detail]
 func attach_tip(c: Control, source: Callable) -> void:
-	if c.mouse_filter == Control.MOUSE_FILTER_IGNORE:
-		c.mouse_filter = Control.MOUSE_FILTER_PASS
+	# STOP: clicking a HUD card must never reach the farm behind it (no walking off by accident).
+	c.mouse_filter = Control.MOUSE_FILTER_STOP
 	c.mouse_entered.connect(func(): show_tip(c, source))
 	c.mouse_exited.connect(func(): hide_tip(c))
 

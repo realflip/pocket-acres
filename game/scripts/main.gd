@@ -224,6 +224,26 @@ func _start_playing(loaded: bool) -> void:
 		Game.toast.emit("Tip: long-press + drag to work many tiles at once", "hoe")
 
 
+# ---------- debug (editor / debug builds only) ----------
+## F9: jump to the last day of this season and sleep, so the real season change runs
+## (withering, new seeds, new look).
+func debug_next_season() -> void:
+	if _sleeping or _on_trip or hud.is_modal_open():
+		return
+	Game.day += Game.DAYS_PER_SEASON - Game.day_of_season()
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.toast.emit("Debug: skipping to %s" % Game.SEASONS[(Game.season_index() + 1) % 4], "moon")
+	sleep(false)
+
+
+## F10: cycle today's weather.
+func debug_next_weather() -> void:
+	var order := ["sunny", "cloudy", "rain", "storm", "snow"]
+	Game.weather = order[(order.find(Game.weather) + 1) % order.size()]
+	Game.weather_changed.emit(Game.weather)
+	Game.toast.emit("Debug: weather is now %s" % Game.WEATHER_NAMES[Game.weather], Game.weather)
+
+
 # ---------- settings / pause ----------
 func _on_pause_key() -> void:
 	if hud.is_modal_open():
@@ -245,6 +265,9 @@ func open_settings() -> void:
 	var p := SettingsPanelScript.new()
 	p.closed.connect(close_settings)
 	p.replay_tutorial.connect(_ask_replay_tutorial)
+	p.debug_next_season.connect(func():
+		close_settings()
+		debug_next_season())
 	p.quit_to_title.connect(func():
 		save_game()
 		get_tree().reload_current_scene())
@@ -344,6 +367,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and not title_layer:
+		if event.keycode == KEY_F9:
+			debug_next_season()
+			return
+		if event.keycode == KEY_F10:
+			debug_next_weather()
+			return
 	if event.is_action_pressed("pause") and not title_layer and not _sleeping and not _on_trip:
 		_on_pause_key()
 		return

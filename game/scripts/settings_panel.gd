@@ -5,6 +5,7 @@ extends Control
 signal closed
 signal quit_to_title
 signal replay_tutorial
+signal debug_next_season
 
 var in_game := true
 var buttons := {}
@@ -62,6 +63,13 @@ func _ready() -> void:
 		q.pressed.connect(func(): quit_to_title.emit())
 		row.add_child(q)
 		buttons["quit"] = q
+	if in_game and OS.is_debug_build():
+		# Testing only: never shows in exported release builds.
+		var dbg := UiKit.button("Debug: skip to next season (F9)", "gold", 18)
+		dbg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		dbg.pressed.connect(func(): debug_next_season.emit())
+		body.add_child(dbg)
+		buttons["debug_season"] = dbg
 	var done := UiKit.button("Resume" if in_game else "Done", "green", 24)
 	done.custom_minimum_size.x = 170
 	done.pressed.connect(func(): closed.emit())
