@@ -80,6 +80,23 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | P1 | Feel & onboarding | 10-step first-day tutorial with Hana (card, 3D arrow, hotbar arrow, skippable, saved); sound effects, day/night music, birdsong + animal sounds (all synthesized placeholders, tools/synth_*.py); dust/splash/sparkle particles + floating "+1" text; settings/pause menu (volumes, fullscreen, touch mode, replay tutorial, save & quit); new farms start with a full feeder | ✅ done |
 | 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals | |
 
+## Roadmap (after phase 1)
+| Phase | Focus | Planned contents |
+|---|---|---|
+| 2 | Seasons & weather | Spring/summer/autumn/winter with seasonal crops, rain (waters crops for you), season change on the calendar |
+| 3 | Progression & upgrades | Things the player buys or upgrades with coins (see below) |
+| 4 | Village | More villagers, the market as a place you visit, requests, small festivals |
+| 5 | Art pass | Character look, UI polish, final music & sound |
+| 6 | Release | Steam/itch page, Android build, trailer, store assets |
+
+### Progression: buy & upgrade (phase 3)
+- **Storage shed** (requested 2026-12-07): bought, not there at the start. Drop off crops, eggs, milk and hay; take them out later. Upgrade levels raise its capacity (e.g. 50 → 100 → 200). Until then, the parked wheelbarrow (40) is your only storage.
+- **Truck**: bigger bed, then a trailer (30 → 45 → 60 cargo).
+- **Wheelbarrow**: bigger tray (40 → 60).
+- **Tools**: better hoe / watering can that work several tiles at once and use less energy.
+- **Field**: buy more plots to farm.
+- **Animals**: buy more cows/hens, coop and barn upgrades.
+
 ## Out of scope (for now)
 Combat, mining, multiplayer, romance, crafting trees, a second map.
 
