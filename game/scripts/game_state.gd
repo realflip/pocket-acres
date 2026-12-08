@@ -123,9 +123,9 @@ const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbar
 const MATERIALS := ["lumber", "stone"] # don't count toward what you carry
 const LAND_SIZE := 24 # blank-canvas diorama is LAND_SIZE x LAND_SIZE build tiles of 1 unit
 ## You start owning the middle; the ring around it is farmland for sale (wheat & rice).
-const START_OWNED := Rect2i(5, 5, 14, 14)
+const START_OWNED := Rect2i(7, 7, 10, 10)
 ## Where the country lane meets your land. Your road must reach this tile.
-const GATE := Vector2i(12, 18)
+const GATE := Vector2i(12, 16)
 const LANE_X := 12
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
@@ -830,17 +830,22 @@ static func parcels() -> Array:
 	var lo := o.position
 	var hi := o.end # exclusive
 	var n := LAND_SIZE
+	var hx := lo.x + o.size.x / 2 # where the north/south strips split
+	var hy := lo.y + o.size.y / 2 # where the west/east strips split
 	var list := [
-		[Rect2i(0, 0, lo.x, lo.y), 2500], [Rect2i(hi.x, 0, n - hi.x, lo.y), 2500],
-		[Rect2i(0, hi.y, lo.x, n - hi.y), 2500], [Rect2i(hi.x, hi.y, n - hi.x, n - hi.y), 2500],
-		[Rect2i(lo.x, 0, 7, lo.y), 3500], [Rect2i(lo.x + 7, 0, o.size.x - 7, lo.y), 3500],
-		[Rect2i(lo.x, hi.y, LANE_X - lo.x, n - hi.y), 3500], [Rect2i(LANE_X + 1, hi.y, hi.x - LANE_X - 1, n - hi.y), 3000],
-		[Rect2i(0, lo.y, lo.x, 7), 3500], [Rect2i(0, lo.y + 7, lo.x, o.size.y - 7), 3500],
-		[Rect2i(hi.x, lo.y, n - hi.x, 7), 3500], [Rect2i(hi.x, lo.y + 7, n - hi.x, o.size.y - 7), 3500],
+		Rect2i(0, 0, lo.x, lo.y), Rect2i(hi.x, 0, n - hi.x, lo.y),
+		Rect2i(0, hi.y, lo.x, n - hi.y), Rect2i(hi.x, hi.y, n - hi.x, n - hi.y),
+		Rect2i(lo.x, 0, hx - lo.x, lo.y), Rect2i(hx, 0, hi.x - hx, lo.y),
+		Rect2i(lo.x, hi.y, LANE_X - lo.x, n - hi.y), Rect2i(LANE_X + 1, hi.y, hi.x - LANE_X - 1, n - hi.y),
+		Rect2i(0, lo.y, lo.x, hy - lo.y), Rect2i(0, hy, lo.x, hi.y - hy),
+		Rect2i(hi.x, lo.y, n - hi.x, hy - lo.y), Rect2i(hi.x, hy, n - hi.x, hi.y - hy),
 	]
 	var out := []
 	for i in list.size():
-		out.append({"id": i, "rect": list[i][0], "price": list[i][1], "kind": "rice" if i in [2, 4, 7, 9, 11] else "wheat"})
+		var r: Rect2i = list[i]
+		# About 60 coins a tile, rounded to the nearest 100.
+		var price := int(round(r.get_area() * 60 / 100.0)) * 100
+		out.append({"id": i, "rect": r, "price": price, "kind": "rice" if i in [2, 4, 7, 9, 11] else "wheat"})
 	return out
 
 

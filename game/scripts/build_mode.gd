@@ -351,9 +351,6 @@ func handle_input(event: InputEvent) -> void:
 				_release(_tile_under_mouse())
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			_cancel_pending()
-		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			var z: float = main.camera.zoom + (-0.8 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8)
-			main.camera.zoom = clampf(z, main.camera.min_zoom, main.camera.max_zoom)
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:

@@ -361,6 +361,17 @@ func _run_build() -> void:
 	main.camera.size = 15.0
 	await _frames(20)
 	await _shot("b01_setup_start")
+	var wz0: float = main.camera.zoom
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = get_viewport().get_visible_rect().get_center()
+	Input.parse_input_event(wheel)
+	await _frames(3)
+	_log("wheel zoom %.2f -> %.2f" % [wz0, main.camera.zoom])
+	main.camera.zoom = 15.0
+	main.camera.size = 15.0
+	await _frames(10)
 
 	# Cabin: hover a bad spot (edge) then place in the middle.
 	b.select_tool("house")
@@ -368,38 +379,41 @@ func _run_build() -> void:
 	_log("house on edge: placed=%s status='%s'" % [not Game.layout.house.is_empty(), b._status.text])
 	b.rotate_house()
 	b.rotate_house() # face south (+z)
-	await _click_world(_tile(12, 8))
-	_log("house=%s door=%s" % [Game.layout.house, main.house_door])
+	for spot in [Vector2i(12, 8), Vector2i(10, 8), Vector2i(14, 8), Vector2i(9, 9), Vector2i(15, 9)]:
+		await _click_world(_tile(spot.x, spot.y))
+		if not Game.layout.house.is_empty():
+			break
+	_log("house=%s door=%s '%s'" % [Game.layout.house, main.house_door, b._status.text])
 
 	# Road from the south edge up to the cabin.
 	b.select_tool("road")
-	await _drag_world(_tile(12, 23), _tile(12, 11), 16)
+	await _drag_world(_tile(12, 16), _tile(12, 11), 8)
 	_log("roads=%d" % Game.layout.roads.size())
 	# Stone path beside it, then erase one tile.
 	b.select_tool("path")
-	await _drag_world(_tile(13, 10), _tile(16, 10), 6)
+	await _drag_world(_tile(13, 10), _tile(15, 10), 6)
 	b.select_tool("erase")
-	await _click_world(_tile(16, 10))
+	await _click_world(_tile(15, 10))
 	_log("after path+erase roads=%d" % Game.layout.roads.size())
 
 	# Truck stop: first on grass (refused), then on the road.
 	b.select_tool("stop")
-	await _click_world(_tile(5, 5))
+	await _click_world(_tile(8, 8))
 	_log("stop on grass: %s '%s'" % [Game.layout.stop, b._status.text])
 	await _click_world(_tile(12, 13))
 	_log("stop=%s truck at %s route=%d" % [Game.layout.stop, main.truck.park_pos, main.world.road_route(Vector2i(12, 13)).size()])
 
 	# Field: too big first, then 4 x 4.
 	b.select_tool("field")
-	await _drag_world(_tile(5, 11), _tile(10, 16), 10)
+	await _drag_world(_tile(7, 11), _tile(10, 16), 10)
 	_log("field too big: %s '%s'" % [Game.layout.field, b._status.text])
-	await _drag_world(_tile(5, 12), _tile(8, 15), 8)
+	await _drag_world(_tile(7, 12), _tile(10, 15), 8)
 	_log("field=%s plot=%dx%d origin=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.origin])
 
 	# Clear a tree and a rock.
 	b.select_tool("clear")
 	await _click_world(_tile(16, 16))
-	await _click_world(_tile(17, 17))
+	await _click_world(_tile(16, 7))
 	_log("cleared: lumber=%d stone=%d energy=%d props=%d" % [Game.count("lumber"), Game.count("stone"), Game.energy, Game.layout.props.size()])
 	# Buy the north-west corner parcel; roads can't go on land you don't own.
 	b.select_tool("road")

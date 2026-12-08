@@ -499,7 +499,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_selecting = false
 			_refresh_markers()
 			return
-		if event.pressed and not event.ctrl_pressed:
+		if event.pressed and (event.shift_pressed or event.ctrl_pressed):
 			if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 				Game.select_slot(Game.selected_slot + 1)
 			elif event.button_index == MOUSE_BUTTON_WHEEL_UP:

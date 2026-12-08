@@ -60,8 +60,9 @@ func release() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# Mouse wheel picks tools; hold Ctrl to zoom instead.
-	if event is InputEventMouseButton and event.pressed and event.ctrl_pressed:
+	# Mouse wheel zooms; hold Shift (or Ctrl) and scroll to pick tools instead.
+	if event is InputEventMouseButton and event.pressed and not (event.shift_pressed or event.ctrl_pressed) \
+			and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
 			zoom = clampf(zoom - 0.8, min_zoom, max_zoom)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
