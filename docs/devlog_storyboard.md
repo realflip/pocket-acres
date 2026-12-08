@@ -31,3 +31,4 @@ If it runs long, segments 4–8 can share one "Building the core loop" montage. 
 | Concept renders | 2026-11 | — | renders/PocketAcres_0*.png | 4 concept shots; house swapped |
 | M1–M5 + textures | 2026-12-07 | 1bd71a0 | devlog1_raw.avi | Devlog #1 clip; textured look restored |
 | Phase 1 (tutorial, sound, VFX, settings) | 2026-12-07 | tag build-phase1 | (record with --cinematic; now has sound) | Tutorial card + arrows, particles, music |
+| Phase 2 (seasons & weather) | 2026-12-07 | tag build-phase2 | renders/autotest s00–s05 (--seasons) | Same farm in 4 seasons = great montage shot; rain/storm/snow |

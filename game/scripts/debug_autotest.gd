@@ -39,6 +39,10 @@ func _run() -> void:
 		Game.tutorial_step = -1
 		await _run_vfx()
 		return
+	if "--seasons" in OS.get_cmdline_user_args():
+		Game.tutorial_step = -1
+		await _run_seasons()
+		return
 	if "--phase1" in OS.get_cmdline_user_args():
 		await _run_phase1()
 		return
@@ -316,6 +320,115 @@ func _run_vfx() -> void:
 		await _frames(7 if i == 0 else 14)
 		await _shot("v%d_effects" % i)
 		await _frames(40)
+	_finish()
+
+
+# ---------- phase 2: seasons & weather ----------
+func _set_day(d: int, w: String) -> void:
+	Game.day = d
+	Game.weather = w
+	Game.weather_tomorrow = Game.roll_weather(d + 1)
+	Game.minutes = 10 * 60
+	Game._new_chores()
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.weather_changed.emit(w)
+	Game.day_started.emit(d)
+
+
+func _plant(t: Vector2i, crop: String, age: int) -> void:
+	var d: Dictionary = main.plot.tiles[t]
+	d.tilled = true
+	d.watered = true
+	d.crop = crop
+	d.age = age
+	main.plot._refresh(t)
+
+
+func _overview(name: String) -> void:
+	main.hud.visible = true
+	main.camera.target = null
+	main.camera._focus = Vector3(0.3, 0.4, 0.8)
+	main.camera.zoom = 14.0
+	main.camera.size = 14.0
+	await _frames(90)
+	await _shot(name)
+
+
+func _run_seasons() -> void:
+	await _frames(20)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(20)
+	_log("day1: %s weather=%s tomorrow=%s hotbar=%s shop=%s" % [Game.date_text(), Game.weather, Game.weather_tomorrow, Game.hotbar(), Game.shop_items()])
+	await _overview("s00_spring")
+
+	# Last day of spring: a turnip (spring/autumn) and a carrot (spring only) are in the ground.
+	_set_day(28, "sunny")
+	_plant(Vector2i(0, 0), "turnip", 1)
+	_plant(Vector2i(0, 1), "carrot", 1)
+	main.sleep(false)
+	await _wait_sleep()
+	await _frames(60)
+	_log("day29: %s tile0=%s tile1=%s hotbar=%s shop=%s" % [Game.date_text(), main.plot.tiles[Vector2i(0, 0)].crop, main.plot.tiles[Vector2i(0, 1)].crop, Game.hotbar(), Game.shop_items()])
+	_log("plant carrot in summer: '%s'  plant tomato: '%s'" % [main.plot.action_for(Vector2i(0, 2), "seed_carrot"), "ok"])
+	_log("clear withered with sickle: '%s'" % main.plot.action_for(Vector2i(0, 0), "sickle"))
+	# A summer field
+	var summer := ["tomato", "corn", "melon", "wheat"]
+	for c in 4:
+		for r in range(2, 12):
+			_plant(Vector2i(c, r), summer[c], 1 + (r % 9))
+	main.player.global_position = Vector3(-1.0, 0, 6.6)
+	await _overview("s01_summer")
+	main.camera._focus = main.plot.tile_center(Vector2i(1, 7))
+	main.camera.zoom = 5.0
+	main.camera.size = 5.0
+	await _frames(40)
+	await _shot("s01b_summer_crops_close")
+
+	# Rain tomorrow: the field gets watered by itself.
+	Game.weather_tomorrow = "rain"
+	for t in main.plot.tiles:
+		main.plot.tiles[t].watered = false
+	main.sleep(false)
+	await _wait_sleep()
+	await _frames(30)
+	var wet := 0
+	for t in main.plot.tiles:
+		if main.plot.tiles[t].crop != "" and main.plot.tiles[t].watered:
+			wet += 1
+	_log("rain day %s: weather=%s watered crops=%d chores=%s" % [Game.date_text(), Game.weather, wet, Game.chores.map(func(c): return c.kind)])
+	await _overview("s02_summer_rain")
+	_set_day(40, "storm")
+	await _frames(240)
+	await _shot("s02b_storm")
+
+	# Autumn
+	_set_day(57, "sunny")
+	var autumn := ["pumpkin", "corn", "wheat", "turnip"]
+	for c in 4:
+		for r in range(0, 12):
+			_plant(Vector2i(c, r), autumn[c], 1 + (r % 7))
+	await _overview("s03_autumn")
+	_log("autumn hotbar=%s" % [Game.hotbar()])
+
+	# Winter
+	_set_day(85, "snow")
+	main.plot.morning_update(true)
+	await _overview("s04_winter_snow")
+	_log("winter: hotbar=%s shop=%s chores=%s withered=%d" % [Game.hotbar(), Game.shop_items(), Game.chores.map(func(c): return c.kind),
+		main.plot.tiles.values().filter(func(d): return d.crop == "withered").size()])
+	main.camera._focus = Vector3(2.0, 0.6, -3.0)
+	main.camera.zoom = 6.0
+	await _frames(40)
+	await _shot("s04b_winter_house")
+
+	# Save/load keeps the date + weather
+	main.save_game()
+	var w := Game.weather
+	Game.weather = "sunny"
+	Game.load_game()
+	_log("save/load weather=%s (was %s) date=%s" % [Game.weather, w, Game.date_text()])
+	_set_day(113, "sunny")
+	await _overview("s05_spring_year2")
 	_finish()
 
 

@@ -12,6 +12,7 @@ signal hotbar_changed(slot: int)
 signal chores_changed
 signal toast(text: String, icon: String)
 signal sleep_requested(passed_out: bool)
+signal weather_changed(today: String)
 ## Anything the player did (till, plant, pet, open_truck, talk...). The tutorial listens to this.
 signal action_done(kind: String, n: int)
 
@@ -25,6 +26,12 @@ const MARKET_OPEN := 8 * 60
 const MARKET_CLOSE := 17 * 60
 const TRAVEL_MINUTES := 60
 
+const SEASONS := ["spring", "summer", "autumn", "winter"]
+const DAYS_PER_SEASON := 28
+## Chance of bad weather per season (rain; summer can storm, winter snows). Day 1 of a season is always clear.
+const WEATHER_ODDS := {"spring": 0.25, "summer": 0.15, "autumn": 0.25, "winter": 0.35}
+const WEATHER_NAMES := {"sunny": "Sunny", "cloudy": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}
+
 const ITEMS := {
 	"hoe": {"name": "Hoe", "energy": 2, "desc": "Breaks up soil so you can plant seeds in it."},
 	"can": {"name": "Watering Can", "energy": 1, "desc": "Water crops every day. Watered crops grow overnight."},
@@ -33,10 +40,18 @@ const ITEMS := {
 	"seed_carrot": {"name": "Carrot Seeds", "plants": "carrot", "buy": 25},
 	"seed_wheat": {"name": "Wheat Seeds", "plants": "wheat", "buy": 20},
 	"seed_pumpkin": {"name": "Pumpkin Seeds", "plants": "pumpkin", "buy": 50},
+	"seed_potato": {"name": "Potato Seeds", "plants": "potato", "buy": 30},
+	"seed_corn": {"name": "Corn Seeds", "plants": "corn", "buy": 60},
+	"seed_tomato": {"name": "Tomato Seeds", "plants": "tomato", "buy": 40},
+	"seed_melon": {"name": "Melon Seeds", "plants": "melon", "buy": 80},
 	"turnip": {"name": "Turnip", "sell": 35},
 	"carrot": {"name": "Carrot", "sell": 50},
 	"wheat": {"name": "Wheat", "sell": 30},
 	"pumpkin": {"name": "Pumpkin", "sell": 120, "desc": "Big and heavy: you'll need the wheelbarrow to harvest and carry it."},
+	"potato": {"name": "Potato", "sell": 70},
+	"corn": {"name": "Corn", "sell": 45},
+	"tomato": {"name": "Tomato", "sell": 35},
+	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
 	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
@@ -46,34 +61,63 @@ const ITEMS := {
 ## recolor = material name -> colour for the Kenney models.
 const CROPS := {
 	"turnip": {
-		"days": 3, "regrow": 0, "item": "turnip",
+		"days": 3, "regrow": 0, "item": "turnip", "seasons": ["spring", "autumn"],
 		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
 		"ripe": "res://assets/crops/crop_turnip.glb",
 	},
 	"carrot": {
-		"days": 4, "regrow": 0, "item": "carrot",
+		"days": 4, "regrow": 0, "item": "carrot", "seasons": ["spring"],
 		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
 		"ripe": "res://assets/crops/crop_carrot.glb",
 	},
 	"wheat": {
-		"days": 4, "regrow": 2, "item": "wheat",
+		"days": 4, "regrow": 2, "item": "wheat", "seasons": ["summer", "autumn"],
 		"stages": ["res://assets/crops/crops_wheatStageA.glb"],
 		"ripe": "res://assets/crops/crops_wheatStageB.glb",
 		"recolor": {"woodInner": Color("f7d06a"), "_defaultMat": Color("e9b44c")},
 	},
 	"pumpkin": {
-		"days": 6, "regrow": 0, "item": "pumpkin",
+		"days": 6, "regrow": 0, "item": "pumpkin", "seasons": ["autumn"],
 		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
 		"ripe": "res://assets/crops/crop_pumpkin.glb",
 	},
+	"potato": {
+		"days": 5, "regrow": 0, "item": "potato", "seasons": ["spring"],
+		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
+		"ripe": "res://assets/crops/crops_leafsStageB.glb",
+		"fruit": {"color": Color("c99a5b"), "n": 4, "y": 0.04, "r": 0.06, "spread": 0.13},
+	},
+	"corn": {
+		"days": 7, "regrow": 3, "item": "corn", "seasons": ["summer", "autumn"],
+		"stages": ["res://assets/crops/crops_cornStageA.glb", "res://assets/crops/crops_cornStageB.glb", "res://assets/crops/crops_cornStageC.glb"],
+		"ripe": "res://assets/crops/crops_cornStageD.glb",
+	},
+	"tomato": {
+		"days": 6, "regrow": 3, "item": "tomato", "seasons": ["summer"],
+		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
+		"ripe": "res://assets/crops/crops_leafsStageB.glb",
+		"fruit": {"color": Color("e8483a"), "n": 5, "y": 0.2, "r": 0.045, "spread": 0.12},
+	},
+	"melon": {
+		"days": 8, "regrow": 0, "item": "melon", "seasons": ["summer"],
+		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
+		"ripe": "res://assets/crops/crop_melon.glb",
+	},
+	## Out-of-season crops wither when the season changes. Clear them with the sickle or hoe.
+	"withered": {
+		"days": 999999, "regrow": 0, "item": "", "seasons": [],
+		"stages": ["res://assets/crops/crops_leafsStageB.glb"],
+		"ripe": "res://assets/crops/crops_leafsStageB.glb",
+		"tint": Color("8a6a44"),
+	},
 }
 
-const HOTBAR := ["hoe", "can", "sickle", "seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin"]
 const TOOLS := ["hoe", "can", "sickle"]
-const PRODUCE := ["turnip", "carrot", "wheat", "pumpkin", "egg", "milk"]
-const SHOP := ["seed_turnip", "seed_carrot", "seed_wheat", "seed_pumpkin", "hay"]
+## Seed packets in display order. The hotbar and the market show the ones for the current season.
+const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
+const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
-const HEAVY := ["pumpkin", "hay"] # can only be carried in the wheelbarrow
+const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
 
@@ -111,6 +155,8 @@ var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
+var weather := "sunny"
+var weather_tomorrow := "sunny"
 var clock_running := true
 var save_path := "user://pocket_acres_save.json"
 var skip_title := false # set when restarting into a new game / by the autotest
@@ -118,6 +164,7 @@ var _acc := 0.0
 
 
 func _ready() -> void:
+	weather_tomorrow = roll_weather(2)
 	_new_chores()
 	_default_animals()
 
@@ -332,8 +379,63 @@ func advance_minutes(n: int) -> void:
 	time_changed.emit(day, minutes)
 
 
+# ---------- calendar & weather ----------
+func season_index(d: int = -1) -> int:
+	return ((maxi(d if d > 0 else day, 1) - 1) / DAYS_PER_SEASON) % SEASONS.size()
+
+
+func season(d: int = -1) -> String:
+	return SEASONS[season_index(d)]
+
+
+func day_of_season(d: int = -1) -> int:
+	return ((maxi(d if d > 0 else day, 1) - 1) % DAYS_PER_SEASON) + 1
+
+
+func year(d: int = -1) -> int:
+	return (maxi(d if d > 0 else day, 1) - 1) / (DAYS_PER_SEASON * SEASONS.size()) + 1
+
+
+func date_text(d: int = -1) -> String:
+	return "%s %d, Year %d" % [season(d).capitalize(), day_of_season(d), year(d)]
+
+
+func in_season(crop: String, s: String = "") -> bool:
+	return (s if s != "" else season()) in CROPS.get(crop, {}).get("seasons", [])
+
+
+## Seed packets that can be planted this season.
+func season_seeds(s: String = "") -> Array:
+	return SEEDS.filter(func(id): return in_season(ITEMS[id].plants, s))
+
+
+func is_wet(w: String = "") -> bool:
+	return (w if w != "" else weather) in ["rain", "storm"]
+
+
+## Deterministic per day, so a reload keeps the same forecast.
+func roll_weather(d: int) -> String:
+	if day_of_season(d) == 1:
+		return "sunny"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = d * 92821 + 17
+	var s := season(d)
+	var r := rng.randf()
+	if r < WEATHER_ODDS[s]:
+		if s == "winter":
+			return "snow"
+		if s == "summer" and rng.randf() < 0.4:
+			return "storm"
+		return "rain"
+	return "cloudy" if r < WEATHER_ODDS[s] + 0.15 else "sunny"
+
+
 func start_next_day() -> void:
 	day += 1
+	weather = weather_tomorrow if weather_tomorrow != "" else roll_weather(day)
+	if day_of_season() == 1:
+		weather = "sunny"
+	weather_tomorrow = roll_weather(day + 1)
 	minutes = DAY_START
 	_acc = 0.0
 	energy = MAX_ENERGY
@@ -342,6 +444,7 @@ func start_next_day() -> void:
 	_new_chores()
 	energy_changed.emit(energy, MAX_ENERGY)
 	time_changed.emit(day, minutes)
+	weather_changed.emit(weather)
 	day_started.emit(day)
 
 
@@ -481,17 +584,28 @@ func market_open_reason() -> String:
 
 
 # ---------- hotbar ----------
+## Tools plus this season's seed packets.
+func hotbar() -> Array:
+	return TOOLS + season_seeds()
+
+
+## The market sells this season's seeds, and hay all year.
+func shop_items() -> Array:
+	return season_seeds() + ["hay"]
+
+
 func selected_item() -> String:
-	return HOTBAR[selected_slot]
+	var hb := hotbar()
+	return hb[clampi(selected_slot, 0, hb.size() - 1)]
 
 
 func select_slot(i: int) -> void:
-	selected_slot = wrapi(i, 0, HOTBAR.size())
+	selected_slot = wrapi(i, 0, hotbar().size())
 	hotbar_changed.emit(selected_slot)
 
 
 func slot_count(i: int) -> int:
-	var id: String = HOTBAR[i]
+	var id: String = hotbar()[i]
 	return -1 if id in TOOLS else count(id)
 
 
@@ -508,6 +622,10 @@ func _new_chores() -> void:
 		kinds = CHORE_POOL.keys()
 		if day < 3:
 			kinds = kinds.filter(func(k): return not k in ["eggs", "milk"])
+		if season() == "winter":
+			kinds = kinds.filter(func(k): return not k in ["till", "plant", "water", "harvest"])
+		if is_wet():
+			kinds = kinds.filter(func(k): return k != "water")
 		for i in range(kinds.size() - 1, 0, -1):
 			var j := rng.randi_range(0, i)
 			var tmp = kinds[i]
@@ -550,6 +668,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
 		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step,
+		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"plot": plot_data,
 	}
 
@@ -582,7 +701,7 @@ func load_game() -> Dictionary:
 	inventory = _int_dict(data.get("inventory", {}))
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
-	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, HOTBAR.size() - 1)
+	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, TOOLS.size() + SEEDS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
 		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
@@ -603,6 +722,8 @@ func load_game() -> Dictionary:
 		"load": _int_dict(b.get("load", {}))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
+	weather = str(data.get("weather", roll_weather(day)))
+	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
 	var h: Dictionary = data.get("hana", {})
 	hana = {"hearts": int(h.get("hearts", 0)), "talked": bool(h.get("talked", false)),
 		"gift_given": bool(h.get("gift_given", false)), "met": bool(h.get("met", false))}
@@ -616,6 +737,7 @@ func load_game() -> Dictionary:
 	time_changed.emit(day, minutes)
 	hotbar_changed.emit(selected_slot)
 	chores_changed.emit()
+	weather_changed.emit(weather)
 	return data.get("plot", {})
 
 
@@ -638,6 +760,8 @@ func reset_all() -> void:
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 	tutorial_step = 0
+	weather = "sunny"
+	weather_tomorrow = roll_weather(2)
 	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 	_default_animals()
 	_new_chores()

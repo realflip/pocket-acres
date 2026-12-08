@@ -49,7 +49,7 @@ func _build_steps() -> void:
 				" to till lots of tiles at once. Till 4 more!",
 			"slot": 0, "target": field, "done": "till", "n": 4},
 		{"title": "Plant some seeds",
-			"text": "Pick the turnip seeds (4) and plant them on the dug-up soil. Plant 4.",
+			"text": "Pick a seed packet (4) and plant seeds on the dug-up soil. Plant 4. Each season has its own seeds.",
 			"slot": 3, "target": field, "done": "plant", "n": 4},
 		{"title": "Water them",
 			"text": "Seeds only grow on days they're watered. Pick the watering can (2) and water your seeds.",
@@ -245,7 +245,7 @@ func _process(delta: float) -> void:
 	# Arrow over the hotbar slot to pick, until it's picked.
 	var slot: int = s.get("slot", -1)
 	var hud = main.hud
-	_slot_arrow.visible = slot >= 0 and Game.selected_slot != slot and hud.visible and not hud.is_modal_open()
+	_slot_arrow.visible = slot >= 0 and slot < hud.slots.size() and Game.selected_slot != slot and hud.visible and not hud.is_modal_open()
 	_slot_arrow.visible = _slot_arrow.visible and _wait <= 0.0
 	if _slot_arrow.visible:
 		var r: Rect2 = hud.slots[slot].get_global_rect()

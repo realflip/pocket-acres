@@ -21,6 +21,7 @@ const WheelbarrowScript := preload("res://scripts/wheelbarrow.gd")
 const TouchScript := preload("res://scripts/touch_controls.gd")
 const TutorialScript := preload("res://scripts/tutorial.gd")
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
+const WorldSeasonScript := preload("res://scripts/world_season.gd")
 const LONG_PRESS := 0.45 # seconds to hold a finger still to start a multi-select
 
 const BACKDROP_COLOR := Color("f4e7cb")
@@ -45,6 +46,8 @@ var animals: Node3D
 var barrow: Node3D
 var touch: CanvasLayer
 var tutorial: Node
+var season_fx: Node3D
+var farm: Node3D
 var _clock_before_pause := true
 ## Touch: a tap acts on release; holding still starts a drag-select.
 var _touch_down := false
@@ -85,7 +88,7 @@ var _marker_mat: StandardMaterial3D
 
 func _ready() -> void:
 	_build_environment()
-	var farm := FARM_SCENE.instantiate()
+	farm = FARM_SCENE.instantiate()
 	add_child(farm)
 	FarmLook.apply(farm) # textured grass, soil, wheat, roofs, siding
 	_build_backdrop()
@@ -156,6 +159,10 @@ func _ready() -> void:
 	hana = HanaScript.new()
 	hana.name = "Hana"
 	add_child(hana)
+	season_fx = WorldSeasonScript.new()
+	season_fx.name = "SeasonFX"
+	add_child(season_fx)
+	season_fx.setup(farm, camera)
 	tutorial = TutorialScript.new()
 	tutorial.name = "Tutorial"
 	tutorial.main = self
@@ -375,7 +382,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("tool_prev"):
 		Game.select_slot(Game.selected_slot - 1)
 	else:
-		for i in Game.HOTBAR.size():
+		for i in Game.hotbar().size():
 			if event.is_action_pressed("slot_%d" % (i + 1)):
 				Game.select_slot(i)
 
@@ -1053,14 +1060,37 @@ func sleep(passed_out: bool) -> void:
 	var report := Game.animals_overnight()
 	Game.start_next_day()
 	Game.clock_running = false
+	var new_season := Game.day_of_season() == 1
+	var morning: Dictionary = plot.morning_update(new_season)
 	animals.refresh()
 	save_game()
 	player.global_position = WAKE_POS
 	player.velocity = Vector3.ZERO
-	await hud.fade_to(1.0, "Day %d" % Game.day, 0.2)
-	await get_tree().create_timer(0.9).timeout
+	var title := "%s %d" % [Game.season().capitalize(), Game.day_of_season()]
+	if new_season:
+		title = "%s\nYear %d" % [Game.season().capitalize(), Game.year()]
+	await hud.fade_to(1.0, title, 0.2)
+	await get_tree().create_timer(1.6 if new_season else 0.9).timeout
 	Sfx.play("morning")
-	await hud.fade_to(0.0, "Day %d" % Game.day, 0.8)
+	await hud.fade_to(0.0, title, 0.8)
+	if new_season:
+		match Game.season():
+			"winter":
+				Game.toast.emit("Winter is here. Nothing grows outside until spring. Keep your animals fed!", "snowflake")
+			"spring":
+				Game.toast.emit("Spring is here! New seeds at the market", "flower")
+			"summer":
+				Game.toast.emit("Summer is here! Tomatoes, corn and melons at the market", "sunny")
+			"autumn":
+				Game.toast.emit("Autumn is here! Pumpkin season at the market", "leaf")
+		if morning.withered > 0:
+			Game.toast.emit("%d crop%s withered: they can't grow in %s. Clear them with the sickle" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
+	if Game.is_wet() and morning.watered > 0:
+		Game.toast.emit("It's raining: your crops are watered today", "rain")
+	elif Game.weather == "snow":
+		Game.toast.emit("It snowed overnight", "snow")
+	if Game.day_of_season() == Game.DAYS_PER_SEASON:
+		Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
 	if report.thirsty > 0:
@@ -1122,15 +1152,19 @@ func _update_lighting() -> void:
 			b = LIGHT_KEYS[i + 1]
 			break
 	var t := 0.0 if b[0] == a[0] else clampf((h - a[0]) / (b[0] - a[0]), 0.0, 1.0)
-	sun.light_color = (a[1] as Color).lerp(b[1], t)
-	sun.light_energy = lerpf(a[2], b[2], t)
-	env.ambient_light_color = (a[3] as Color).lerp(b[3], t)
-	env.ambient_light_energy = lerpf(a[4], b[4], t)
+	var lf: float = season_fx.light_factor if season_fx else 1.0
+	var grey: float = season_fx.grey_mix if season_fx else 0.0
+	var fl: float = season_fx.flash if season_fx else 0.0
+	sun.light_color = (a[1] as Color).lerp(b[1], t).lerp(Color("c9d2de"), grey)
+	sun.light_energy = lerpf(a[2], b[2], t) * lf + fl * 2.5
+	env.ambient_light_color = (a[3] as Color).lerp(b[3], t).lerp(Color("aab4c2"), grey)
+	env.ambient_light_energy = lerpf(a[4], b[4], t) * lerpf(1.0, 0.9, grey) + fl * 0.8
 	var elev := lerpf(a[5], b[5], t)
 	var dir := Vector3(1.0, -1.0, -0.35).normalized()
 	dir.y = -elev * 1.6
 	sun.look_at_from_position(Vector3.ZERO, dir.normalized(), Vector3.UP)
-	env.background_color = BACKDROP_COLOR.lerp(Color("3b3560"), clampf((h - 19.0) / 2.0, 0.0, 0.85))
+	var bg := BACKDROP_COLOR.lerp(Color("c7ccd3"), (season_fx.grey_mix if season_fx else 0.0))
+	env.background_color = bg.lerp(Color("3b3560"), clampf((h - 19.0) / 2.0, 0.0, 0.85))
 
 
 func _build_backdrop() -> void:

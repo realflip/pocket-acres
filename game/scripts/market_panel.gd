@@ -129,7 +129,10 @@ func _refresh() -> void:
 
 	for c in _buy_rows.get_children():
 		c.queue_free()
-	for id in Game.SHOP:
+	if Game.season_seeds().is_empty():
+		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
+		_buy_rows.add_child(w)
+	for id in Game.shop_items():
 		var price: int = Game.ITEMS[id].buy
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)

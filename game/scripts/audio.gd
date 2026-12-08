@@ -18,7 +18,9 @@ var _music_tween: Tween
 var _bird_t := 3.0
 var _coins := -1
 var _chores_done := false
-var music_enabled := true # main turns this off while the title is fading etc. if needed
+var music_enabled := true
+var _amb: AudioStreamPlayer # rain / winter wind loop
+var _amb_name := "" # main turns this off while the title is fading etc. if needed
 
 
 func _ready() -> void:
@@ -40,6 +42,13 @@ func _ready() -> void:
 	_night_player.volume_db = -60.0
 	_day_player.play()
 	_night_player.play()
+
+	_amb = AudioStreamPlayer.new()
+	_amb.bus = "Ambience"
+	add_child(_amb)
+	Game.weather_changed.connect(func(_w): _update_ambience())
+	Game.day_started.connect(func(_d): _update_ambience())
+	_update_ambience.call_deferred()
 
 	_coins = Game.coins
 	Game.coins_changed.connect(_on_coins)
@@ -98,12 +107,36 @@ func _process(delta: float) -> void:
 	if night != _night:
 		_night = night
 		_crossfade()
-	# Birdsong on daytime farm.
-	if Game.clock_running and h >= 6.0 and h < 19.0:
+	# Birdsong on daytime farm (not in the rain; fewer in winter).
+	if Game.clock_running and h >= 6.0 and h < 19.0 and not Game.is_wet():
 		_bird_t -= delta
 		if _bird_t <= 0.0:
-			_bird_t = randf_range(2.5, 7.0)
+			_bird_t = randf_range(2.5, 7.0) * (3.0 if Game.season() == "winter" else 1.0)
 			play("bird%d" % randi_range(0, 3), randf_range(-14.0, -6.0), 0.12, 0)
+
+
+## Rain loop on wet days, a soft wind in winter.
+func _update_ambience() -> void:
+	var want := ""
+	if Game.is_wet():
+		want = "amb_rain"
+	elif Game.season() == "winter":
+		want = "amb_wind"
+	if want == _amb_name:
+		return
+	_amb_name = want
+	if want == "":
+		var tw := create_tween()
+		tw.tween_property(_amb, "volume_db", -60.0, 2.0)
+		tw.tween_callback(_amb.stop)
+		return
+	var st: AudioStream = _streams.get(want)
+	if st is AudioStreamOggVorbis:
+		st.loop = true
+	_amb.stream = st
+	_amb.volume_db = -40.0
+	_amb.play()
+	create_tween().tween_property(_amb, "volume_db", -4.0 if want == "amb_rain" else -10.0, 2.5)
 
 
 func _crossfade() -> void:

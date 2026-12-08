@@ -14,7 +14,8 @@ const CLICK_HALF := Vector2(1.15, 0.6)
 const CRATE_SLOTS := 18
 const PRODUCE_COLORS := {
 	"turnip": Color("c99bd6"), "carrot": Color("f28b2c"), "wheat": Color("f4c34f"),
-	"pumpkin": Color("e8742c"),
+	"pumpkin": Color("e8742c"), "potato": Color("c99a5b"), "corn": Color("f6cf3c"),
+	"tomato": Color("e8483a"), "melon": Color("7cc35a"),
 }
 
 var _crates: Node3D

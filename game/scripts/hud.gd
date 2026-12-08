@@ -16,6 +16,9 @@ const SEL_BORDER := Color("f0a529")
 var font_semi: Font
 var font_bold: Font
 var day_label: Label
+var season_label: Label
+var _hotbar_row: HBoxContainer
+var _slot_ids: Array = []
 var time_label: Label
 var time_icon: TextureRect
 var coin_label: Label
@@ -62,6 +65,8 @@ func _ready() -> void:
 	_build_fade(root)
 
 	Game.time_changed.connect(func(_d, _m): _update_clock())
+	Game.weather_changed.connect(func(_w): _update_clock())
+	Game.day_started.connect(func(_d): _update_hotbar())
 	Game.day_started.connect(func(_d): _update_clock())
 	Game.energy_changed.connect(func(_v, _mx): _update_energy())
 	Game.coins_changed.connect(func(_v): _update_coins())
@@ -128,7 +133,7 @@ func _build_clock(root: Control) -> void:
 	var p := _panel()
 	p.position = Vector2(28, 24)
 	root.add_child(p)
-	attach_tip(p, func(): return ["Day & time", "Crops grow overnight. Get to bed before 2 AM or you'll pass out!", "Market open %s – %s" % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]])
+	attach_tip(p, _clock_tip)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	p.add_child(h)
@@ -137,7 +142,8 @@ func _build_clock(root: Control) -> void:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", -6)
 	h.add_child(v)
-	v.add_child(_label("SPRING", 17, Color("a0714a")))
+	season_label = _label("SPRING", 17, Color("a0714a"))
+	v.add_child(season_label)
 	day_label = _label("Day 1", 34)
 	v.add_child(day_label)
 	time_label = _label("6:00 AM", 22, BROWN, false)
@@ -239,7 +245,19 @@ func _build_hotbar(root: Control) -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
-	for i in Game.HOTBAR.size():
+	_hotbar_row = h
+	_rebuild_slots()
+
+
+## The hotbar holds the tools plus this season's seeds, so it's rebuilt when the season changes.
+func _rebuild_slots() -> void:
+	var h := _hotbar_row
+	for c in h.get_children():
+		c.queue_free()
+	slots.clear()
+	slot_counts.clear()
+	_slot_ids = Game.hotbar()
+	for i in _slot_ids.size():
 		var slot := PanelContainer.new()
 		slot.custom_minimum_size = Vector2(84, 84)
 		slot.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -247,12 +265,12 @@ func _build_hotbar(root: Control) -> void:
 		slot.gui_input.connect(func(e: InputEvent):
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
 				Game.select_slot(idx))
-		attach_tip(slot, func(): return item_tip(Game.HOTBAR[idx]))
+		attach_tip(slot, func(): return item_tip(Game.hotbar()[mini(idx, Game.hotbar().size() - 1)]))
 		h.add_child(slot)
 		var inner := Control.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(inner)
-		var ic := _icon(Game.HOTBAR[i], 58)
+		var ic := _icon(_slot_ids[i], 58)
 		ic.position = Vector2(13, 11)
 		ic.size = Vector2(58, 58)
 		inner.add_child(ic)
@@ -320,10 +338,13 @@ func _build_fade(root: Control) -> void:
 
 # ---------- updates ----------
 func _update_clock() -> void:
-	day_label.text = "Day %d" % Game.day
+	day_label.text = "Day %d" % Game.day_of_season()
+	season_label.text = "%s · YEAR %d" % [Game.season().to_upper(), Game.year()]
 	time_label.text = Game.time_text()
 	var h := Game.hour()
-	var icon := "sun" if h >= 6.0 and h < 19.0 else "moon"
+	var icon := "moon"
+	if h >= 6.0 and h < 19.0:
+		icon = {"sunny": "sun", "cloudy": "cloudy", "rain": "rain", "storm": "storm", "snow": "snow"}.get(Game.weather, "sun")
 	time_icon.texture = load("res://ui/icons/%s.png" % icon)
 
 
@@ -340,6 +361,8 @@ func _update_coins() -> void:
 
 
 func _update_hotbar() -> void:
+	if _slot_ids != Game.hotbar():
+		_rebuild_slots()
 	for i in slots.size():
 		var sel := i == Game.selected_slot
 		var st := _box(SEL_BG if sel else SLOT_BG, SEL_BORDER if sel else SLOT_BORDER, 16, 4 if sel else 3, false)
@@ -399,6 +422,16 @@ static func _fmt(n: int) -> String:
 		out = "," + s.substr(s.length() - 3) + out
 		s = s.substr(0, s.length() - 3)
 	return s + out
+
+
+func _clock_tip() -> Array:
+	var left := Game.DAYS_PER_SEASON - Game.day_of_season()
+	var desc := "%s. Today: %s%s. Tomorrow: %s." % [Game.date_text(), Game.WEATHER_NAMES.get(Game.weather, ""),
+		" (your crops are watered)" if Game.is_wet() and Game.season() != "winter" else "", Game.WEATHER_NAMES.get(Game.weather_tomorrow, "")]
+	var next_s: String = Game.SEASONS[(Game.season_index() + 1) % 4]
+	var detail := ("Last day of %s! " % Game.season() if left == 0 else "%d day%s left in %s. " % [left, "" if left == 1 else "s", Game.season()])
+	detail += "Out-of-season crops wither when %s starts. Bed before 2 AM." % next_s
+	return ["%s, Day %d" % [Game.season().capitalize(), Game.day_of_season()], desc, detail]
 
 
 # ---------- basket + chores ----------
@@ -577,6 +610,13 @@ func _process(_delta: float) -> void:
 		_place_tip()
 
 
+static func _season_list(list: Array) -> String:
+	var parts := PackedStringArray()
+	for x in list:
+		parts.append(str(x).capitalize())
+	return " & ".join(parts)
+
+
 ## Tooltip text for any item id.
 func item_tip(id: String) -> Array:
 	var info: Dictionary = Game.ITEMS.get(id, {})
@@ -584,7 +624,7 @@ func item_tip(id: String) -> Array:
 	if info.has("plants"):
 		var crop: Dictionary = Game.CROPS[info.plants]
 		var produce: String = crop.item
-		var desc := "Plant on tilled soil and water daily. Ripe in %d days." % crop.days
+		var desc := "Grows in %s. Plant on tilled soil and water daily. Ripe in %d days." % [_season_list(crop.seasons), crop.days]
 		if crop.regrow > 0:
 			desc += " Grows back %d days after each harvest." % crop.regrow
 		var detail := "You have %d  ·  %s sells for %d  ·  Seeds %d at the market" % [Game.count(id), Game.item_name(produce), Game.ITEMS[produce].sell, info.buy]

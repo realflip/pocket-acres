@@ -83,6 +83,8 @@ func action_for(t: Vector2i, item: String) -> String:
 	var d: Dictionary = tiles[t]
 	if is_ripe(t):
 		return "harvest"
+	if d.crop == "withered" and item in ["hoe", "sickle"]:
+		return "clear"
 	match item:
 		"hoe":
 			return "till" if not d.tilled else ""
@@ -91,7 +93,7 @@ func action_for(t: Vector2i, item: String) -> String:
 		"sickle":
 			return "clear" if d.crop != "" else ""
 	if Game.ITEMS.get(item, {}).has("plants"):
-		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 else ""
+		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and Game.in_season(Game.ITEMS[item].plants) else ""
 	return ""
 
 
@@ -125,6 +127,7 @@ func use_item(t: Vector2i, item: String) -> String:
 			if not Game.use_energy(Game.ITEMS.hoe.energy):
 				return ""
 			d.tilled = true
+			d.watered = Game.is_wet() # rain keeps fresh soil wet too
 			Game.chore_event("till")
 		"water":
 			if not Game.use_energy(Game.ITEMS.can.energy):
@@ -153,6 +156,23 @@ func grow_day() -> void:
 			d.age += 1
 		d.watered = false
 		_refresh(t)
+
+
+## Morning after a night's sleep: rain waters every tilled tile; a new season withers
+## whatever can't grow in it. Returns {"withered": n, "watered": n}.
+func morning_update(new_season: bool) -> Dictionary:
+	var out := {"withered": 0, "watered": 0}
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		if new_season and d.crop != "" and d.crop != "withered" and not Game.in_season(d.crop):
+			d.crop = "withered"
+			d.age = 1
+			out.withered += 1
+		if Game.is_wet() and d.tilled and not d.watered:
+			d.watered = true
+			out.watered += 1
+		_refresh(t)
+	return out
 
 
 # ---------- visuals ----------
@@ -192,8 +212,51 @@ func _refresh(t: Vector2i) -> void:
 		model.scale = Vector3.ONE * 0.85
 		model.rotation.y = float(hash(t) % 628) / 100.0
 		model.position.y = 0.03
+		if info.has("tint"):
+			_tint(model, info.tint)
+		if info.has("fruit") and d.age >= info.days:
+			_add_fruit(model, info.fruit, hash(t))
 	root.add_child(model)
 	d["model"] = model
+
+
+static var _tint_mats := {}
+static var _fruit_mats := {}
+
+
+func _tint(model: Node3D, c: Color) -> void:
+	if not _tint_mats.has(c):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 1.0
+		_tint_mats[c] = m
+	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).material_override = _tint_mats[c]
+
+
+## Little round fruit on a leafy plant (tomatoes on the vine, potatoes poking out of the soil).
+func _add_fruit(model: Node3D, f: Dictionary, salt: int) -> void:
+	var c: Color = f.color
+	if not _fruit_mats.has(c):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.roughness = 0.6
+		_fruit_mats[c] = m
+	var mesh := SphereMesh.new()
+	mesh.radius = f.r
+	mesh.height = f.r * 2.0
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	mesh.material = _fruit_mats[c]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = salt
+	for i in int(f.n):
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		var a := TAU * i / float(f.n) + rng.randf_range(-0.3, 0.3)
+		var rr: float = f.spread * rng.randf_range(0.6, 1.0)
+		mi.position = Vector3(cos(a) * rr, f.y + rng.randf_range(0.0, 0.08), sin(a) * rr) / model.scale.x
+		model.add_child(mi)
 
 
 func _pop_crop(d: Dictionary) -> void:

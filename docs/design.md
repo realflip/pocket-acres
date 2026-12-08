@@ -78,12 +78,30 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 4 | Animals & neighbour | Cows + hens wander the pen, trough feeding (hay/wheat), eggs + milk, petting hearts, Hana + dialogue, title screen + new game, hover tooltips | ✅ done |
 | 5 | Mobile | Touch joystick, USE/CART/zoom buttons, tap = click, long-press + drag select, pinch zoom, Android + Windows export presets (APK needs SDK setup, see docs/BUILDING.md) | ✅ done (build pending setup) |
 | P1 | Feel & onboarding | 10-step first-day tutorial with Hana (card, 3D arrow, hotbar arrow, skippable, saved); sound effects, day/night music, birdsong + animal sounds (all synthesized placeholders, tools/synth_*.py); dust/splash/sparkle particles + floating "+1" text; settings/pause menu (volumes, fullscreen, touch mode, replay tutorial, save & quit); new farms start with a full feeder | ✅ done |
-| 6+ | Content & polish | Seasons, weather, shop/upgrades, building placement, festivals | |
+| P2 | Seasons & weather | 4 seasons × 28 days (Stardew-style), year counter; seasonal crops (see below), out-of-season crops wither at the season change; hotbar + market show only this season's seeds; nothing grows outside in winter; weather (sunny / cloudy / rain / storm / snow, forecast in the clock tooltip), rain waters the field; seasonal look (grass, trees, wheat, snow on roofs, decorative crops + flowers), rain/snow particles, lightning, rain + winter wind sounds | ✅ done |
+| 6+ | Content & polish | Shop/upgrades, building placement, festivals | |
+
+## Seasons & crops
+28 days per season, 4 seasons a year. Seeds are only sold (and only on the hotbar) in their season.
+
+| Crop | Seasons | Days | Regrows | Seeds | Sells |
+|---|---|---|---|---|---|
+| Turnip | Spring, Autumn | 3 | – | 15 | 35 |
+| Carrot | Spring | 4 | – | 25 | 50 |
+| Potato | Spring | 5 | – | 30 | 70 |
+| Tomato | Summer | 6 | every 3 | 40 | 35 |
+| Corn | Summer, Autumn | 7 | every 3 | 60 | 45 |
+| Melon (heavy) | Summer | 8 | – | 80 | 250 |
+| Wheat | Summer, Autumn | 4 | every 2 | 20 | 30 |
+| Pumpkin (heavy) | Autumn | 6 | – | 50 | 120 |
+| Winter | nothing outdoors (greenhouse later) | | | | |
+
+Weather odds of rain/snow: spring 25%, summer 15% (some storms), autumn 25%, winter 35% snow. Day 1 of a season is always clear.
 
 ## Roadmap (after phase 1)
 | Phase | Focus | Planned contents |
 |---|---|---|
-| 2 | Seasons & weather | Spring/summer/autumn/winter with seasonal crops, rain (waters crops for you), season change on the calendar |
+| 2 | Seasons & weather | ✅ done (see P2 above) |
 | 3 | Progression & upgrades | Things the player buys or upgrades with coins (see below) |
 | 4 | Village | More villagers, the market as a place you visit, requests, small festivals |
 | 5 | Art pass | Character look, UI polish, final music & sound |
@@ -91,6 +109,7 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 
 ### Progression: buy & upgrade (phase 3)
 - **Storage shed** (requested 2026-12-07): bought, not there at the start. Drop off crops, eggs, milk and hay; take them out later. Upgrade levels raise its capacity (e.g. 50 → 100 → 200). Until then, the parked wheelbarrow (40) is your only storage.
+- **Greenhouse** (requested 2026-12-07): the winter answer. A small glass house with its own planting tiles where any crop grows in any season, winter included, and never needs rain. A big purchase, unlocked after the first year's harvest.
 - **Truck**: bigger bed, then a trailer (30 → 45 → 60 cargo).
 - **Wheelbarrow**: bigger tray (40 → 60).
 - **Tools**: better hoe / watering can that work several tiles at once and use less energy.
