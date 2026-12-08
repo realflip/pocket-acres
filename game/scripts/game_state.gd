@@ -36,6 +36,10 @@ const ITEMS := {
 	"hoe": {"name": "Hoe", "energy": 2, "desc": "Breaks up soil so you can plant seeds in it."},
 	"can": {"name": "Watering Can", "energy": 1, "desc": "Water crops every day. Watered crops grow overnight."},
 	"sickle": {"name": "Sickle", "energy": 0, "desc": "Harvests ripe crops and clears plants you don't want."},
+	"axe": {"name": "Axe", "energy": 2, "desc": "Chops down trees for lumber (3 chops). Leaves a stump to dig out with the shovel."},
+	"pickaxe": {"name": "Pickaxe", "energy": 2, "desc": "Breaks rocks for stone (3 hits), and the old well (5 hits)."},
+	"shovel": {"name": "Shovel", "energy": 1, "desc": "Digs out tree stumps (2 digs) for a little more lumber."},
+	"scythe": {"name": "Scythe", "energy": 1, "desc": "Cuts tall grass and weeds in one swing. Sometimes there's hay in it."},
 	"seed_turnip": {"name": "Turnip Seeds", "plants": "turnip", "buy": 15},
 	"seed_carrot": {"name": "Carrot Seeds", "plants": "carrot", "buy": 25},
 	"seed_wheat": {"name": "Wheat Seeds", "plants": "wheat", "buy": 20},
@@ -54,8 +58,8 @@ const ITEMS := {
 	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
-	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Clear trees for it, or buy it at the hardware store."},
-	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks for it, or buy it at the hardware store."},
+	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
+	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks with the pickaxe for it, or buy it at the hardware store."},
 	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
 }
 
@@ -115,6 +119,17 @@ const CROPS := {
 }
 
 const TOOLS := ["hoe", "can", "sickle"]
+## Land-clearing tools: on the hotbar after the seeds, on a blank-canvas farm.
+const CLEAR_TOOLS := ["axe", "pickaxe", "shovel", "scythe"]
+## What it takes to clear each thing: tool, hits, and what you get when it's done.
+const CLEARING := {
+	"tree": {"tool": "axe", "hits": 3, "gives": {"lumber": 5}, "verb": "Chop", "name": "tree"},
+	"stump": {"tool": "shovel", "hits": 2, "gives": {"lumber": 1}, "verb": "Dig up", "name": "stump"},
+	"rock": {"tool": "pickaxe", "hits": 3, "gives": {"stone": 4}, "verb": "Break", "name": "rock"},
+	"well": {"tool": "pickaxe", "hits": 5, "gives": {"stone": 6}, "verb": "Break up", "name": "old well"},
+	"weed": {"tool": "scythe", "hits": 1, "gives": {}, "verb": "Cut", "name": "weeds"},
+}
+const WEEDS_MAX := 20
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
 const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
@@ -614,7 +629,11 @@ func market_open_reason() -> String:
 # ---------- hotbar ----------
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
-	return TOOLS + season_seeds()
+	return TOOLS + season_seeds() + (CLEAR_TOOLS if is_blank() else [])
+
+
+static func is_tool(id: String) -> bool:
+	return id in TOOLS or id in CLEAR_TOOLS
 
 
 ## The market sells this season's seeds, and hay all year.
@@ -634,7 +653,7 @@ func select_slot(i: int) -> void:
 
 func slot_count(i: int) -> int:
 	var id: String = hotbar()[i]
-	return -1 if id in TOOLS else count(id)
+	return -1 if is_tool(id) else count(id)
 
 
 # ---------- chores ----------
@@ -732,7 +751,7 @@ func load_game() -> Dictionary:
 	inventory = _int_dict(data.get("inventory", {}))
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
-	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, TOOLS.size() + SEEDS.size() - 1)
+	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
 		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
@@ -915,6 +934,19 @@ func new_layout() -> Dictionary:
 		var kind := "tree" if rng.randf() < 0.65 else "rock"
 		props.append({"id": n, "kind": kind, "x": t.x, "z": t.y, "v": rng.randi_range(0, 3)})
 		n += 1
+	# Tall grass and weeds dotted about (the scythe cuts them; they grow back slowly).
+	var weeds := 0
+	for _t in 200:
+		if weeds >= 14:
+			break
+		var wt := Vector2i(rng.randi_range(o.position.x, o.end.x - 1), rng.randi_range(o.position.y, o.end.y - 1))
+		var key := "%d,%d" % [wt.x, wt.y]
+		if used.has(key) or (absi(wt.x - GATE.x) <= 1 and wt.y >= GATE.y - 2):
+			continue
+		used[key] = true
+		props.append({"id": n, "kind": "weed", "x": wt.x, "z": wt.y, "v": rng.randi_range(0, 3)})
+		n += 1
+		weeds += 1
 	# An old stone well somewhere in your starting land (clear it for stone if it's in the way).
 	var o2 := START_OWNED
 	for _t in 50:

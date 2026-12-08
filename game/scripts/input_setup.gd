@@ -15,6 +15,7 @@ func _enter_tree() -> void:
 	_action("tool_prev", [], [JOY_BUTTON_LEFT_SHOULDER])
 	for i in 9:
 		_action("slot_%d" % (i + 1), [KEY_1 + i])
+	_action("slot_10", [KEY_0])
 	_action("pause", [KEY_ESCAPE], [JOY_BUTTON_START])
 	_action("zoom_in", [KEY_EQUAL, KEY_KP_ADD], [JOY_BUTTON_DPAD_UP])
 	_action("zoom_out", [KEY_MINUS, KEY_KP_SUBTRACT], [JOY_BUTTON_DPAD_DOWN])

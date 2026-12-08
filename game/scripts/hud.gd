@@ -657,9 +657,10 @@ func item_tip(id: String) -> Array:
 			desc += " Grows back %d days after each harvest." % crop.regrow
 		var detail := "You have %d  ·  %s sells for %d  ·  Seeds %d at the market" % [Game.count(id), Game.item_name(produce), Game.ITEMS[produce].sell, info.buy]
 		return [title, desc, detail]
-	if id in Game.TOOLS:
+	if Game.is_tool(id):
 		var e: int = info.get("energy", 0)
-		return [title, info.get("desc", ""), "Uses %d energy per tile" % e if e > 0 else "Uses no energy"]
+		var per := "swing" if id in Game.CLEAR_TOOLS else "tile"
+		return [title, info.get("desc", ""), "Uses %d energy per %s" % [e, per] if e > 0 else "Uses no energy"]
 	var d: String = info.get("desc", "")
 	var parts: Array[String] = ["You have %d" % Game.count(id)]
 	if info.has("sell"):

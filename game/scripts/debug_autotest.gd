@@ -23,8 +23,9 @@ func _ready() -> void:
 		Game.reset_all("blank")
 		# Keep the middle of the land clear so the scripted layout always fits.
 		Game.layout.props = Game.layout.props.filter(func(p): return not (p.x >= 3 and p.x <= 20 and p.z >= 5 and p.z <= 22))
-		Game.layout.props.append({"id": 999, "kind": "tree", "x": 16, "z": 16, "v": 0})
-		Game.layout.props.append({"id": 998, "kind": "rock", "x": 17, "z": 17, "v": 1})
+		Game.layout.props.append({"id": 999, "kind": "tree", "x": 11, "z": 15, "v": 0})
+		Game.layout.props.append({"id": 998, "kind": "rock", "x": 16, "z": 9, "v": 1})
+		Game.layout.props.append({"id": 996, "kind": "weed", "x": 16, "z": 10, "v": 0})
 		Game.layout.props.append({"id": 997, "kind": "well", "x": 8, "z": 16, "v": 0})
 	else:
 		Game.reset_all()
@@ -413,11 +414,6 @@ func _run_build() -> void:
 	await _drag_world(_tile(7, 12), _tile(10, 15), 8)
 	_log("field=%s plot=%dx%d origin=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.origin])
 
-	# Clear a tree and a rock.
-	b.select_tool("clear")
-	await _click_world(_tile(16, 16))
-	await _click_world(_tile(16, 7))
-	_log("cleared: lumber=%d stone=%d energy=%d props=%d" % [Game.count("lumber"), Game.count("stone"), Game.energy, Game.layout.props.size()])
 	# Buy the north-west corner parcel; roads can't go on land you don't own.
 	b.select_tool("road")
 	await _click_world(_tile(2, 2))
@@ -562,6 +558,32 @@ func _run_build() -> void:
 	main.camera.size = 7.5
 	await _frames(60)
 	await _shot("b08_animals_in_pen")
+
+	# Clearing with hotbar tools: axe (tree -> stump), shovel (stump), pickaxe (rock), scythe (weeds).
+	main.camera.target = main.player
+	_log("hotbar=%s" % [Game.hotbar()])
+	var jobs := [["hoe", 996, "weed"], ["axe", 999, "tree"], ["shovel", 999, "stump"], ["pickaxe", 998, "rock"], ["scythe", 996, "weed"]]
+	for job in jobs:
+		Game.select_slot(Game.hotbar().find(job[0]))
+		var pr: Dictionary = main._prop_by_id(job[1])
+		if pr.is_empty():
+			_log("%s: prop %d missing" % [job[0], job[1]])
+			continue
+		_log("  %s at (%d,%d): thing=%s player=%s" % [pr.kind, pr.x, pr.z, main._thing_at(Game.tile_world(pr.x, pr.z) + Vector3(0, 0.1, 0)), main.player.global_position])
+		await _click_world(Game.tile_world(pr.x, pr.z))
+		_log("  interact=%s walking=%s" % [main._interact, main.player.is_auto_walking()])
+		var g := 0
+		while g < 500:
+			g += 1
+			await _frames(1)
+			var now: Dictionary = main._prop_by_id(job[1])
+			if now.is_empty() or now.kind != job[2] or (main._interact.is_empty() and not main.player.is_auto_walking() and g > 30):
+				break
+		var after: Dictionary = main._prop_by_id(job[1])
+		_log("%s on %s: now=%s lumber=%d stone=%d hay=%d energy=%d" % [job[0], job[2], after.get("kind", "gone"), Game.count("lumber"), Game.count("stone"), Game.count("hay"), Game.energy])
+		if job[0] == "axe":
+			await _frames(30)
+			await _shot("b09_stump")
 
 	# Save / load keeps the layout.
 	main.save_game()

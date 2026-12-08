@@ -89,6 +89,7 @@ var _on_trip := false
 ## Click-to-interact target for animals / trough / eggs / Hana: {"kind": .., "id": ..}
 var _interact := {}
 var _interact_tries := 0
+var _swing_at := 0 # msec: next swing of the axe / pickaxe / shovel / scythe
 
 var _marker_mesh: BoxMesh
 var _marker_mat: StandardMaterial3D
@@ -181,6 +182,8 @@ func _ready() -> void:
 	season_fx.name = "SeasonFX"
 	add_child(season_fx)
 	season_fx.setup(farm, camera)
+	if world:
+		world.props_added.connect(func(): season_fx.adopt(world))
 	tutorial = TutorialScript.new()
 	tutorial.name = "Tutorial"
 	tutorial.main = self
@@ -293,6 +296,8 @@ func _on_build_finished() -> void:
 
 ## Something in the layout changed (called by Build mode). Returns crops lost to a field resize.
 func layout_changed() -> int:
+	if world:
+		world.purge_weeds()
 	var lost := apply_layout()
 	_sync_animals()
 	save_game()
@@ -348,6 +353,9 @@ func apply_layout() -> int:
 	wake_pos = world.wake_point()
 	var entry: Vector3 = Game.layout_entry_point()
 	truck.set_layout(world.truck_path(), entry + Vector3(0, 0.04, 0), Vector3(0, 0, 1))
+	# The parked truck is in the way: walk around it.
+	world.nav_blockers = [[truck.park_pos, Vector2(1.05, 0.5), truck.rotation.y]]
+	world._nav_dirty = true
 	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
 	var side := Vector3(-fwd.z, 0, fwd.x)
 	# Hana stands beside the truck, on your side of the fence and out of the way.
@@ -355,7 +363,7 @@ func apply_layout() -> int:
 	var occ: Dictionary = world.occupancy()
 	for cand in [truck.park_pos + side * 1.3, truck.park_pos - side * 1.3, truck.park_pos - fwd * 1.6, truck.park_pos + side * 1.3 - fwd * 1.2]:
 		var t := Game.world_tile(cand)
-		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well", "pen", "coop", "barn"]:
+		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well", "stump", "pen", "coop", "barn"]:
 			spot = cand
 			break
 	spot.y = 0.0
@@ -660,6 +668,13 @@ func use_pressed() -> void:
 	if animals.active and Game.eggs_waiting > 0 and _flat(here - animals.COOP_EGGS) < 1.0:
 		_begin_interact({"kind": "eggs", "id": ""})
 		return
+	if world:
+		var pr: Dictionary = world.prop_at(Game.world_tile(player.facing_point(0.7)))
+		if pr.is_empty():
+			pr = world.prop_at(Game.world_tile(here))
+		if not pr.is_empty() and Game.CLEARING.has(pr.kind) and Game.selected_item() in Game.CLEAR_TOOLS:
+			_begin_interact({"kind": "prop", "id": pr.id})
+			return
 	if truck.near(here):
 		open_truck()
 		return
@@ -920,6 +935,10 @@ func _thing_at(p: Vector3) -> Dictionary:
 		return {"kind": "feeder", "id": ""}
 	if animals.eggs_hit(p):
 		return {"kind": "eggs", "id": ""}
+	if world:
+		var pr: Dictionary = world.prop_at(Game.world_tile(p))
+		if not pr.is_empty() and Game.CLEARING.has(pr.kind):
+			return {"kind": "prop", "id": pr.id}
 	return {}
 
 
@@ -946,7 +965,30 @@ func _thing_prompt(t: Dictionary) -> String:
 			return "Fill hay feeder  (%d/%d)" % [Game.feeder, Game.animals.size()]
 		"eggs":
 			return "Collect %d egg%s" % [Game.eggs_waiting, "" if Game.eggs_waiting == 1 else "s"]
+		"prop":
+			var pr := _prop_by_id(t.id)
+			if pr.is_empty():
+				return ""
+			var c: Dictionary = Game.CLEARING[pr.kind]
+			if Game.selected_item() == c.tool:
+				return "%s %s" % [c.verb, c.name]
+			return "%s: use the %s (%s)" % [str(c.name).capitalize(), Game.item_name(c.tool), _slot_key(c.tool)]
 	return ""
+
+
+func _prop_by_id(id) -> Dictionary:
+	for p in Game.layout.get("props", []):
+		if p.id == id:
+			return p
+	return {}
+
+
+## The key that selects a hotbar item ("7", or "0" for the tenth slot).
+func _slot_key(item: String) -> String:
+	var i := Game.hotbar().find(item)
+	if i < 0:
+		return "-"
+	return "0" if i == 9 else str(i + 1) if i < 9 else "Tab"
 
 
 func _interact_pos(t: Dictionary) -> Vector3:
@@ -957,6 +999,9 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"water": return animals.TROUGH_STAND
 		"feeder": return animals.FEEDER_STAND
 		"eggs": return animals.COOP_EGGS
+		"prop":
+			var pr := _prop_by_id(t.id)
+			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
 	return player.global_position
 
 
@@ -968,6 +1013,7 @@ func _interact_range(t: Dictionary) -> float:
 		"water": return 0.7
 		"feeder": return 0.75
 		"eggs": return 0.75
+		"prop": return 0.95
 	return 0.8
 
 
@@ -980,6 +1026,8 @@ func _begin_interact(t: Dictionary) -> void:
 
 func _process_interact() -> void:
 	var t := _interact
+	if t.kind == "prop" and Time.get_ticks_msec() < _swing_at:
+		return # between swings
 	var pos := _interact_pos(t)
 	var d := _flat(player.global_position - pos)
 	if t.kind == "animal" and d < 2.5:
@@ -1000,6 +1048,9 @@ func _process_interact() -> void:
 
 func _do_interact(t: Dictionary) -> void:
 	player.face_toward(_interact_pos(t))
+	if t.kind == "prop":
+		_swing_at_prop(t)
+		return
 	match t.kind:
 		"hana":
 			open_dialogue()
@@ -1237,6 +1288,8 @@ func sleep(passed_out: bool) -> void:
 	var new_season := Game.day_of_season() == 1
 	var morning: Dictionary = plot.morning_update(new_season)
 	animals.refresh()
+	if world:
+		world.grow_weeds(Game.day)
 	save_game()
 	player.global_position = wake_pos
 	player.velocity = Vector3.ZERO
@@ -1352,3 +1405,56 @@ func _build_backdrop() -> void:
 	mi.mesh = plane
 	mi.position.y = -1.7
 	add_child(mi)
+
+
+# ---------- clearing land: axe, pickaxe, shovel, scythe ----------
+func _swing_at_prop(t: Dictionary) -> void:
+	var p := _prop_by_id(t.id)
+	if p.is_empty():
+		return
+	var c: Dictionary = Game.CLEARING[p.kind]
+	var tool: String = c.tool
+	if Game.selected_item() != tool:
+		Sfx.play("error", -6.0)
+		Game.toast.emit("That needs the %s (%s)" % [Game.item_name(tool).to_lower(), _slot_key(tool)], tool)
+		return
+	if not Game.use_energy(int(Game.ITEMS[tool].energy)):
+		Game.toast.emit("Too tired. Time for bed?", "bed")
+		return
+	var pos := Game.tile_world(p.x, p.z)
+	player.do_action(pos)
+	match p.kind:
+		"tree", "stump":
+			Sfx.play("till", -2.0, 0.25)
+			Vfx.dust(self, pos + Vector3(0, 0.3, 0), 6, Color("c49a66"))
+		"rock", "well":
+			Sfx.play("till", 0.0, 0.3)
+			Vfx.dust(self, pos + Vector3(0, 0.2, 0), 8, Color("a9a39a"))
+		"weed":
+			Sfx.play("harvest", -6.0, 0.2)
+			Vfx.leaves(self, pos)
+	if not world.hit_prop(p):
+		_interact = t # keep swinging
+		_swing_at = Time.get_ticks_msec() + 420
+		return
+	var what: String = p.kind
+	world.finish_prop(p)
+	var got := PackedStringArray()
+	var gives: Dictionary = c.gives
+	for id in gives:
+		Game.add_item(id, int(gives[id]))
+		got.append("+%d %s" % [gives[id], Game.item_name(id)])
+	match what:
+		"tree":
+			Sfx.play("hay", 0.0)
+			Vfx.leaves(self, pos + Vector3(0, 0.8, 0))
+			Game.toast.emit("Timber! Dig out the stump with the shovel (%s)" % _slot_key("shovel"), "shovel")
+		"rock", "well":
+			Vfx.dust(self, pos, 18, Color("a9a39a"))
+		"weed":
+			if randf() < 0.3 and Game.can_carry("hay") == "":
+				Game.add_item("hay")
+				got.append("+1 Hay")
+	if not got.is_empty():
+		Vfx.float_text(self, pos, "  ".join(got))
+	save_game()

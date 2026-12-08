@@ -17,7 +17,6 @@ const TOOLS := [
 	["coop", "coop", "Coop", "Chicken coop, %d coins: place it inside your pen. Comes with 2 hens. R or Rotate turns it; place it again to move it." % Game.PIECES.coop.price],
 	["barn", "barn", "Barn", "Barn, %d coins: place it against your pen with the door opening into it. Comes with a cow. R or Rotate turns it; place it again to move it." % Game.PIECES.barn.price],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
-	["clear", "axe", "Clear", "Clear a tree (+5 lumber) or rock (+4 stone). Uses %d energy." % CLEAR_ENERGY],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
 ]
 
@@ -549,7 +548,7 @@ func _house_problem(t: Vector2i) -> String:
 			return "That's where the truck is parked."
 	var door: Vector3 = Game.tile_world(t.x, t.y) + world.house_front(h) * 2.0
 	var dt := Game.world_tile(door)
-	if not Game.owned(dt) or occ.get(dt, "road") in ["field", "tree", "rock", "well", "pen", "coop", "barn"]:
+	if not Game.owned(dt) or occ.get(dt, "road") in ["field", "tree", "rock", "well", "stump", "pen", "coop", "barn"]:
 		return "Leave room in front of the door."
 	return ""
 
@@ -646,9 +645,9 @@ func _paint(t: Vector2i) -> void:
 			world.refresh_roads()
 			Sfx.play("plant", -8.0, 0.1, 30)
 		return
-	if what in ["house", "field", "tree", "rock", "well", "pen", "coop", "barn"]:
-		if what in ["tree", "rock", "well"]:
-			_say("Clear the %s first (Clear tool)." % what)
+	if what in ["house", "field", "tree", "rock", "well", "stump", "pen", "coop", "barn"]:
+		if Game.CLEARING.has(what):
+			_say("Clear the %s first: leave Build mode and use the %s." % [Game.CLEARING[what].name, Game.item_name(Game.CLEARING[what].tool).to_lower()])
 		return
 	if what == "stop":
 		return

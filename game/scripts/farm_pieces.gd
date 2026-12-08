@@ -227,6 +227,57 @@ static func well() -> Node3D:
 	return root
 
 
+## What's left after chopping a tree: dig it out with the shovel.
+static func stump(v: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Stump"
+	var bark := mat("7a4e2e")
+	_cyl(root, 0.17, 0.21, 0.26, Vector3(0, 0.13, 0), bark)
+	_cyl(root, 0.155, 0.155, 0.012, Vector3(0, 0.266, 0), mat("d9b07a"))
+	_cyl(root, 0.09, 0.09, 0.014, Vector3(0, 0.268, 0), mat("c49a66"))
+	for k in 4:
+		var a := k * TAU / 4.0 + v * 0.7
+		var r := _cyl(root, 0.035, 0.06, 0.3, Vector3(cos(a) * 0.2, 0.05, sin(a) * 0.2), bark)
+		r.rotation = Vector3(0, -a, 1.25)
+		r.rotation_order = EULER_ORDER_YXZ
+	_body(root, Vector3(0.4, 0.3, 0.4), Vector3(0, 0.15, 0))
+	return root
+
+
+## A clump of tall grass and weeds (cut it with the scythe). No collision: you walk through it.
+static func weed(v: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Weed"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = v * 977 + 13
+	var blade := mat("5f9a35", 0.9, "leafsGreen")
+	var dark := mat("4a7f2b", 0.9, "leafsDark")
+	for k in 11:
+		var mi := MeshInstance3D.new()
+		var pm := PrismMesh.new()
+		pm.size = Vector3(0.09, rng.randf_range(0.32, 0.55), 0.02)
+		pm.material = blade if k % 2 == 0 else dark
+		mi.mesh = pm
+		var a := rng.randf() * TAU
+		var d := rng.randf_range(0.0, 0.22)
+		mi.position = Vector3(cos(a) * d, pm.size.y * 0.5, sin(a) * d)
+		mi.rotation = Vector3(rng.randf_range(-0.35, 0.35), rng.randf() * TAU, rng.randf_range(-0.35, 0.35))
+		root.add_child(mi)
+	if v % 2 == 0:
+		for k in 2:
+			var mi := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.045
+			sm.height = 0.07
+			sm.radial_segments = 6
+			sm.rings = 3
+			sm.material = mat("f2c94c", 0.7)
+			mi.mesh = sm
+			mi.position = Vector3(-0.1 + k * 0.17, 0.42 - k * 0.08, 0.05 * k)
+			root.add_child(mi)
+	return root
+
+
 ## Chicken coop: a little raised hen house with a ramp (2 x 2 tiles, door faces local +Z).
 static func coop() -> Node3D:
 	var root := Node3D.new()

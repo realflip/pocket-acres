@@ -19,11 +19,14 @@ var _parcel_nodes := {} # parcel id -> Node3D (crop cover + blocker + price labe
 var _fence: Node3D
 var _decor: Node3D
 var _decor_queued := false
+signal props_added
 var pen_node: Node3D
 var _piece_nodes := {} # piece id -> Node3D
 var _nav: AStarGrid2D
 var _nav_dirty := true
 const NAV := 4 # walking-grid cells per build tile
+## Other things in the way that aren't part of the layout (the parked truck): [centre, half size, rot].
+var nav_blockers: Array = []
 
 ## Decor colours by season: grass tufts, bushes.
 const TUFT := {"spring": "6cbd45", "summer": "5aa83a", "autumn": "b5a64a", "winter": "e6ecef"}
@@ -267,11 +270,91 @@ func _add_prop(p: Dictionary) -> void:
 	match p.kind:
 		"tree": n = FarmPieces.tree(p.v)
 		"well": n = FarmPieces.well()
+		"stump": n = FarmPieces.stump(p.v)
+		"weed": n = FarmPieces.weed(p.v)
 		_: n = FarmPieces.rock(p.v)
 	n.position = Game.tile_world(p.x, p.z)
 	n.rotation.y = p.v * 1.7 if p.kind != "well" else 0.4
 	_props.add_child(n)
 	_prop_nodes[p.id] = n
+
+
+## Weeds can't stay under anything you build: cut them away (no hay) when that happens.
+func purge_weeds() -> void:
+	var occ := occupancy()
+	var gone: Array = []
+	for p in Game.layout.get("props", []):
+		if p.kind == "weed" and occ.has(Vector2i(p.x, p.z)):
+			gone.append(p.id)
+	for id in gone:
+		remove_prop(id)
+
+
+## A couple of new weeds each morning on free land you own (up to Game.WEEDS_MAX).
+func grow_weeds(day: int) -> void:
+	var props: Array = Game.layout.get("props", [])
+	var have := props.filter(func(p): return p.kind == "weed").size()
+	if have >= Game.WEEDS_MAX:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day * 7349 + 11
+	var occ := occupancy()
+	var taken := {}
+	for p in props:
+		taken[Vector2i(p.x, p.z)] = true
+	var worn := door_path(occ)
+	var next_id := 0
+	for p in props:
+		next_id = maxi(next_id, int(p.id) + 1)
+	var added := 0
+	for _t in 80:
+		if added >= rng.randi_range(1, 2) or have + added >= Game.WEEDS_MAX:
+			break
+		var t := Vector2i(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1))
+		if not Game.owned(t) or occ.has(t) or taken.has(t) or worn.has(t) or t == Game.GATE:
+			continue
+		var p := {"id": next_id, "kind": "weed", "x": t.x, "z": t.y, "v": rng.randi_range(0, 3)}
+		next_id += 1
+		props.append(p)
+		taken[t] = true
+		_add_prop(p)
+		added += 1
+	if added > 0:
+		queue_decor()
+		props_added.emit()
+
+
+## One swing of the right tool. Returns true when the thing is done for (see finish_prop).
+var _hits := {} # prop id -> swings so far today
+func hit_prop(p: Dictionary) -> bool:
+	var need: int = Game.CLEARING[p.kind].hits
+	_hits[p.id] = int(_hits.get(p.id, 0)) + 1
+	var n: Node3D = _prop_nodes.get(p.id)
+	if n:
+		var tw := create_tween()
+		var base := n.rotation
+		tw.tween_property(n, "rotation", base + Vector3(0.12, 0, 0.08), 0.06)
+		tw.tween_property(n, "rotation", base - Vector3(0.06, 0, 0.04), 0.08)
+		tw.tween_property(n, "rotation", base, 0.1)
+	return _hits[p.id] >= need
+
+
+## Done clearing: a tree falls and leaves a stump; everything else is gone.
+func finish_prop(p: Dictionary) -> void:
+	_hits.erase(p.id)
+	if p.kind == "tree":
+		var n: Node3D = _prop_nodes.get(p.id)
+		if n:
+			_prop_nodes.erase(p.id)
+			var tw := create_tween()
+			tw.tween_property(n, "rotation:z", PI / 2.0 * (1.0 if p.v % 2 == 0 else -1.0), 0.55).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.tween_property(n, "scale", Vector3.ONE * 0.01, 0.25)
+			tw.tween_callback(n.queue_free)
+		p.kind = "stump"
+		_add_prop(p)
+		_nav_dirty = true
+		return
+	remove_prop(p.id)
 
 
 func prop_at(t: Vector2i) -> Dictionary:
@@ -463,7 +546,7 @@ static func field_tiles(f: Dictionary) -> Array[Vector2i]:
 func occupancy(skip := "") -> Dictionary:
 	var occ := {}
 	for p in Game.layout.get("props", []):
-		if Game.owned(Vector2i(p.x, p.z)):
+		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed": # weeds don't stop you building
 			occ[Vector2i(p.x, p.z)] = p.kind
 	var roads: Dictionary = Game.layout.get("roads", {})
 	for key in roads:
@@ -1058,10 +1141,12 @@ func _build_nav() -> void:
 	if not hs.is_empty():
 		_solid_box(Game.tile_world(hs.x, hs.z), Vector2(1.3, 1.1), hs.rot)
 	for p in Game.layout.get("props", []):
-		if Game.owned(Vector2i(p.x, p.z)):
+		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
 			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
 	for p in Game.layout.get("pieces", []):
 		_solid_box(piece_center(p), Vector2(0.65, 0.52) if p.kind == "coop" else Vector2(1.32, 1.22), p.rot)
+	for b in nav_blockers:
+		_solid_box(b[0], b[1], b[2])
 	var parts := pen_parts()
 	if not parts.is_empty():
 		for sg in pen_fence_segments(parts):
