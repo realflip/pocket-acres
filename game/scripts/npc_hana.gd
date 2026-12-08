@@ -14,8 +14,12 @@ var _body: StaticBody3D
 var _waving := 0.0
 
 
+## Where she stands; blank-canvas farms move it next to the truck stop.
+var spot := SPOT
+
+
 func _ready() -> void:
-	position = SPOT
+	position = spot
 	model = ModelUtil.load_model(MODEL)
 	model.scale = Vector3.ONE * 0.58
 	add_child(model)
@@ -84,7 +88,13 @@ func conversation() -> Dictionary:
 	var h: Dictionary = Game.hana
 	var lines: Array[String] = []
 	var gift := {}
-	if not h.met:
+	if not h.met and Game.is_blank():
+		lines.append("Oh, hello! You must be the new farmer. I'm Hana, from the house down the road.")
+		lines.append("What a lovely start! Everything here is yours to lay out: open Build mode with the hammer whenever you want to change things.")
+		lines.append("Clearing trees and rocks gives you lumber and stone. You'll want those once you start building a coop or a barn.")
+		lines.append("I brought you some carrot seeds. They're in your truck!")
+		gift = {"seed_carrot": 6}
+	elif not h.met:
 		lines.append("Oh, hello! You must be the new farmer. I'm Hana, from the house down the road.")
 		lines.append("Your animals need hay and water every day: one each per animal, so six of each for your little herd.")
 		lines.append("I put 12 hay in your truck! Hay is heavy, so grab the wheelbarrow by the wheat field, unload it from the truck, and fill the hay feeder by the west fence of the pen.")
@@ -102,9 +112,9 @@ func conversation() -> Dictionary:
 
 
 func _daily_line() -> String:
-	if Game.feeder == 0 and Game.minutes < 15 * 60:
+	if not Game.animals.is_empty() and Game.feeder == 0 and Game.minutes < 15 * 60:
 		return "Morning! The hay feeder by the west fence looks empty. Bring hay in the wheelbarrow and click the feeder, or they'll go hungry tonight."
-	if Game.water == 0 and Game.minutes < 15 * 60:
+	if not Game.animals.is_empty() and Game.water == 0 and Game.minutes < 15 * 60:
 		return "The water trough just inside the gate is running low. Click it to refill it before tonight!"
 	if Game.eggs_waiting > 0:
 		return "I heard your hens clucking. There are fresh eggs waiting by the coop!"

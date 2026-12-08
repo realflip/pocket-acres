@@ -43,8 +43,17 @@ class Critter:
 	var t := 0.0
 
 
+## False on a blank-canvas farm with no animals yet (no pen, trough or feeder to show).
+var active := true
+
+
 func _ready() -> void:
 	_rng.seed = 42
+	if Game.animals.is_empty():
+		active = false
+		visible = false
+		set_process(false)
+		return
 	for id in Game.animals:
 		var kind: String = Game.animals[id].kind
 		var c := Critter.new()
@@ -319,6 +328,8 @@ func heart_pop(id: String) -> void:
 
 # ---------- state -> visuals ----------
 func refresh() -> void:
+	if not active:
+		return
 	for id in critters:
 		var c: Critter = critters[id]
 		var a: Dictionary = Game.animals[id]
@@ -382,15 +393,15 @@ func animal_at(p: Vector3) -> String:
 
 
 func water_hit(p: Vector3) -> bool:
-	return absf(p.x - TROUGH.x) < 0.65 and absf(p.z - TROUGH.z) < 0.35
+	return active and absf(p.x - TROUGH.x) < 0.65 and absf(p.z - TROUGH.z) < 0.35
 
 
 func feeder_hit(p: Vector3) -> bool:
-	return absf(p.x - FEEDER.x) < 0.35 and absf(p.z - FEEDER.z) < 0.6
+	return active and absf(p.x - FEEDER.x) < 0.35 and absf(p.z - FEEDER.z) < 0.6
 
 
 func eggs_hit(p: Vector3) -> bool:
-	return Game.eggs_waiting > 0 and Vector2(p.x - COOP_EGGS.x, p.z - COOP_EGGS.z).length() < 0.6
+	return active and Game.eggs_waiting > 0 and Vector2(p.x - COOP_EGGS.x, p.z - COOP_EGGS.z).length() < 0.6
 
 
 func position_of(id: String) -> Vector3:
@@ -404,6 +415,9 @@ static func in_pen(p: Vector3) -> bool:
 ## Path from a to b that goes through the gate if one is inside the pen and the other isn't.
 static func route(a: Vector3, b: Vector3) -> Array[Vector3]:
 	var out: Array[Vector3] = []
+	if Game.is_blank():
+		out.append(b)
+		return out
 	var ia := in_pen(a)
 	var ib := in_pen(b)
 	if ia and not ib:

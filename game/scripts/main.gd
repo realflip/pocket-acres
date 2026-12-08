@@ -22,6 +22,8 @@ const TouchScript := preload("res://scripts/touch_controls.gd")
 const TutorialScript := preload("res://scripts/tutorial.gd")
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 const WorldSeasonScript := preload("res://scripts/world_season.gd")
+const BlankWorldScript := preload("res://scripts/blank_world.gd")
+const BuildModeScript := preload("res://scripts/build_mode.gd")
 const LONG_PRESS := 0.45 # seconds to hold a finger still to start a multi-select
 
 const BACKDROP_COLOR := Color("f4e7cb")
@@ -29,6 +31,9 @@ const AMBIENT_COLOR := Color("fff1dc")
 ## Blender (x, y, z) -> Godot (x, z, -y). The farmhouse front steps.
 const HOUSE_DOOR := Vector3(1.7, 0.0, -4.05)
 const WAKE_POS := Vector3(1.6, 0.05, -2.95)
+## The hand-built farm's door/wake spots; blank-canvas farms take them from the cabin.
+var house_door := HOUSE_DOOR
+var wake_pos := WAKE_POS
 const SLEEP_RANGE := 0.9
 const DOOR_CLICK_RANGE := 1.1
 const REACH := 0.5 # keyboard: distance in front of the farmer
@@ -48,6 +53,8 @@ var touch: CanvasLayer
 var tutorial: Node
 var season_fx: Node3D
 var farm: Node3D
+var world: Node3D # blank-canvas land (null on the hand-built farm)
+var build: Node # Build mode (blank-canvas farms only)
 var _clock_before_pause := true
 ## Touch: a tap acts on release; holding still starts a drag-select.
 var _touch_down := false
@@ -88,15 +95,33 @@ var _marker_mat: StandardMaterial3D
 
 func _ready() -> void:
 	_build_environment()
-	farm = FARM_SCENE.instantiate()
-	add_child(farm)
-	FarmLook.apply(farm) # textured grass, soil, wheat, roofs, siding
+	# Load first: the save says which kind of farm to build.
+	if "--new-game" in OS.get_cmdline_user_args():
+		Game.delete_save()
+		Game.reset_all()
+	var loaded := Game.has_save()
+	var saved := Game.load_game() if loaded else {}
+	if Game.is_blank() and Game.layout.is_empty():
+		Game.layout = Game.new_layout()
+	if Game.is_blank():
+		world = BlankWorldScript.new()
+		world.name = "Land"
+		farm = world
+		add_child(world)
+	else:
+		farm = FARM_SCENE.instantiate()
+		add_child(farm)
+		FarmLook.apply(farm) # textured grass, soil, wheat, roofs, siding
 	_build_backdrop()
 
 	plot = PlotScript.new()
 	plot.name = "FarmPlot"
 	add_child(plot)
 	plot.harvested.connect(_on_harvested)
+	if Game.is_blank():
+		_configure_plot()
+	if loaded:
+		plot.from_dict(saved)
 
 	truck = TruckScript.new()
 	truck.name = "Truck"
@@ -119,7 +144,7 @@ func _ready() -> void:
 
 	player = PlayerScript.new()
 	player.name = "Player"
-	player.position = WAKE_POS
+	player.position = wake_pos
 	add_child(player)
 	player.manual_move.connect(cancel_jobs)
 
@@ -141,13 +166,7 @@ func _ready() -> void:
 			_make_touch())
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
-	if "--new-game" in OS.get_cmdline_user_args():
-		Game.delete_save()
-		Game.reset_all()
-	var loaded := Game.has_save()
-	var saved := Game.load_game() if loaded else {}
-	if loaded:
-		plot.from_dict(saved)
+	hud.build_pressed.connect(func(): enter_build())
 
 	animals = AnimalsScript.new()
 	animals.name = "Animals"
@@ -167,6 +186,16 @@ func _ready() -> void:
 	tutorial.name = "Tutorial"
 	tutorial.main = self
 	add_child(tutorial)
+	if Game.is_blank():
+		build = BuildModeScript.new()
+		build.name = "BuildMode"
+		build.main = self
+		build.world = world
+		add_child(build)
+		build.finished.connect(_on_build_finished)
+		apply_layout()
+		player.position = wake_pos
+		hud.show_build_button(true)
 
 	if Game.skip_title:
 		Game.skip_title = false
@@ -213,6 +242,11 @@ func _start_playing(loaded: bool) -> void:
 	player.input_enabled = true
 	Game.clock_running = true
 	Sfx.sync()
+	if Game.is_blank() and not Game.layout.get("setup_done", false):
+		camera.zoom = 13.0
+		Game.toast.emit("Welcome to your land! Lay out your farm: cabin, road and a first field.", "build")
+		build.enter(true)
+		return
 	if Game.tutorial_step >= 0:
 		tutorial.start()
 		return
@@ -242,6 +276,54 @@ func debug_next_weather() -> void:
 	Game.weather = order[(order.find(Game.weather) + 1) % order.size()]
 	Game.weather_changed.emit(Game.weather)
 	Game.toast.emit("Debug: weather is now %s" % Game.WEATHER_NAMES[Game.weather], Game.weather)
+
+
+# ---------- blank-canvas layout ----------
+func enter_build() -> void:
+	if not build or build.active or title_layer or _sleeping or _on_trip or hud.is_modal_open():
+		return
+	build.enter(false)
+
+
+func _on_build_finished() -> void:
+	apply_layout()
+	save_game()
+	if Game.tutorial_step >= 0 and not tutorial.is_active():
+		tutorial.start()
+
+
+## Something in the layout changed (called by Build mode). Returns crops lost to a field resize.
+func layout_changed() -> int:
+	var lost := apply_layout()
+	save_game()
+	return lost
+
+
+func _configure_plot() -> int:
+	var f: Dictionary = Game.layout.get("field", {})
+	if f.is_empty():
+		return plot.configure(Vector3(0, 0.1, 0), 0, 0)
+	return plot.configure(world.field_origin(f), f.w * 2, f.h * 2)
+
+
+## Push Game.layout into everything that depends on it: field, door, truck, Hana, camera.
+func apply_layout() -> int:
+	if not Game.is_blank():
+		return 0
+	var lost := _configure_plot()
+	house_door = world.door_point()
+	wake_pos = world.wake_point()
+	var entry: Vector3 = Game.layout_entry_point()
+	truck.set_layout(world.truck_path(), entry + Vector3(0, 0.04, 0), Vector3(0, 0, 1))
+	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
+	var side := Vector3(-fwd.z, 0, fwd.x)
+	var spot: Vector3 = truck.park_pos + side * 1.3 - fwd * 0.4
+	spot.y = 0.0
+	hana.spot = spot
+	hana.position = spot
+	var half := Game.LAND_SIZE * 0.5 - 0.5
+	camera.bounds = Rect2(-half, -half, half * 2.0, half * 2.0)
+	return lost
 
 
 # ---------- settings / pause ----------
@@ -298,7 +380,7 @@ func _ask_replay_tutorial() -> void:
 		if fresh.text == "New farm":
 			fresh.text = "Erase this farm?"
 			return
-		new_game())
+		new_game(Game.farm_mode))
 	row.add_child(fresh)
 	var cancel := UiKit.button("Back", "tan", 22)
 	cancel.pressed.connect(open_settings_again)
@@ -319,9 +401,9 @@ func close_settings() -> void:
 	Game.clock_running = _clock_before_pause
 
 
-func new_game() -> void:
+func new_game(mode: String = "blank") -> void:
 	Game.delete_save()
-	Game.reset_all()
+	Game.reset_all(mode)
 	Game.skip_title = true
 	get_tree().reload_current_scene()
 
@@ -342,6 +424,9 @@ func _process(delta: float) -> void:
 		camera._focus = Vector3(sin(_title_t * 0.15) * 2.5, 0.5, cos(_title_t * 0.15) * 2.0)
 		return
 	if _sleeping or _on_trip:
+		return
+	if build and build.active:
+		cursor.visible = false
 		return
 	if hud.is_modal_open():
 		cursor.visible = false
@@ -367,6 +452,14 @@ func _input(event: InputEvent) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if build and build.active and not title_layer:
+		if not hud.is_modal_open():
+			build.handle_input(event)
+		return
+	if build and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B \
+			and not title_layer and not _sleeping and not _on_trip and not hud.is_modal_open():
+		enter_build()
+		return
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and not title_layer:
 		if event.keycode == KEY_F9:
 			debug_next_season()
@@ -440,11 +533,11 @@ func _on_left_press(shift: bool) -> void:
 			open_truck()
 		else:
 			_going_to_truck = true
-			go_to(truck.STAND_POS, 0.3)
-	elif _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
+			go_to(truck.stand_pos, 0.3)
+	elif _flat(_mouse_ground - house_door) < DOOR_CLICK_RANGE:
 		cancel_jobs()
 		_going_to_bed = true
-		go_to(HOUSE_DOOR, SLEEP_RANGE * 0.6)
+		go_to(house_door, SLEEP_RANGE * 0.6)
 	else:
 		# Plain click on the ground: walk there.
 		cancel_jobs()
@@ -518,13 +611,13 @@ func use_pressed() -> void:
 	if a != "":
 		_begin_interact({"kind": "animal", "id": a})
 		return
-	if _flat(here - animals.TROUGH_STAND) < 0.8:
+	if animals.active and _flat(here - animals.TROUGH_STAND) < 0.8:
 		_begin_interact({"kind": "water", "id": ""})
 		return
-	if _flat(here - animals.FEEDER_STAND) < 0.8:
+	if animals.active and _flat(here - animals.FEEDER_STAND) < 0.8:
 		_begin_interact({"kind": "feeder", "id": ""})
 		return
-	if Game.eggs_waiting > 0 and _flat(here - animals.COOP_EGGS) < 1.0:
+	if animals.active and Game.eggs_waiting > 0 and _flat(here - animals.COOP_EGGS) < 1.0:
 		_begin_interact({"kind": "eggs", "id": ""})
 		return
 	if truck.near(here):
@@ -680,7 +773,7 @@ func _update_mouse_ground() -> void:
 
 
 func _near_door() -> bool:
-	return _flat(player.global_position - HOUSE_DOOR) < SLEEP_RANGE
+	return _flat(player.global_position - house_door) < SLEEP_RANGE
 
 
 func _update_target() -> void:
@@ -721,7 +814,7 @@ func _update_target() -> void:
 		cursor.visible = false
 		hud.set_prompt("Farm truck", "E")
 		return
-	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - HOUSE_DOOR) < DOOR_CLICK_RANGE:
+	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - house_door) < DOOR_CLICK_RANGE:
 		cursor.visible = false
 		hud.set_prompt("Go to bed", click_word())
 		return
@@ -1025,6 +1118,9 @@ func close_panels() -> void:
 func drive_to_market() -> void:
 	if Game.market_open_reason() != "" or _on_trip:
 		return
+	if Game.is_blank() and world.truck_path().size() < 2:
+		Game.toast.emit("The truck stop isn't connected to the edge by road. Fix it in Build mode", "build")
+		return
 	_on_trip = true
 	hud.close_modal()
 	cancel_jobs()
@@ -1055,7 +1151,7 @@ func drive_home() -> void:
 	hud.fade_to(0.0, "", 0.6)
 	Sfx.play("truck", -2.0, 0.03)
 	await truck.drive_back(1.6)
-	player.global_position = truck.STAND_POS + Vector3(-0.2, 0.05, 0.0)
+	player.global_position = truck.stand_pos + Vector3(0, 0.05, 0)
 	player.visible = true
 	player.input_enabled = true
 	camera.target = player
@@ -1094,7 +1190,7 @@ func sleep(passed_out: bool) -> void:
 	var morning: Dictionary = plot.morning_update(new_season)
 	animals.refresh()
 	save_game()
-	player.global_position = WAKE_POS
+	player.global_position = wake_pos
 	player.velocity = Vector3.ZERO
 	var title := "%s %d" % [Game.season().capitalize(), Game.day_of_season()]
 	if new_season:

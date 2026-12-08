@@ -2,6 +2,8 @@ extends CanvasLayer
 
 signal chore_clicked(kind: String)
 signal settings_pressed
+signal build_pressed
+var _build_btn: TextureButton
 ## On-screen display: day/time, energy, coins, hotbar, action prompt, toasts, sleep fade.
 
 const CREAM := Color("fff7e8")
@@ -221,6 +223,31 @@ func _build_gear(root: Control) -> void:
 	g.mouse_exited.connect(func(): create_tween().tween_property(g, "scale", Vector2.ONE, 0.08))
 	attach_tip(g, func(): return ["Settings", "Volume, fullscreen, touch controls, and save & quit.", "Esc"])
 	root.add_child(g)
+	var b := TextureButton.new()
+	b.texture_normal = load("res://ui/icons/build_button.png")
+	b.ignore_texture_size = true
+	b.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	b.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	b.offset_left = -384
+	b.offset_right = -316
+	b.offset_top = 30
+	b.offset_bottom = 98
+	b.pivot_offset = Vector2(34, 34)
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.visible = false
+	b.pressed.connect(func():
+		Sfx.play("click", -3.0)
+		build_pressed.emit())
+	b.mouse_entered.connect(func(): create_tween().tween_property(b, "scale", Vector2(1.08, 1.08), 0.08))
+	b.mouse_exited.connect(func(): create_tween().tween_property(b, "scale", Vector2.ONE, 0.08))
+	attach_tip(b, func(): return ["Build mode", "Lay out your farm: move the cabin, paint roads and paths, draw and resize your field, clear trees and rocks. Time stops while you build.", "B"])
+	root.add_child(b)
+	_build_btn = b
+
+
+func show_build_button(on: bool) -> void:
+	_build_btn.visible = on
 
 
 func _build_hotbar(root: Control) -> void:
@@ -489,7 +516,7 @@ func _update_basket() -> void:
 	var items := HFlowContainer.new()
 	items.add_theme_constant_override("h_separation", 10)
 	var any := false
-	for id in Game.PRODUCE + ["hay"]:
+	for id in Game.PRODUCE + ["hay"] + Game.MATERIALS:
 		var n := Game.count(id)
 		if n <= 0:
 			continue

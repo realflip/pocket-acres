@@ -19,7 +19,14 @@ func _ready() -> void:
 	# Never touch the player's real save.
 	Game.save_path = "user://autotest_save.json"
 	Game.delete_save()
-	Game.reset_all()
+	if "--build" in OS.get_cmdline_user_args():
+		Game.reset_all("blank")
+		# Keep the middle of the land clear so the scripted layout always fits.
+		Game.layout.props = Game.layout.props.filter(func(p): return not (p.x >= 3 and p.x <= 20 and p.z >= 5 and p.z <= 22))
+		Game.layout.props.append({"id": 999, "kind": "tree", "x": 16, "z": 16, "v": 0})
+		Game.layout.props.append({"id": 998, "kind": "rock", "x": 17, "z": 17, "v": 1})
+	else:
+		Game.reset_all()
 	_run.call_deferred()
 
 
@@ -38,6 +45,9 @@ func _run() -> void:
 	if "--vfx" in OS.get_cmdline_user_args():
 		Game.tutorial_step = -1
 		await _run_vfx()
+		return
+	if "--build" in OS.get_cmdline_user_args():
+		await _run_build()
 		return
 	if "--seasons" in OS.get_cmdline_user_args():
 		Game.tutorial_step = -1
@@ -320,6 +330,153 @@ func _run_vfx() -> void:
 		await _frames(7 if i == 0 else 14)
 		await _shot("v%d_effects" % i)
 		await _frames(40)
+	_finish()
+
+
+# ---------- phase 3a step 1: blank canvas + Build mode ----------
+func _tile(i: int, j: int) -> Vector3:
+	return Game.tile_world(i, j)
+
+
+func _drag_world(a: Vector3, b: Vector3, steps: int = 10) -> void:
+	_motion(a, false)
+	await _frames(2)
+	_button(a, true, false)
+	await _frames(2)
+	for k in steps:
+		_motion(a.lerp(b, (k + 1) / float(steps)), false)
+		await _frames(2)
+	_button(b, false, false)
+	await _frames(4)
+
+
+func _run_build() -> void:
+	await _frames(20)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(20)
+	var b = main.build
+	_log("blank start: active=%s setup=%s props=%d hud_visible=%s" % [b.active, b.first_setup, Game.layout.props.size(), main.hud.visible])
+	main.camera._focus = Vector3(0, 0, 2.5)
+	main.camera.zoom = 15.0
+	main.camera.size = 15.0
+	await _frames(20)
+	await _shot("b01_setup_start")
+
+	# Cabin: hover a bad spot (edge) then place in the middle.
+	b.select_tool("house")
+	await _click_world(_tile(12, 0))
+	_log("house on edge: placed=%s status='%s'" % [not Game.layout.house.is_empty(), b._status.text])
+	b.rotate_house()
+	b.rotate_house() # face south (+z)
+	await _click_world(_tile(12, 8))
+	_log("house=%s door=%s" % [Game.layout.house, main.house_door])
+
+	# Road from the south edge up to the cabin.
+	b.select_tool("road")
+	await _drag_world(_tile(12, 23), _tile(12, 11), 16)
+	_log("roads=%d" % Game.layout.roads.size())
+	# Stone path beside it, then erase one tile.
+	b.select_tool("path")
+	await _drag_world(_tile(13, 10), _tile(16, 10), 6)
+	b.select_tool("erase")
+	await _click_world(_tile(16, 10))
+	_log("after path+erase roads=%d" % Game.layout.roads.size())
+
+	# Truck stop: first on grass (refused), then on the road.
+	b.select_tool("stop")
+	await _click_world(_tile(5, 5))
+	_log("stop on grass: %s '%s'" % [Game.layout.stop, b._status.text])
+	await _click_world(_tile(12, 13))
+	_log("stop=%s truck at %s route=%d" % [Game.layout.stop, main.truck.park_pos, main.world.road_route(Vector2i(12, 13)).size()])
+
+	# Field: too big first, then 4 x 4.
+	b.select_tool("field")
+	await _drag_world(_tile(4, 12), _tile(9, 17), 10)
+	_log("field too big: %s '%s'" % [Game.layout.field, b._status.text])
+	await _drag_world(_tile(5, 12), _tile(8, 15), 8)
+	_log("field=%s plot=%dx%d origin=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.origin])
+
+	# Clear a tree and a rock.
+	b.select_tool("clear")
+	await _click_world(_tile(16, 16))
+	await _click_world(_tile(17, 17))
+	_log("cleared: lumber=%d stone=%d energy=%d props=%d" % [Game.count("lumber"), Game.count("stone"), Game.energy, Game.layout.props.size()])
+	b.select_tool("field")
+	await _frames(10)
+	await _shot("b02_layout_done")
+
+	b._done_btn.pressed.emit()
+	await _frames(20)
+	_log("done: active=%s setup_done=%s clock=%s tutorial_active=%s" % [b.active, Game.layout.setup_done, Game.clock_running, main.tutorial.is_active()])
+	main.tutorial.skip()
+	await _frames(10)
+
+	# Farm the new field.
+	Game.minutes = 9 * 60
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.select_slot(0)
+	main.camera.zoom = 7.0
+	await _click_tile(Vector2i(1, 1))
+	await _wait_idle()
+	_log("tilled (1,1)=%s player=%s" % [main.plot.tiles[Vector2i(1, 1)].tilled, main.player.global_position])
+	await _drag(Vector2i(0, 2), Vector2i(3, 2), false)
+	await _wait_idle()
+	await _shot("b03_farming_new_field")
+
+	# Market trip along the road.
+	Game.cargo = {"turnip": 5}
+	Game.cargo_changed.emit()
+	main.player.global_position = main.truck.stand_pos + Vector3(0, 0.05, 0)
+	main.drive_to_market()
+	await _frames(25)
+	main.hud.visible = false
+	main.camera.target = null
+	main.camera._focus = Vector3(0, 0, 8)
+	await _frames(5)
+	await _shot("b04_truck_on_road")
+	main.hud.visible = true
+	await _wait_modal()
+	await _frames(30)
+	_log("market open=%s truck_visible=%s" % [main.hud.is_modal_open(), main.truck.visible])
+	main.drive_home()
+	var guard := 0
+	while main._on_trip and guard < 600:
+		guard += 1
+		await _frames(1)
+	_log("home: truck=%s park=%s" % [main.truck.position, main.truck.park_pos])
+
+	# Re-enter Build mode with B and shrink the field from a corner.
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_B
+	ev.pressed = true
+	Input.parse_input_event(ev)
+	await _frames(10)
+	_log("B -> build active=%s clock=%s" % [b.active, Game.clock_running])
+	b.select_tool("field")
+	main.camera._focus = Vector3(-4.5, 0, 2.0)
+	main.camera.zoom = 9.0
+	main.camera.size = 9.0
+	await _frames(20)
+	var f: Dictionary = Game.layout.field
+	var corner := Vector3(-12.0 + f.x + f.w, 0.2, -12.0 + f.z + f.h)
+	await _drag_world(corner, corner + Vector3(-1.0, 0, 0), 6)
+	_log("resized field=%s plot=%dx%d tilled kept=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.tiles.get(Vector2i(1, 1), {}).get("tilled", false)])
+	await _shot("b05_resize_handles")
+	b.exit()
+	await _frames(10)
+
+	# Save / load keeps the layout.
+	main.save_game()
+	var before: String = JSON.stringify(Game.layout)
+	Game.layout = {}
+	Game.load_game()
+	_log("save/load layout same=%s mode=%s" % [JSON.stringify(Game.layout) == before, Game.farm_mode])
+	main.camera.target = null
+	main.camera._focus = Vector3(0, 0.4, 0)
+	main.camera.zoom = 16.0
+	main.camera.size = 16.0
+	await _frames(40)
+	await _shot("b06_overview")
 	_finish()
 
 

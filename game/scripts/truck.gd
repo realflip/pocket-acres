@@ -18,6 +18,11 @@ const PRODUCE_COLORS := {
 	"tomato": Color("e8483a"), "melon": Color("7cc35a"),
 }
 
+## Where it parks / where you stand to use it / its drive off the land. Set by set_layout()
+## on blank-canvas farms; the defaults are the hand-built farm's.
+var park_pos := PARK_POS
+var stand_pos := STAND_POS
+var drive_path: Array[Vector3] = [PARK_POS, AWAY_POS]
 var _crates: Node3D
 var _crate_mesh: BoxMesh
 var _crate_mat: StandardMaterial3D
@@ -26,7 +31,7 @@ var _top_mats := {}
 
 
 func _ready() -> void:
-	position = PARK_POS
+	position = park_pos
 	add_child(ModelUtil.load_model(MODEL))
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
@@ -53,12 +58,30 @@ func _ready() -> void:
 
 ## True if a ground point (from a mouse click) is on the truck.
 func hit(p: Vector3) -> bool:
-	var d := p - position
+	var d := (p - position).rotated(Vector3.UP, -rotation.y)
 	return absf(d.x) < CLICK_HALF.x and absf(d.z) < CLICK_HALF.y
 
 
 func near(p: Vector3) -> bool:
-	return Vector2(p.x - STAND_POS.x, p.z - STAND_POS.z).length() < USE_RANGE
+	return Vector2(p.x - stand_pos.x, p.z - stand_pos.z).length() < USE_RANGE
+
+
+## Blank-canvas farms: park at the truck stop, facing along the road toward the edge.
+## path = world points from the stop to just off the land.
+func set_layout(path: Array[Vector3], fallback_pos: Vector3, fallback_dir: Vector3) -> void:
+	var fwd := fallback_dir
+	if path.size() >= 2:
+		park_pos = path[0]
+		fwd = (path[1] - path[0]).normalized()
+		drive_path = path
+	else:
+		park_pos = fallback_pos
+		drive_path = [fallback_pos, fallback_pos + fallback_dir * 7.0]
+	rotation.y = atan2(-fwd.z, fwd.x)
+	position = park_pos
+	stand_pos = park_pos - fwd * 1.35
+	stand_pos.y = 0.0
+	visible = true
 
 
 func _refresh_crates() -> void:
@@ -101,15 +124,39 @@ func _top_mat(id: String) -> StandardMaterial3D:
 
 
 func drive_away(time: float) -> void:
-	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.tween_property(self, "position", AWAY_POS, time)
-	await tw.finished
+	await _drive(drive_path, time)
 	visible = false
 
 
 func drive_back(time: float) -> void:
-	position = AWAY_POS
+	var back := drive_path.duplicate()
+	back.reverse()
+	position = back[0]
 	visible = true
-	var tw := create_tween().set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.tween_property(self, "position", PARK_POS, time)
+	await _drive(back, time, true)
+
+
+## Follow the points, turning to face each leg.
+func _drive(pts: Array, time: float, reverse := false) -> void:
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += (pts[i] - pts[i - 1]).length()
+	if total <= 0.0:
+		return
+	var tw := create_tween()
+	for i in range(1, pts.size()):
+		var a: Vector3 = pts[i - 1]
+		var b: Vector3 = pts[i]
+		var dir := (b - a).normalized()
+		var leg := (b - a).length() / total * time
+		tw.tween_property(self, "rotation:y", atan2(-dir.z, dir.x), minf(0.25, leg * 0.5)).set_trans(Tween.TRANS_SINE)
+		var t := tw.parallel().tween_property(self, "position", b, leg)
+		if i == 1 and not reverse:
+			t.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		elif i == pts.size() - 1 and reverse:
+			t.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if reverse and pts.size() >= 2:
+		# Turn around at the stop so it's ready to head out again.
+		var out: Vector3 = (pts[pts.size() - 2] - pts[pts.size() - 1]).normalized()
+		tw.tween_property(self, "rotation:y", atan2(-out.z, out.x), 0.35).set_trans(Tween.TRANS_SINE)
 	await tw.finished

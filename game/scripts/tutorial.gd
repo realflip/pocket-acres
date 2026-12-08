@@ -63,11 +63,11 @@ func _build_steps() -> void:
 			"target": func() -> Vector3: return main.truck.position, "focus": true, "done": "open_truck", "n": 1},
 		{"title": "Visiting hours", "hana": true,
 			"text": _hana_text,
-			"target": func() -> Vector3: return main.hana.position if main.hana.is_here() else main.hana.SPOT,
+			"target": func() -> Vector3: return main.hana.position if main.hana.is_here() else main.hana.spot,
 			"focus": true, "done": "info"},
 		{"title": "Time for bed",
 			"text": "Your watered seeds grow overnight. When you're done for the day, %s your front door to sleep. Be in bed before 2 AM!" % main.click_word().to_lower(),
-			"target": func() -> Vector3: return main.HOUSE_DOOR, "focus": true, "done": "new_day", "n": 1},
+			"target": func() -> Vector3: return main.house_door, "focus": true, "done": "new_day", "n": 1},
 		{"title": "Good morning!",
 			"text": "Turnips are ready in about 3 days. Check Today's chores (top-left) for daily goals, and %s one to see where it's done. Happy farming!" % main.click_word().to_lower(),
 			"done": "info", "button": "Thanks, Hana!"},
@@ -176,6 +176,9 @@ func _finish() -> void:
 
 func _show_step() -> void:
 	var s: Dictionary = _steps[Game.tutorial_step]
+	if s.done == "pet" and Game.animals.is_empty():
+		_advance.call_deferred() # no animals yet on a blank-canvas farm
+		return
 	_progress = 0
 	_start_pos = main.player.global_position
 	_title.text = s.title

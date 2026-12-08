@@ -54,6 +54,8 @@ const ITEMS := {
 	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
+	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Clear trees for it, or buy it at the hardware store."},
+	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks for it, or buy it at the hardware store."},
 	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
 }
 
@@ -118,6 +120,8 @@ const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "see
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
+const MATERIALS := ["lumber", "stone"] # don't count toward what you carry
+const LAND_SIZE := 24 # blank-canvas land is LAND_SIZE x LAND_SIZE build tiles of 1 unit
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
 
@@ -155,6 +159,11 @@ var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
+## "starter" = the hand-built farm; "blank" = empty land you lay out yourself in Build mode.
+var farm_mode := "starter"
+## Blank-canvas layout: {house: {x, z, rot}, stop: {x, z}, roads: {"x,z": "road"|"path"},
+## field: {x, z, w, h} (build tiles), props: [{id, kind, x, z}], setup_done: bool}
+var layout := {}
 var weather := "sunny"
 var weather_tomorrow := "sunny"
 var clock_running := true
@@ -219,7 +228,7 @@ func refill_water() -> bool:
 func carried_count() -> int:
 	var n := 0
 	for id in inventory:
-		if not str(id).begins_with("seed_"):
+		if not str(id).begins_with("seed_") and not id in MATERIALS:
 			n += int(inventory[id])
 	return n
 
@@ -230,7 +239,7 @@ func carry_capacity() -> int:
 
 ## "" if you can pick up n of id, otherwise the reason you can't.
 func can_carry(id: String, n: int = 1) -> String:
-	if id.begins_with("seed_"):
+	if id.begins_with("seed_") or id in MATERIALS:
 		return ""
 	if id in HEAVY and not barrow.held:
 		return "%s is too heavy to carry by hand. Fetch the wheelbarrow!" % item_name(id)
@@ -622,6 +631,8 @@ func _new_chores() -> void:
 		kinds = CHORE_POOL.keys()
 		if day < 3:
 			kinds = kinds.filter(func(k): return not k in ["eggs", "milk"])
+		if animals.is_empty():
+			kinds = kinds.filter(func(k): return not k in ["feed", "water_trough", "eggs", "milk", "pet"])
 		if season() == "winter":
 			kinds = kinds.filter(func(k): return not k in ["till", "plant", "water", "harvest"])
 		if is_wet():
@@ -669,6 +680,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
 		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
+		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
 	}
 
@@ -722,6 +734,10 @@ func load_game() -> Dictionary:
 		"load": _int_dict(b.get("load", {}))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
+	farm_mode = str(data.get("farm_mode", "starter"))
+	layout = _clean_layout(data.get("layout", {}))
+	if farm_mode == "blank":
+		animals = {}
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
 	var h: Dictionary = data.get("hana", {})
@@ -749,7 +765,9 @@ func peek_save_day() -> int:
 
 
 ## Back to a brand-new farm (used by "New game").
-func reset_all() -> void:
+func reset_all(mode: String = "starter") -> void:
+	farm_mode = mode
+	layout = new_layout() if mode == "blank" else {}
 	day = 1
 	minutes = DAY_START
 	energy = MAX_ENERGY
@@ -764,8 +782,84 @@ func reset_all() -> void:
 	weather_tomorrow = roll_weather(2)
 	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 	_default_animals()
+	if mode == "blank":
+		animals = {} # you build a coop or barn first
+		feeder = 0
+		water = 0
+		var e := layout_entry_point()
+		barrow = {"held": false, "x": e.x + 1.5, "z": e.z - 1.5, "rot": 0.0, "load": {}}
 	_new_chores()
 	_acc = 0.0
+
+
+# ---------- blank-canvas layout ----------
+func is_blank() -> bool:
+	return farm_mode == "blank"
+
+
+## World centre of build tile (i, j).
+static func tile_world(i: int, j: int) -> Vector3:
+	return Vector3(-LAND_SIZE * 0.5 + i + 0.5, 0.0, -LAND_SIZE * 0.5 + j + 0.5)
+
+
+static func world_tile(p: Vector3) -> Vector2i:
+	return Vector2i(floori(p.x + LAND_SIZE * 0.5), floori(p.z + LAND_SIZE * 0.5))
+
+
+static func on_land(t: Vector2i) -> bool:
+	return t.x >= 0 and t.y >= 0 and t.x < LAND_SIZE and t.y < LAND_SIZE
+
+
+static func on_edge(t: Vector2i) -> bool:
+	return t.x == 0 or t.y == 0 or t.x == LAND_SIZE - 1 or t.y == LAND_SIZE - 1
+
+
+## Where the truck first arrives: the middle of the south edge.
+func layout_entry_point() -> Vector3:
+	return tile_world(LAND_SIZE / 2, LAND_SIZE - 1)
+
+
+## A fresh piece of land with a scattering of trees and rocks to clear.
+func new_layout() -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = Time.get_ticks_usec()
+	var props := []
+	var used := {}
+	var n := 0
+	var tries := 0
+	while props.size() < 34 and tries < 2000:
+		tries += 1
+		var t := Vector2i(rng.randi_range(0, LAND_SIZE - 1), rng.randi_range(0, LAND_SIZE - 1))
+		var edge_d: int = mini(mini(t.x, t.y), mini(LAND_SIZE - 1 - t.x, LAND_SIZE - 1 - t.y))
+		# Mostly a loose ring of trees near the edges, a few inside; keep the arrival spot clear.
+		if edge_d > 4 and rng.randf() < 0.75:
+			continue
+		if absi(t.x - LAND_SIZE / 2) <= 2 and t.y >= LAND_SIZE - 4:
+			continue
+		var key := "%d,%d" % [t.x, t.y]
+		if used.has(key):
+			continue
+		used[key] = true
+		var kind := "tree" if rng.randf() < 0.65 else "rock"
+		props.append({"id": n, "kind": kind, "x": t.x, "z": t.y, "v": rng.randi_range(0, 3)})
+		n += 1
+	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "setup_done": false}
+
+
+static func _clean_layout(d) -> Dictionary:
+	if typeof(d) != TYPE_DICTIONARY or d.is_empty():
+		return {}
+	var out := {"house": d.get("house", {}), "stop": d.get("stop", {}), "roads": d.get("roads", {}),
+		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false))}
+	for k in ["house", "stop", "field"]:
+		var src: Dictionary = out[k]
+		var clean := {}
+		for f in src:
+			clean[f] = int(src[f]) if f != "rot" else float(src[f])
+		out[k] = clean
+	for p in d.get("props", []):
+		out.props.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "v": int(p.get("v", 0))})
+	return out
 
 
 func delete_save() -> void:

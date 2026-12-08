@@ -36,6 +36,40 @@ func _ready() -> void:
 			tiles[Vector2i(c, r)] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null}
 
 
+## Move/resize the field (blank-canvas farms). Tiles that stay inside keep their crops;
+## anything now outside is dropped. Returns how many planted tiles were lost.
+func configure(new_origin: Vector3, new_cols: int, new_rows: int) -> int:
+	var keep := {} # world-space key -> data
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		if d.node:
+			d.node.queue_free()
+			d.node = null
+		if d.tilled:
+			var w := tile_center(t)
+			keep[Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))] = d
+	origin = new_origin
+	cols = new_cols
+	rows = new_rows
+	tiles.clear()
+	var lost := 0
+	for c in cols:
+		for r in rows:
+			var t := Vector2i(c, r)
+			var w := tile_center(t)
+			var k := Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))
+			if keep.has(k):
+				tiles[t] = keep[k]
+				keep.erase(k)
+			else:
+				tiles[t] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null}
+			_refresh(t)
+	for k in keep:
+		if keep[k].crop != "":
+			lost += 1
+	return lost
+
+
 func _mat(c: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = c

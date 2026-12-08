@@ -2,7 +2,7 @@ extends Control
 ## Title overlay shown on launch over a slowly drifting view of the farm.
 
 signal continue_pressed
-signal new_game_pressed
+signal new_game_pressed(mode: String)
 signal settings_pressed
 
 var buttons := {}
@@ -97,4 +97,39 @@ func _on_new() -> void:
 		_confirm = true
 		buttons["new"].text = "Start over? Click again"
 		return
-	new_game_pressed.emit()
+	_show_farm_choice()
+
+
+## New farm: lay out your own land, or start on the ready-made farm.
+func _show_farm_choice() -> void:
+	var col: VBoxContainer = buttons["new"].get_parent()
+	for k in buttons:
+		buttons[k].visible = false
+	var q := UiKit.label("What kind of farm?", 30, Color("fff7e8"))
+	q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	q.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	q.add_theme_constant_override("outline_size", 10)
+	col.add_child(q)
+	var blank := UiKit.button("Blank canvas", "green", 30, "build")
+	blank.custom_minimum_size = Vector2(420, 70)
+	blank.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	blank.tooltip_text = "Empty land: place your own cabin, road and fields"
+	blank.pressed.connect(func(): new_game_pressed.emit("blank"))
+	col.add_child(blank)
+	buttons["blank"] = blank
+	var sub1 := UiKit.label("Empty land: you place the cabin, road and fields", 18, Color("fff7e8"), false)
+	sub1.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub1.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	sub1.add_theme_constant_override("outline_size", 6)
+	col.add_child(sub1)
+	var starter := UiKit.button("Starter farm", "tan", 28)
+	starter.custom_minimum_size = Vector2(420, 64)
+	starter.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	starter.pressed.connect(func(): new_game_pressed.emit("starter"))
+	col.add_child(starter)
+	buttons["starter"] = starter
+	var sub2 := UiKit.label("A ready-made farm with animals, to jump right in", 18, Color("fff7e8"), false)
+	sub2.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub2.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	sub2.add_theme_constant_override("outline_size", 6)
+	col.add_child(sub2)

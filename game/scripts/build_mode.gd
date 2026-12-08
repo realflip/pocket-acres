@@ -1,0 +1,761 @@
+extends Node
+## Build mode for blank-canvas farms: lay out the cabin, road, paths, truck stop and field on a grid.
+## Same controls with a mouse or a finger: tap/click to place, drag to paint or resize,
+## on-screen Rotate / OK / Cancel. The clock stops while you build.
+
+signal finished
+
+const FIELD_MAX := 16 # build tiles (= 64 crop tiles) until land upgrades come
+const CLEAR_ENERGY := 4
+const TOOLS := [
+	["house", "cabin", "Cabin", "Place or move your cabin. Its door faces the arrow; R or Rotate turns it."],
+	["road", "road", "Road", "Paint a dirt road. The truck needs a road from the edge of your land to its stop."],
+	["path", "path", "Path", "Paint stepping-stone paths. Just for looks (and walking)."],
+	["erase", "erase", "Erase", "Remove road and path tiles."],
+	["field", "field", "Field", "Drag to draw your field (2×2 to %d tiles). Drag a corner to resize it." % FIELD_MAX],
+	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to the edge of your land."],
+	["clear", "axe", "Clear", "Clear a tree (+5 lumber) or rock (+4 stone). Uses %d energy." % CLEAR_ENERGY],
+]
+
+var main: Node
+var world: Node3D
+var active := false
+var first_setup := false
+var tool := "house"
+var house_rot := 0.0
+
+var _layer: CanvasLayer
+var _title: Label
+var _hint: Label
+var _status: Label
+var _goals: Label
+var _tool_buttons := {}
+var _done_btn: Button
+var _actions: HBoxContainer
+var _ok_btn: Button
+var _rotate_btn: Button
+var _cancel_btn: Button
+var _grid: MeshInstance3D
+var _cursor: MeshInstance3D
+var _cursor_mat: StandardMaterial3D
+var _ghost: Node3D
+var _ghost_ok := true
+var _pending := Vector2i(-1, -1) # touch: tile chosen, waiting for OK
+var _field_preview: MeshInstance3D
+var _handles: Array[MeshInstance3D] = []
+var _mouse := Vector2(-1, -1)
+var _hover := Vector2i(-99, -99)
+var _down := false
+var _drag_start := Vector2i(-1, -1)
+var _drag_corner := -1
+var _painted := {}
+var _clock_was := true
+
+
+func _ready() -> void:
+	_build_ui()
+	_grid = FarmPieces.grid(Game.LAND_SIZE)
+	_grid.visible = false
+	world.add_child(_grid)
+	_cursor = MeshInstance3D.new()
+	var cb := BoxMesh.new()
+	cb.size = Vector3(0.96, 0.05, 0.96)
+	_cursor.mesh = cb
+	_cursor_mat = StandardMaterial3D.new()
+	_cursor_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_cursor_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_cursor.material_override = _cursor_mat
+	_cursor.visible = false
+	world.add_child(_cursor)
+	_field_preview = MeshInstance3D.new()
+	_field_preview.mesh = BoxMesh.new()
+	var fm := StandardMaterial3D.new()
+	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_field_preview.material_override = fm
+	_field_preview.visible = false
+	world.add_child(_field_preview)
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = Color("ffd65a")
+	hm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for i in 4:
+		var h := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.2
+		sm.height = 0.4
+		h.mesh = sm
+		h.material_override = hm
+		h.visible = false
+		world.add_child(h)
+		_handles.append(h)
+
+
+# ---------- enter / exit ----------
+func enter(setup := false) -> void:
+	if active:
+		return
+	active = true
+	first_setup = setup
+	_clock_was = Game.clock_running
+	Game.clock_running = false
+	main.player.input_enabled = false
+	main.cancel_jobs()
+	main.camera.target = null
+	main.camera.release()
+	main.hud.visible = false
+	_layer.visible = true
+	_grid.visible = true
+	select_tool("house" if Game.layout.house.is_empty() else ("road" if not _stop_ok() else "field"))
+	_refresh_ui()
+	Sfx.play("open", -4.0)
+
+
+func exit() -> void:
+	if not active:
+		return
+	if not _can_finish():
+		Sfx.play("error", -4.0)
+		_say(_missing_text())
+		return
+	active = false
+	_down = false
+	_layer.visible = false
+	_grid.visible = false
+	_cursor.visible = false
+	_field_preview.visible = false
+	_clear_ghost()
+	for h in _handles:
+		h.visible = false
+	main.hud.visible = true
+	main.player.input_enabled = true
+	main.camera.target = main.player
+	if first_setup:
+		Game.layout.setup_done = true
+		first_setup = false
+		Game.clock_running = true
+	else:
+		Game.clock_running = _clock_was
+	Sfx.play("close", -4.0)
+	finished.emit()
+
+
+func _can_finish() -> bool:
+	if not first_setup:
+		return true
+	return not Game.layout.house.is_empty() and _stop_ok() and not Game.layout.field.is_empty()
+
+
+func _stop_ok() -> bool:
+	var s: Dictionary = Game.layout.stop
+	return not s.is_empty() and world.road_route(Vector2i(s.x, s.z)).size() > 0
+
+
+func _missing_text() -> String:
+	if Game.layout.house.is_empty():
+		return "Place your cabin first."
+	if Game.layout.stop.is_empty():
+		return "Place a truck stop on a road that reaches the edge of your land."
+	if not _stop_ok():
+		return "The truck stop isn't connected to the edge by road."
+	return "Draw your first field."
+
+
+# ---------- UI ----------
+func _build_ui() -> void:
+	_layer = CanvasLayer.new()
+	_layer.layer = 11
+	_layer.visible = false
+	add_child(_layer)
+	var root := Control.new()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_layer.add_child(root)
+
+	var card := UiKit.panel(24, 22)
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	card.position = Vector2(28, 24)
+	card.custom_minimum_size = Vector2(520, 0)
+	root.add_child(card)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	card.add_child(v)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	v.add_child(top)
+	top.add_child(UiKit.icon("build", 40))
+	_title = UiKit.label("Build mode", 30)
+	top.add_child(_title)
+	_hint = UiKit.label("", 20, UiKit.DARK, false)
+	_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_hint.custom_minimum_size.x = 480
+	v.add_child(_hint)
+	_goals = UiKit.label("", 19, UiKit.BROWN, false)
+	v.add_child(_goals)
+	_status = UiKit.label("", 19, Color("b5571a"))
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.custom_minimum_size.x = 480
+	v.add_child(_status)
+	var res := UiKit.label("", 19, UiKit.MUTED, false)
+	res.name = "Resources"
+	v.add_child(res)
+
+	var bar := UiKit.panel(26, 14)
+	bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	bar.offset_top = -28
+	bar.offset_bottom = -28
+	root.add_child(bar)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	bar.add_child(h)
+	for t in TOOLS:
+		var id: String = t[0]
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.custom_minimum_size = Vector2(104, 98)
+		b.icon = load("res://ui/icons/%s.png" % t[1]) if ResourceLoader.exists("res://ui/icons/%s.png" % t[1]) else null
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		b.text = t[2]
+		b.add_theme_font_override("font", UiKit.font(true))
+		b.add_theme_font_size_override("font_size", 17)
+		b.add_theme_constant_override("icon_max_width", 54)
+		b.pressed.connect(func():
+			select_tool(id)
+			Sfx.play("select", -4.0))
+		h.add_child(b)
+		_tool_buttons[id] = b
+	var sep := Control.new()
+	sep.custom_minimum_size.x = 10
+	h.add_child(sep)
+	_done_btn = UiKit.button("Done", "green", 26, "check")
+	_done_btn.custom_minimum_size = Vector2(150, 98)
+	_done_btn.pressed.connect(exit)
+	h.add_child(_done_btn)
+
+	_actions = HBoxContainer.new()
+	_actions.add_theme_constant_override("separation", 12)
+	_actions.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_actions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_actions.offset_right = -36
+	_actions.offset_bottom = -170
+	root.add_child(_actions)
+	_rotate_btn = UiKit.button("Rotate", "tan", 22, "rotate")
+	_rotate_btn.pressed.connect(rotate_house)
+	_actions.add_child(_rotate_btn)
+	_cancel_btn = UiKit.button("Cancel", "tan", 22, "cancel")
+	_cancel_btn.pressed.connect(_cancel_pending)
+	_actions.add_child(_cancel_btn)
+	_ok_btn = UiKit.button("Place", "green", 24, "check")
+	_ok_btn.pressed.connect(_confirm_pending)
+	_actions.add_child(_ok_btn)
+
+
+func _style_tool_button(b: Button, sel: bool) -> void:
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var s := UiKit.box(Color("ffe9a8") if sel else Color("f3e3c8"), Color("f0a529") if sel else Color("d8bd95"), 16, 4 if sel else 3, false, 6)
+		if state == "hover" and not sel:
+			s.bg_color = Color("faeedb")
+		b.add_theme_stylebox_override(state, s)
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, UiKit.DARK)
+
+
+func select_tool(id: String) -> void:
+	tool = id
+	_cancel_pending()
+	_drag_corner = -1
+	_refresh_ui()
+
+
+func _refresh_ui() -> void:
+	for id in _tool_buttons:
+		_style_tool_button(_tool_buttons[id], id == tool)
+	for t in TOOLS:
+		if t[0] == tool:
+			_hint.text = t[3]
+	if first_setup:
+		_title.text = "Lay out your farm"
+		var g := [
+			["Place your cabin", not Game.layout.house.is_empty()],
+			["Road from the edge + truck stop", _stop_ok()],
+			["Draw your first field", not Game.layout.field.is_empty()],
+		]
+		var lines := PackedStringArray()
+		for x in g:
+			lines.append(("✔  " if x[1] else "○  ") + x[0])
+		_goals.text = "\n".join(lines)
+		_goals.visible = true
+	else:
+		_title.text = "Build mode"
+		_goals.visible = false
+	_done_btn.disabled = not _can_finish()
+	var res: Label = _layer.find_child("Resources", true, false)
+	res.text = "Lumber %d  ·  Stone %d  ·  Energy %d" % [Game.count("lumber"), Game.count("stone"), Game.energy]
+	_ok_btn.visible = tool == "house" and _pending != Vector2i(-1, -1)
+	_cancel_btn.visible = _ok_btn.visible
+	_rotate_btn.visible = tool == "house"
+	_update_field_handles()
+
+
+func _say(text: String) -> void:
+	_status.text = text
+
+
+# ---------- input ----------
+func handle_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		_mouse = event.position
+		if _down:
+			_drag_to(_tile_under_mouse())
+		return
+	if event is InputEventMouseButton:
+		_mouse = event.position
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_down = true
+				_press(_tile_under_mouse())
+			elif _down:
+				_down = false
+				_release(_tile_under_mouse())
+		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			_cancel_pending()
+		elif event.pressed and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			var z: float = main.camera.zoom + (-0.8 if event.button_index == MOUSE_BUTTON_WHEEL_UP else 0.8)
+			main.camera.zoom = clampf(z, main.camera.min_zoom, main.camera.max_zoom)
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_R:
+				rotate_house()
+			KEY_ENTER, KEY_KP_ENTER:
+				if _pending != Vector2i(-1, -1):
+					_confirm_pending()
+				else:
+					exit()
+			KEY_ESCAPE:
+				if _pending != Vector2i(-1, -1):
+					_cancel_pending()
+				else:
+					exit()
+			KEY_B:
+				exit()
+		for i in TOOLS.size():
+			if event.keycode == KEY_1 + i:
+				select_tool(TOOLS[i][0])
+
+
+func _tile_under_mouse() -> Vector2i:
+	if _mouse.x < 0:
+		return Vector2i(-99, -99)
+	var cam: Camera3D = main.camera
+	var hit = Plane(Vector3.UP, 0.0).intersects_ray(cam.project_ray_origin(_mouse), cam.project_ray_normal(_mouse))
+	if hit == null:
+		return Vector2i(-99, -99)
+	return Game.world_tile(hit)
+
+
+func _process(delta: float) -> void:
+	if not active:
+		return
+	# Pan the camera with WASD / the joystick while building.
+	var v := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if v.length() > 0.05:
+		var cam = main.camera
+		var right := Vector3(0.7071, 0, -0.7071)
+		var up := Vector3(-0.7071, 0, -0.7071)
+		var f: Vector3 = cam._focus + (right * v.x - up * v.y) * delta * cam.zoom * 0.9
+		var half := Game.LAND_SIZE * 0.5
+		f.x = clampf(f.x, -half, half)
+		f.z = clampf(f.z, -half, half)
+		cam._focus = f
+	var t := _tile_under_mouse()
+	if t != _hover:
+		_hover = t
+		_update_hover()
+
+
+func _update_hover() -> void:
+	var t := _hover
+	var on := Game.on_land(t)
+	_cursor.visible = on and tool in ["road", "path", "erase", "stop", "clear"] and _drag_corner < 0
+	if _cursor.visible:
+		_cursor.position = Game.tile_world(t.x, t.y) + Vector3(0, 0.04, 0)
+		var ok := _tile_action_ok(t)
+		_cursor_mat.albedo_color = Color(0.5, 0.95, 0.5, 0.45) if ok else Color(1.0, 0.4, 0.35, 0.45)
+	if tool == "house" and _pending == Vector2i(-1, -1):
+		_show_house_ghost(t)
+
+
+# ---------- press / drag / release ----------
+func _press(t: Vector2i) -> void:
+	_painted.clear()
+	_drag_start = t
+	match tool:
+		"house":
+			if not Game.on_land(t):
+				return
+			_show_house_ghost(t)
+			if main.touch.enabled:
+				_pending = t # wait for OK
+				_refresh_ui()
+			elif _ghost_ok:
+				_place_house(t)
+			else:
+				_say(_house_problem(t))
+				Sfx.play("error", -6.0)
+		"road", "path", "erase":
+			_paint(t)
+		"stop":
+			_place_stop(t)
+		"clear":
+			_clear(t)
+		"field":
+			_drag_corner = _corner_near()
+			if _drag_corner < 0 and not Game.layout.field.is_empty():
+				_say("Drag one of the yellow corners to resize your field.")
+
+
+func _drag_to(t: Vector2i) -> void:
+	match tool:
+		"road", "path", "erase":
+			_paint(t)
+		"house":
+			if main.touch.enabled and Game.on_land(t):
+				_pending = t
+				_show_house_ghost(t)
+		"field":
+			_show_field_preview(_field_rect_for_drag(t))
+
+
+func _release(t: Vector2i) -> void:
+	if tool == "field":
+		var r := _field_rect_for_drag(t)
+		_field_preview.visible = false
+		if r.size != Vector2i.ZERO:
+			_apply_field(r)
+		_drag_corner = -1
+		_update_field_handles()
+	_painted.clear()
+	_refresh_ui()
+
+
+# ---------- cabin ----------
+func rotate_house() -> void:
+	if tool != "house":
+		return
+	house_rot = wrapf(house_rot + PI / 2.0, -PI, PI)
+	var t := _pending if _pending != Vector2i(-1, -1) else _hover
+	_show_house_ghost(t)
+	Sfx.play("select", -6.0)
+
+
+func _show_house_ghost(t: Vector2i) -> void:
+	_clear_ghost()
+	if not Game.on_land(t):
+		return
+	_ghost_ok = _house_problem(t) == ""
+	_ghost = FarmPieces.cabin()
+	FarmPieces.ghostify(_ghost, _ghost_ok)
+	_ghost.position = Game.tile_world(t.x, t.y)
+	_ghost.rotation.y = house_rot
+	world.add_child(_ghost)
+	# A little arrow showing which way the door faces.
+	var arrow := Sprite3D.new()
+	arrow.texture = load("res://ui/icons/pointer.png")
+	arrow.pixel_size = 0.004
+	arrow.rotation = Vector3(-PI / 2.0, 0, 0)
+	arrow.position = Vector3(0, 0.08, 2.0)
+	arrow.modulate = Color(1, 1, 1, 0.9)
+	_ghost.add_child(arrow)
+
+
+func _clear_ghost() -> void:
+	if _ghost:
+		_ghost.queue_free()
+		_ghost = null
+
+
+func _house_problem(t: Vector2i) -> String:
+	var h := {"x": t.x, "z": t.y, "rot": house_rot}
+	var occ: Dictionary = world.occupancy("house")
+	var reserved := _truck_spot_tiles()
+	for c in world.house_tiles(h):
+		if not Game.on_land(c) or Game.on_edge(c):
+			return "Too close to the edge."
+		if occ.has(c):
+			return "Something's in the way (%s)." % occ[c]
+		if c in reserved:
+			return "That's where the truck is parked."
+	var door: Vector3 = Game.tile_world(t.x, t.y) + world.house_front(h) * 2.0
+	var dt := Game.world_tile(door)
+	if not Game.on_land(dt) or occ.get(dt, "road") in ["field", "tree", "rock"]:
+		return "Leave room in front of the door."
+	return ""
+
+
+func _place_house(t: Vector2i) -> void:
+	Game.layout.house = {"x": t.x, "z": t.y, "rot": house_rot}
+	world.refresh_house()
+	_clear_ghost()
+	_pending = Vector2i(-1, -1)
+	Sfx.play("door", -2.0)
+	Vfx.dust(world, Game.tile_world(t.x, t.y), 16)
+	_say("")
+	if first_setup and not _stop_ok():
+		select_tool("road")
+		_say("Now paint a road from the edge of your land, then put a truck stop on it.")
+	main.layout_changed()
+	_refresh_ui()
+
+
+func _confirm_pending() -> void:
+	if _pending == Vector2i(-1, -1):
+		return
+	var p := _house_problem(_pending)
+	if p != "":
+		_say(p)
+		Sfx.play("error", -6.0)
+		return
+	_place_house(_pending)
+
+
+func _cancel_pending() -> void:
+	_pending = Vector2i(-1, -1)
+	_clear_ghost()
+	if _ok_btn:
+		_ok_btn.visible = false
+		_cancel_btn.visible = false
+
+
+# ---------- roads & paths ----------
+func _truck_spot_tiles() -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if Game.layout.stop.is_empty():
+		var e := Game.world_tile(Game.layout_entry_point())
+		out.append(e)
+		out.append(e + Vector2i(0, -1))
+	return out
+
+
+func _tile_action_ok(t: Vector2i) -> bool:
+	if not Game.on_land(t):
+		return false
+	var occ: Dictionary = world.occupancy()
+	var what: String = occ.get(t, "")
+	match tool:
+		"road", "path":
+			return what in ["", "road", "path"] or (what == "stop" and tool == "road")
+		"erase":
+			return what in ["road", "path"]
+		"stop":
+			return what == "road" and world.road_route(t).size() > 0
+		"clear":
+			return what in ["tree", "rock"]
+	return true
+
+
+func _paint(t: Vector2i) -> void:
+	if _painted.has(t) or not Game.on_land(t):
+		return
+	_painted[t] = true
+	var key: String = world.tile_key(t)
+	var roads: Dictionary = Game.layout.roads
+	var occ: Dictionary = world.occupancy()
+	var what: String = occ.get(t, "")
+	if tool == "erase":
+		if what == "stop":
+			_say("Move the truck stop before removing its road.")
+			return
+		if roads.has(key):
+			roads.erase(key)
+			world.refresh_roads()
+			Sfx.play("plant", -8.0, 0.1, 30)
+		return
+	if what in ["house", "field", "tree", "rock"]:
+		if what in ["tree", "rock"]:
+			_say("Clear the %s first (Clear tool)." % what)
+		return
+	if what == "stop":
+		return
+	if roads.get(key, "") == tool:
+		return
+	roads[key] = tool
+	world.refresh_roads()
+	Sfx.play("till", -10.0, 0.15, 30)
+	if _stop_ok() and first_setup:
+		_say("")
+	main.layout_changed()
+
+
+# ---------- truck stop ----------
+func _place_stop(t: Vector2i) -> void:
+	if not Game.on_land(t):
+		return
+	var roads: Dictionary = Game.layout.roads
+	if roads.get(world.tile_key(t), "") != "road":
+		_say("Put the truck stop on a road tile.")
+		Sfx.play("error", -6.0)
+		return
+	if world.road_route(t).is_empty():
+		_say("This road doesn't reach the edge of your land yet.")
+		Sfx.play("error", -6.0)
+		return
+	var route: Array[Vector2i] = world.road_route(t)
+	if route.size() < 2:
+		_say("Leave at least one road tile between the stop and the edge, so the truck can turn in.")
+		Sfx.play("error", -6.0)
+		return
+	Game.layout.stop = {"x": t.x, "z": t.y}
+	world.refresh_stop()
+	Sfx.play("truck", -10.0)
+	_say("")
+	main.layout_changed()
+	if first_setup and Game.layout.field.is_empty():
+		select_tool("field")
+	_refresh_ui()
+
+
+# ---------- clearing ----------
+func _clear(t: Vector2i) -> void:
+	var p: Dictionary = world.prop_at(t)
+	if p.is_empty():
+		return
+	if not Game.use_energy(CLEAR_ENERGY):
+		_say("Too tired to clear that today.")
+		return
+	var pos := Game.tile_world(t.x, t.y)
+	world.remove_prop(p.id)
+	if p.kind == "tree":
+		Game.add_item("lumber", 5)
+		Vfx.float_text(world, pos, "+5 Lumber")
+		Vfx.leaves(world, pos)
+		Sfx.play("hay", -2.0)
+	else:
+		Game.add_item("stone", 4)
+		Vfx.float_text(world, pos, "+4 Stone")
+		Vfx.dust(world, pos, 16, Color("a9a39a"))
+		Sfx.play("till", 0.0, 0.2)
+	_update_hover()
+	_refresh_ui()
+
+
+# ---------- field ----------
+func _field_rect() -> Rect2i:
+	var f: Dictionary = Game.layout.field
+	return Rect2i() if f.is_empty() else Rect2i(f.x, f.z, f.w, f.h)
+
+
+func _corners(r: Rect2i) -> Array[Vector2i]:
+	return [r.position, Vector2i(r.end.x, r.position.y), r.end, Vector2i(r.position.x, r.end.y)]
+
+
+func _corner_world(c: Vector2i) -> Vector3:
+	return Vector3(-Game.LAND_SIZE * 0.5 + c.x, 0.2, -Game.LAND_SIZE * 0.5 + c.y)
+
+
+## Which field corner the pointer is on (-1 = none).
+func _corner_near() -> int:
+	var r := _field_rect()
+	if r.size == Vector2i.ZERO:
+		return -1
+	var cam: Camera3D = main.camera
+	var best := -1
+	var best_d := 60.0 # pixels: generous for fingers
+	var cs := _corners(r)
+	for i in 4:
+		var sp := cam.unproject_position(_corner_world(cs[i]))
+		var d := sp.distance_to(_mouse)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+
+func _field_rect_for_drag(t: Vector2i) -> Rect2i:
+	if not Game.on_land(t) and not Game.on_land(_drag_start):
+		return Rect2i()
+	var cur := _field_rect()
+	if cur.size == Vector2i.ZERO:
+		if not Game.on_land(_drag_start):
+			return Rect2i()
+		var a := _drag_start
+		var b := Vector2i(clampi(t.x, 0, Game.LAND_SIZE - 1), clampi(t.y, 0, Game.LAND_SIZE - 1))
+		return Rect2i(Vector2i(mini(a.x, b.x), mini(a.y, b.y)), Vector2i(absi(a.x - b.x) + 1, absi(a.y - b.y) + 1))
+	if _drag_corner < 0:
+		return Rect2i()
+	# Resize: the opposite corner stays put; this corner follows the pointer (grid lines).
+	var cs := _corners(cur)
+	var fixed: Vector2i = cs[(_drag_corner + 2) % 4]
+	var cam: Camera3D = main.camera
+	var hit = Plane(Vector3.UP, 0.0).intersects_ray(cam.project_ray_origin(_mouse), cam.project_ray_normal(_mouse))
+	if hit == null:
+		return Rect2i()
+	var g := Vector2i(roundi(hit.x + Game.LAND_SIZE * 0.5), roundi(hit.z + Game.LAND_SIZE * 0.5))
+	g = Vector2i(clampi(g.x, 0, Game.LAND_SIZE), clampi(g.y, 0, Game.LAND_SIZE))
+	var p := Vector2i(mini(fixed.x, g.x), mini(fixed.y, g.y))
+	var q := Vector2i(maxi(fixed.x, g.x), maxi(fixed.y, g.y))
+	return Rect2i(p, q - p)
+
+
+func _field_problem(r: Rect2i) -> String:
+	if r.size.x < 2 or r.size.y < 2:
+		return "A field needs to be at least 2 × 2."
+	if r.size.x * r.size.y > FIELD_MAX:
+		return "Fields can be up to %d tiles for now (more land comes with upgrades)." % FIELD_MAX
+	var occ: Dictionary = world.occupancy("field")
+	var reserved := _truck_spot_tiles()
+	for i in r.size.x:
+		for j in r.size.y:
+			var t := r.position + Vector2i(i, j)
+			if not Game.on_land(t):
+				return "That's off your land."
+			if occ.has(t):
+				return "Something's in the way (%s)." % occ[t]
+			if t in reserved:
+				return "That's where the truck is parked."
+	return ""
+
+
+func _show_field_preview(r: Rect2i) -> void:
+	if r.size == Vector2i.ZERO:
+		_field_preview.visible = false
+		return
+	var ok := _field_problem(r) == ""
+	(_field_preview.mesh as BoxMesh).size = Vector3(r.size.x, 0.16, r.size.y)
+	_field_preview.position = Vector3(-Game.LAND_SIZE * 0.5 + r.position.x + r.size.x * 0.5, 0.08, -Game.LAND_SIZE * 0.5 + r.position.y + r.size.y * 0.5)
+	(_field_preview.material_override as StandardMaterial3D).albedo_color = Color(0.5, 0.95, 0.5, 0.4) if ok else Color(1.0, 0.4, 0.35, 0.4)
+	_field_preview.visible = true
+	_say("" if ok else _field_problem(r))
+	if ok:
+		_say("%d × %d  (%d of %d tiles)" % [r.size.x, r.size.y, r.size.x * r.size.y, FIELD_MAX])
+
+
+func _apply_field(r: Rect2i) -> void:
+	var p := _field_problem(r)
+	if p != "":
+		_say(p)
+		Sfx.play("error", -6.0)
+		return
+	if r == _field_rect():
+		return
+	Game.layout.field = {"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y}
+	world.refresh_field()
+	var lost: int = main.layout_changed()
+	Sfx.play("till")
+	Vfx.dust(world, Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0.1, -Game.LAND_SIZE * 0.5 + r.get_center().y), 20)
+	_say("Field: %d × %d build tiles (%d crop tiles)." % [r.size.x, r.size.y, r.size.x * r.size.y * 4] + ("  %d crops didn't fit and were lost." % lost if lost > 0 else ""))
+
+
+func _update_field_handles() -> void:
+	var r := _field_rect()
+	var show := active and tool == "field" and r.size != Vector2i.ZERO
+	var cs := _corners(r)
+	for i in 4:
+		_handles[i].visible = show
+		if show:
+			_handles[i].position = _corner_world(cs[i])
