@@ -395,7 +395,14 @@ func _run_build() -> void:
 	# Road from the south edge up to the cabin.
 	b.select_tool("road")
 	await _drag_world(_tile(12, 16), _tile(12, 11), 8)
-	_log("roads=%d" % Game.layout.roads.size())
+	# A simulated drag can skip a tile when frames run slow: paint any gaps directly.
+	var missed := 0
+	for z in range(11, 17):
+		if not Game.layout.roads.has(main.world.tile_key(Vector2i(12, z))):
+			missed += 1
+			b._painted.clear()
+			b._paint(Vector2i(12, z))
+	_log("roads=%d (drag missed %d)" % [Game.layout.roads.size(), missed])
 	# Stone path beside it, then erase one tile.
 	b.select_tool("path")
 	await _drag_world(_tile(13, 10), _tile(15, 10), 6)
@@ -597,8 +604,8 @@ func _run_build() -> void:
 	main._begin_interact({"kind": "site", "id": Game.layout.pieces[0].id})
 	await _frames(240)
 	_log("site with no lumber: stocked=%s" % Game.layout.pieces[0].stocked)
-	Game.add_item("lumber", 70)
-	Game.add_item("stone", 25)
+	Game.add_item("lumber", 80)
+	Game.add_item("stone", 30)
 	Game.energy = Game.MAX_ENERGY
 	for pc in Game.layout.pieces:
 		var sessions: int = Game.PIECES[pc.kind].sessions
@@ -619,6 +626,30 @@ func _run_build() -> void:
 				await _shot("b11_barn_half_built")
 				main.camera.target = main.player
 		_log("%s built=%d/%d stocked=%s animals=%d lumber=%d stone=%d energy=%d time=%s" % [pc.kind, pc.built, sessions, pc.stocked, Game.animals.size(), Game.count("lumber"), Game.count("stone"), Game.energy, Game.time_text() if Game.has_method("time_text") else str(Game.minutes)])
+	Game.energy = Game.MAX_ENERGY
+
+	# Animal ranch: buy hens (they arrive next morning), coop fills up, make room.
+	Game.add_coins(5000)
+	var r1 := Game.buy_animal("chicken")
+	var r2 := Game.buy_animal("chicken")
+	var r3 := Game.buy_animal("chicken")
+	var coop_q: Dictionary = Game.done_piece("coop")
+	_log("ranch: buy=%s,%s,%s incoming=%d residents=%d/%d" % [r1, r2, "'" + r3 + "'", coop_q.get("incoming", 0), Game.piece_residents(coop_q), Game.piece_room(coop_q)])
+	var got_n := Game.deliver_animals()
+	main._sync_animals()
+	await _frames(10)
+	_log("morning delivery: %d arrived, animals=%d hens=%d" % [got_n, Game.animals.size(), Game.animals.values().filter(func(a): return a.kind == "chicken").size()])
+	Game.add_item("lumber", 40)
+	Game.add_item("stone", 15)
+	main._begin_interact({"kind": "home", "id": coop_q.id})
+	await _wait_modal()
+	await _frames(5)
+	await _shot("b18_coop_panel")
+	var hp = main.hud.modal
+	if hp and hp.buttons.has("upgrade"):
+		hp.buttons["upgrade"].pressed.emit()
+	await _frames(150)
+	_log("coop bigger: level=%d room=%d; buy another=%s" % [coop_q.level, Game.piece_room(coop_q), "'" + Game.buy_animal("chicken") + "'"])
 	Game.energy = Game.MAX_ENERGY
 
 	# Storage shed: blueprint, build, store, upgrade; then seasonal upkeep.

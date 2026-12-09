@@ -1,0 +1,99 @@
+extends Control
+## Coop / barn window: who lives here, how much room is left, upkeep and the "make it bigger"
+## upgrade. More animals come from the animal ranch at the market.
+
+signal upgrade_requested
+signal repair_requested
+signal closed
+
+var piece: Dictionary
+var buttons := {} # for autotest: "upgrade", "repair", "close"
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var info: Dictionary = Game.PIECES[piece.kind]
+	var parts := UiKit.modal(str(info.name), 640)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	add_child(root)
+
+	var kind: String = "chicken" if piece.kind == "coop" else "cow"
+	var word: String = "hens" if kind == "chicken" else "cows"
+	var room := Game.piece_room(piece)
+	var living := Game.piece_residents(piece, false)
+	var coming := int(piece.get("incoming", 0))
+
+	var cap := HBoxContainer.new()
+	cap.add_theme_constant_override("separation", 12)
+	cap.alignment = BoxContainer.ALIGNMENT_CENTER
+	cap.add_child(UiKit.icon(kind, 44))
+	var m := UiKit.meter(living + coming, room, 260)
+	cap.add_child(m)
+	cap.add_child(UiKit.label("%d / %d %s" % [living + coming, room, word], 24))
+	body.add_child(cap)
+	if coming > 0:
+		var c := UiKit.label("%d arriving tomorrow morning" % coming, 18, UiKit.MUTED, false)
+		c.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		body.add_child(c)
+
+	var rows := VBoxContainer.new()
+	rows.add_theme_constant_override("separation", 4)
+	body.add_child(rows)
+	var prefix := "%s_%d_" % ["hen" if kind == "chicken" else "cow", int(piece.id)]
+	for id in Game.animals:
+		if not str(id).begins_with(prefix):
+			continue
+		var a: Dictionary = Game.animals[id]
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 10)
+		row.add_child(UiKit.icon(kind, 34))
+		var nl := UiKit.label(str(a.name), 22)
+		nl.custom_minimum_size.x = 180
+		row.add_child(nl)
+		var hearts := Game.hearts_of(id)
+		var hl := HBoxContainer.new()
+		hl.add_theme_constant_override("separation", 2)
+		hl.custom_minimum_size.x = 150
+		for k in 5:
+			var hi := UiKit.icon("heart", 24)
+			hi.modulate.a = 1.0 if k < hearts else 0.22
+			hl.add_child(hi)
+		row.add_child(hl)
+		row.add_child(UiKit.label("fed" if a.fed else "hungry", 18, UiKit.MUTED, false))
+		rows.add_child(row)
+
+	var note := UiKit.label("", 17, UiKit.MUTED, false)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note.custom_minimum_size.x = 560
+	body.add_child(note)
+
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	foot.add_theme_constant_override("separation", 14)
+	body.add_child(foot)
+	var notes := PackedStringArray()
+	if piece.get("repair", false):
+		var cost: Dictionary = Game.REPAIR[piece.kind]
+		var rb := UiKit.button("Repair  (%s)" % Game.cost_text(cost), "gold", 20, "build")
+		rb.disabled = Game.missing_text(cost) != ""
+		rb.pressed.connect(func(): repair_requested.emit())
+		foot.add_child(rb)
+		buttons["repair"] = rb
+		notes.append("Due for upkeep: %s only every other day until it's repaired" % ("eggs" if kind == "chicken" else "milk"))
+	var levels: Array = Game.ROOM[piece.kind]
+	if int(piece.get("level", 1)) < levels.size():
+		var ucost: Dictionary = Game.ROOM_UPGRADES[piece.kind]
+		var ub := UiKit.button("Make room for %d  (%s)" % [levels[int(piece.get("level", 1))], Game.cost_text(ucost)], "green", 20, "build")
+		ub.disabled = Game.missing_text(ucost) != "" or piece.get("repair", false)
+		ub.pressed.connect(func(): upgrade_requested.emit())
+		foot.add_child(ub)
+		buttons["upgrade"] = ub
+		notes.append("Bigger takes an hour of work and %d energy" % Game.BUILD_ENERGY)
+	notes.append("More %s at the animal ranch (market)" % word)
+	note.text = "  ·  ".join(notes)
+	var close := UiKit.button("Close", "tan", 22)
+	close.pressed.connect(func(): closed.emit())
+	foot.add_child(close)
+	buttons["close"] = close

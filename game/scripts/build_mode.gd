@@ -1115,7 +1115,8 @@ func _place_piece(t: Vector2i) -> void:
 		var next_id := 1
 		for q in pieces:
 			next_id = maxi(next_id, int(q.id) + 1)
-		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot, "built": 0, "stocked": false})
+		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot, "built": 0, "stocked": false,
+			"repair": false, "level": 1, "extra": 0, "incoming": 0})
 	else:
 		old.x = at.x
 		old.z = at.y

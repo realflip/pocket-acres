@@ -12,6 +12,7 @@ const CursorScript := preload("res://scripts/tile_cursor.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const TruckScript := preload("res://scripts/truck.gd")
 const ShedPanelScript := preload("res://scripts/shed_panel.gd")
+const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
 const AnimalsScript := preload("res://scripts/animals.gd")
@@ -958,6 +959,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "site", "id": pc.id}
 		if not pc.is_empty() and pc.kind == "shed":
 			return {"kind": "shed", "id": pc.id}
+		if not pc.is_empty() and pc.kind in ["coop", "barn"]:
+			return {"kind": "home", "id": pc.id}
 		if not pc.is_empty() and pc.get("repair", false):
 			return {"kind": "repair", "id": pc.id}
 	return {}
@@ -995,6 +998,11 @@ func _thing_prompt(t: Dictionary) -> String:
 				var miss := Game.missing_text(info.cost)
 				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
 			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+		"home":
+			var pch := _piece_by_id(t.id)
+			if pch.is_empty():
+				return ""
+			return "%s  (%d/%d %s)" % [Game.PIECES[pch.kind].name, Game.piece_residents(pch), Game.piece_room(pch), "hens" if pch.kind == "coop" else "cows"] + ("  · needs upkeep" if pch.get("repair", false) else "")
 		"shed":
 			var pcs := _piece_by_id(t.id)
 			return "Storage shed  (%d/%d)" % [Game.shed_used(), Game.shed_capacity()] + ("  · needs upkeep" if pcs.get("repair", false) else "")
@@ -1049,7 +1057,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"prop":
 			var pr := _prop_by_id(t.id)
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
-		"site", "shed", "repair":
+		"site", "shed", "repair", "home":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
@@ -1064,7 +1072,7 @@ func _interact_range(t: Dictionary) -> float:
 		"feeder": return 0.75
 		"eggs": return 0.75
 		"prop": return 0.95
-		"site", "shed", "repair":
+		"site", "shed", "repair", "home":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
@@ -1109,6 +1117,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "shed":
 		open_shed()
+		return
+	if t.kind == "home":
+		open_home(_piece_by_id(t.id))
 		return
 	if t.kind == "repair":
 		repair_piece(_piece_by_id(t.id))
@@ -1353,7 +1364,11 @@ func sleep(passed_out: bool) -> void:
 	var morning: Dictionary = plot.morning_update(new_season)
 	animals.refresh()
 	var repairs := 0
+	var arrived := 0
 	if world:
+		arrived = Game.deliver_animals()
+		if arrived > 0:
+			_sync_animals()
 		world.grow_weeds(Game.day)
 		if new_season:
 			repairs = Game.mark_repairs()
@@ -1368,6 +1383,8 @@ func sleep(passed_out: bool) -> void:
 	await get_tree().create_timer(1.6 if new_season else 0.9).timeout
 	Sfx.play("morning")
 	await hud.fade_to(0.0, title, 0.8)
+	if arrived > 0:
+		Game.toast.emit("%s arrived from the ranch!" % ("A new animal" if arrived == 1 else "%d new animals" % arrived), "chicken")
 	if repairs > 0:
 		Game.toast.emit("A new season: your buildings could use some upkeep (click them)", "build")
 	if new_season:
@@ -1702,3 +1719,44 @@ func _update_truck_blocker() -> void:
 	var c: Vector3 = truck.park_pos - fwd * (0.8 if trailer else 0.0)
 	world.nav_blockers = [[c, Vector2(2.05 if trailer else 1.25, 0.65), truck.rotation.y]]
 	world._nav_dirty = true
+
+
+# ---------- coop & barn ----------
+func open_home(p: Dictionary) -> void:
+	if p.is_empty():
+		return
+	var panel := HomePanelScript.new()
+	panel.piece = p
+	panel.closed.connect(close_panels)
+	panel.upgrade_requested.connect(func():
+		close_panels()
+		grow_home(p))
+	panel.repair_requested.connect(func():
+		close_panels()
+		repair_piece(p))
+	hud.open_modal(panel)
+	player.input_enabled = false
+
+
+## Make a coop or barn bigger: more room for animals from the ranch.
+func grow_home(p: Dictionary) -> void:
+	var levels: Array = Game.ROOM[p.kind]
+	if int(p.get("level", 1)) >= levels.size():
+		return
+	var cost: Dictionary = Game.ROOM_UPGRADES[p.kind]
+	var miss := Game.missing_text(cost)
+	if miss != "":
+		Game.toast.emit("That needs %s more" % miss, "lumber")
+		return
+	if not Game.use_energy(Game.BUILD_ENERGY):
+		Game.toast.emit("Too tired to build. Time for bed?", "bed")
+		return
+	for id in cost:
+		Game.remove_item(id, int(cost[id]))
+	await _hammer_at(world.piece_center(p), 3)
+	Game.advance_minutes(Game.BUILD_MINUTES)
+	p.level = int(p.get("level", 1)) + 1
+	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 22)
+	Sfx.play("chores_done", -2.0)
+	Game.toast.emit("The %s has room for %d now. More at the animal ranch" % [str(Game.PIECES[p.kind].name).to_lower(), Game.piece_room(p)], "chicken" if p.kind == "coop" else "cow")
+	save_game()

@@ -124,10 +124,10 @@ const TOOLS := ["hoe", "can", "sickle"]
 const CLEAR_TOOLS := ["axe", "pickaxe", "shovel", "scythe"]
 ## What it takes to clear each thing: tool, hits, and what you get when it's done.
 const CLEARING := {
-	"tree": {"tool": "axe", "hits": 3, "gives": {"lumber": 5}, "verb": "Chop", "name": "tree"},
+	"tree": {"tool": "axe", "hits": 3, "gives": {"lumber": 4}, "verb": "Chop", "name": "tree"},
 	"stump": {"tool": "shovel", "hits": 2, "gives": {"lumber": 1}, "verb": "Dig up", "name": "stump"},
-	"rock": {"tool": "pickaxe", "hits": 3, "gives": {"stone": 4}, "verb": "Break", "name": "rock"},
-	"well": {"tool": "pickaxe", "hits": 5, "gives": {"stone": 6}, "verb": "Break up", "name": "old well"},
+	"rock": {"tool": "pickaxe", "hits": 3, "gives": {"stone": 3}, "verb": "Break", "name": "rock"},
+	"well": {"tool": "pickaxe", "hits": 5, "gives": {"stone": 4}, "verb": "Break up", "name": "old well"},
 	"weed": {"tool": "scythe", "hits": 1, "gives": {}, "verb": "Cut", "name": "weeds"},
 }
 const WEEDS_MAX := 20
@@ -153,7 +153,7 @@ const START_OWNED := Rect2i(7, 7, 10, 10)
 const GATE := Vector2i(12, 16)
 const LANE_X := 12
 ## Animal pen (one per farm for now): a fenced zone you draw, with a gate, trough and feeder.
-const PEN_PRICE := 250
+const PEN_PRICE := 300
 const PEN_MIN := 3 # build tiles per side
 const PEN_MAX := 42 # build tiles in all
 ## Buildings you can place (square footprints, in build tiles). You place a blueprint, bring
@@ -162,7 +162,7 @@ const PEN_MAX := 42 # build tiles in all
 const PIECES := {
 	"coop": {"name": "Chicken coop", "size": 2, "cost": {"lumber": 20, "stone": 5}, "sessions": 2,
 		"animals": {"chicken": 2}, "rule": "Goes inside your pen. Comes with 2 hens."},
-	"barn": {"name": "Barn", "size": 3, "cost": {"lumber": 50, "stone": 20}, "sessions": 4,
+	"barn": {"name": "Barn", "size": 3, "cost": {"lumber": 60, "stone": 25}, "sessions": 4,
 		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
 	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
@@ -178,8 +178,13 @@ const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}
 const SHED_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
-const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel"]
-const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo"]
+const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel", "Peaches", "Sunny", "Ginger", "Biscuit", "Pebble", "Honey"]
+const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo", "Buttercup", "Mabel", "Rosie", "Willow"]
+## Animal ranch: what a new animal costs, and how many each building holds per level.
+const RANCH := {"chicken": {"name": "Hen", "price": 400, "home": "coop"}, "cow": {"name": "Cow", "price": 1500, "home": "barn"}}
+const ROOM := {"coop": [4, 8], "barn": [2, 4]}
+## Making a coop or barn bigger (one session of work).
+const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
 
@@ -893,7 +898,7 @@ func reset_all(mode: String = "starter") -> void:
 	day = 1
 	minutes = DAY_START
 	energy = MAX_ENERGY
-	coins = 500
+	coins = 500 if mode != "blank" else 400
 	inventory = {"seed_turnip": 15, "seed_carrot": 10}
 	cargo = {}
 	truck_capacity = 30
@@ -1000,13 +1005,19 @@ func new_layout() -> Dictionary:
 	var n := 0
 	var tries := 0
 	var o := START_OWNED
+	var start_trees := 0
+	var start_rocks := 0
 	while props.size() < 48 and tries < 3000:
 		tries += 1
 		var t := Vector2i(rng.randi_range(0, LAND_SIZE - 1), rng.randi_range(0, LAND_SIZE - 1))
 		if on_lane(t):
 			continue
-		# In your starting square: mostly a loose ring near its edges; keep the gate clear.
+		# In your starting square: just a few (4 trees, 2 rocks), near its edges; keep the gate clear.
+		var start_kind := ""
 		if o.has_point(t):
+			if start_trees >= 4 and start_rocks >= 2:
+				continue
+			start_kind = "tree" if start_trees < 4 else "rock"
 			var edge_d: int = mini(mini(t.x - o.position.x, t.y - o.position.y), mini(o.end.x - 1 - t.x, o.end.y - 1 - t.y))
 			if edge_d > 2 and rng.randf() < 0.75:
 				continue
@@ -1019,6 +1030,12 @@ func new_layout() -> Dictionary:
 			continue
 		used[key] = true
 		var kind := "tree" if rng.randf() < 0.65 else "rock"
+		if start_kind != "":
+			kind = start_kind
+			if kind == "tree":
+				start_trees += 1
+			else:
+				start_rocks += 1
 		props.append({"id": n, "kind": kind, "x": t.x, "z": t.y, "v": rng.randi_range(0, 3)})
 		n += 1
 	# Tall grass and weeds dotted about (the scythe cuts them; they grow back slowly).
@@ -1066,7 +1083,8 @@ static func _clean_layout(d) -> Dictionary:
 			# Older saves: buildings placed before blueprints existed are finished.
 			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0)),
 				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true)),
-				"repair": bool(p.get("repair", false))})
+				"repair": bool(p.get("repair", false)), "level": int(p.get("level", 1)),
+				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0))})
 	return out
 
 
@@ -1076,6 +1094,63 @@ func done_piece(kind: String) -> Dictionary:
 		if p.kind == kind and piece_done(p):
 			return p
 	return {}
+
+
+# ---------- animal ranch ----------
+## How many animals a coop / barn holds at its level (0 for anything else).
+static func piece_room(p: Dictionary) -> int:
+	if not ROOM.has(p.kind):
+		return 0
+	var levels: Array = ROOM[p.kind]
+	return int(levels[clampi(int(p.get("level", 1)) - 1, 0, levels.size() - 1)])
+
+
+## Animals living in a building now, plus those on their way.
+static func piece_residents(p: Dictionary, with_incoming := true) -> int:
+	var base := 0
+	for kind in PIECES[p.kind].animals:
+		base += int(PIECES[p.kind].animals[kind])
+	return mini(base + int(p.get("extra", 0)), piece_room(p)) + (int(p.get("incoming", 0)) if with_incoming else 0)
+
+
+## The first finished building of this kind with room for one more.
+func home_with_room(kind: String) -> Dictionary:
+	var home: String = RANCH[kind].home
+	for p in layout.get("pieces", []):
+		if p.kind == home and piece_done(p) and piece_residents(p) < piece_room(p):
+			return p
+	return {}
+
+
+## Buy an animal at the ranch: it arrives tomorrow morning. Returns "" or why not.
+func buy_animal(kind: String) -> String:
+	var info: Dictionary = RANCH[kind]
+	var home := home_with_room(kind)
+	if home.is_empty():
+		var any := false
+		for p in layout.get("pieces", []):
+			if p.kind == info.home and piece_done(p):
+				any = true
+		return ("Your %s is full" % info.home) if any else ("Build a %s first" % info.home)
+	if coins < int(info.price):
+		return "Not enough coins"
+	add_coins(-int(info.price))
+	home.incoming = int(home.get("incoming", 0)) + 1
+	return ""
+
+
+## Morning: animals bought yesterday move in. Returns how many arrived.
+func deliver_animals() -> int:
+	var n := 0
+	for p in layout.get("pieces", []):
+		var inc := int(p.get("incoming", 0))
+		if inc > 0:
+			p.extra = int(p.get("extra", 0)) + inc
+			p.incoming = 0
+			n += inc
+	if n > 0:
+		sync_blank_animals()
+	return n
 
 
 ## A new season: every finished building could use some upkeep.
@@ -1183,7 +1258,8 @@ func sync_blank_animals() -> void:
 				continue
 			var kinds: Dictionary = PIECES[p.kind].animals
 			for kind in kinds:
-				for k in int(kinds[kind]):
+				var n := mini(int(kinds[kind]) + int(p.get("extra", 0)), piece_room(p))
+				for k in n:
 					var id := "%s_%d_%d" % ["hen" if kind == "chicken" else "cow", int(p.id), k]
 					var nm: String = HEN_NAMES[hens % HEN_NAMES.size()] if kind == "chicken" else COW_NAMES[cows % COW_NAMES.size()]
 					if kind == "chicken":
@@ -1198,13 +1274,11 @@ func sync_blank_animals() -> void:
 		else:
 			out[id] = want[id]
 			out[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
-	var added := out.size() > animals.size()
+	var added := maxi(0, out.size() - animals.size())
 	animals = out
-	feeder = mini(feeder, animals.size())
-	water = mini(water, animals.size())
-	if added: # newcomers arrive with a full trough and feeder
-		feeder = animals.size()
-		water = animals.size()
+	# Newcomers bring their own share of hay and water.
+	feeder = mini(feeder + added, animals.size())
+	water = mini(water + added, animals.size())
 	if animals.is_empty():
 		eggs_waiting = 0
 

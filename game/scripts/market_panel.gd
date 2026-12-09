@@ -78,7 +78,16 @@ func _column(title: String, sub: String, sell: bool) -> Control:
 	v.add_child(UiKit.label(sub, 17, UiKit.MUTED, false))
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 6)
-	v.add_child(rows)
+	if sell:
+		v.add_child(rows)
+	else:
+		# The shop list is long (seeds, hardware, depot, ranch): it scrolls.
+		var sc := ScrollContainer.new()
+		sc.custom_minimum_size = Vector2(0, 420)
+		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		sc.add_child(rows)
+		v.add_child(sc)
 	if sell:
 		_sell_rows = rows
 		var all := UiKit.button("Sell everything", "gold", 22, "coin")
@@ -141,6 +150,10 @@ func _refresh() -> void:
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
 		shop.append("-depot")
 		shop.append("*truck")
+	if Game.is_blank():
+		shop.append("-ranch")
+		for k in Game.RANCH:
+			shop.append("@" + k)
 	for id in shop:
 		if id == "-hardware":
 			var hh := HBoxContainer.new()
@@ -162,6 +175,17 @@ func _refresh() -> void:
 			continue
 		if id == "*truck":
 			_truck_row()
+			continue
+		if id == "-ranch":
+			var rh := HBoxContainer.new()
+			rh.add_theme_constant_override("separation", 8)
+			rh.add_child(UiKit.icon("cow", 30))
+			rh.add_child(UiKit.label("Animal ranch", 22))
+			rh.add_child(UiKit.label("  arrive tomorrow morning", 16, UiKit.MUTED, false))
+			_buy_rows.add_child(rh)
+			continue
+		if id.begins_with("@"):
+			_animal_row(id.substr(1))
 			continue
 		var price: int = Game.ITEMS[id].buy
 		var row := HBoxContainer.new()
@@ -263,4 +287,44 @@ func _truck_row() -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["truck_upgrade"] = b
+	_buy_rows.add_child(row)
+
+
+func _animal_row(kind: String) -> void:
+	var info: Dictionary = Game.RANCH[kind]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.icon(kind, 38))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.add_child(UiKit.label(info.name, 21))
+	var home := Game.home_with_room(kind)
+	var room_text := ""
+	if home.is_empty():
+		var any := false
+		for p in Game.layout.get("pieces", []):
+			if p.kind == info.home and Game.piece_done(p):
+				any = true
+		room_text = ("Your %s is full" % info.home) if any else ("Needs a %s" % info.home)
+	else:
+		room_text = "Room in your %s: %d" % [info.home, Game.piece_room(home) - Game.piece_residents(home)]
+	v.add_child(UiKit.label(room_text, 15, UiKit.MUTED, false))
+	v.custom_minimum_size.x = 260
+	row.add_child(v)
+	var pl := UiKit.label("%d" % info.price, 19, UiKit.MUTED, false)
+	pl.custom_minimum_size.x = 70
+	row.add_child(pl)
+	var b := UiKit.button("Buy", "green", 18)
+	b.disabled = home.is_empty() or Game.coins < int(info.price)
+	b.pressed.connect(func():
+		var why := Game.buy_animal(kind)
+		if why == "":
+			spent += int(info.price)
+			Game.toast.emit("A new %s arrives tomorrow morning" % str(info.name).to_lower(), kind)
+			Sfx.play("moo" if kind == "cow" else "cluck", -4.0)
+		else:
+			Game.toast.emit(why, kind)
+		_refresh())
+	row.add_child(b)
+	buttons["animal:" + kind] = b
 	_buy_rows.add_child(row)
