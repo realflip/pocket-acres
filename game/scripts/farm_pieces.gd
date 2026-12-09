@@ -470,6 +470,85 @@ static func greenhouse() -> Node3D:
 	return root
 
 
+## Preserves jar (1 x 1): a big glass jar with a checked cloth lid on a little wooden bench.
+static func preserves() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Preserves"
+	var wood := mat("a8754a")
+	_box(root, Vector3(0.8, 0.06, 0.6), Vector3(0, 0.32, 0), wood)
+	for sx in [-0.34, 0.34]:
+		for sz in [-0.24, 0.24]:
+			_box(root, Vector3(0.06, 0.32, 0.06), Vector3(sx, 0.16, sz), wood)
+	var glass := StandardMaterial3D.new()
+	glass.albedo_color = Color(0.85, 0.95, 0.9, 0.45)
+	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass.roughness = 0.1
+	_cyl(root, 0.2, 0.22, 0.42, Vector3(-0.08, 0.56, 0), mat("d9653b", 0.7)) # what's inside
+	_cyl(root, 0.24, 0.25, 0.5, Vector3(-0.08, 0.6, 0), glass)
+	_cyl(root, 0.27, 0.27, 0.06, Vector3(-0.08, 0.87, 0), mat("e2574c", 0.8)) # cloth lid
+	_cyl(root, 0.255, 0.255, 0.03, Vector3(-0.08, 0.83, 0), mat("f6f1e7", 0.8))
+	for k in 2: # little jars waiting
+		_cyl(root, 0.06, 0.065, 0.13, Vector3(0.24, 0.42, -0.12 + k * 0.2), mat("f2c94c", 0.5))
+		_cyl(root, 0.065, 0.065, 0.03, Vector3(0.24, 0.5, -0.12 + k * 0.2), mat("e2574c", 0.8))
+	_body(root, Vector3(0.8, 0.9, 0.6), Vector3(0, 0.45, 0))
+	return root
+
+
+## Mill (2 x 2): a round stone tower with a cap and four canvas sails.
+static func mill() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Mill"
+	var stone := mat("d8cfc0", 0.95)
+	_cyl(root, 0.62, 0.78, 1.6, Vector3(0, 0.8, 0), stone)
+	for k in 3:
+		_cyl(root, 0.64 + (2 - k) * 0.05, 0.64 + (2 - k) * 0.05, 0.05, Vector3(0, 0.4 + k * 0.5, 0), mat("b9ae9c", 0.95))
+	var cap := MeshInstance3D.new()
+	var cm := CylinderMesh.new()
+	cm.top_radius = 0.05
+	cm.bottom_radius = 0.72
+	cm.height = 0.6
+	cap.mesh = cm
+	cap.material_override = mat("7a4a35")
+	cap.position = Vector3(0, 1.9, 0)
+	root.add_child(cap)
+	_box(root, Vector3(0.42, 0.66, 0.06), Vector3(0, 0.35, 0.72), mat("8a5a36")) # door
+	_window(root, Vector3(0, 1.2, 0.66), 0.24, 0.24, mat("f4ecdc"))
+	# Sails on the front, tilted.
+	var hub := Node3D.new()
+	hub.position = Vector3(0, 1.75, 0.78)
+	hub.rotation.z = 0.35
+	root.add_child(hub)
+	_cyl(hub, 0.08, 0.08, 0.16, Vector3.ZERO, mat("5a3a22")).rotation.x = PI / 2.0
+	for k in 4:
+		var arm := Node3D.new()
+		arm.rotation.z = k * PI / 2.0
+		hub.add_child(arm)
+		_box(arm, Vector3(0.05, 1.0, 0.04), Vector3(0, 0.55, 0.02), mat("8a5a36"))
+		_box(arm, Vector3(0.22, 0.78, 0.02), Vector3(0.12, 0.6, 0.04), mat("f3ead8", 0.8))
+	_box(root, Vector3(0.5, 0.3, 0.3), Vector3(0.75, 0.15, 0.5), mat("e8d6a4")) # flour sacks
+	_body(root, Vector3(1.5, 1.6, 1.5), Vector3(0, 0.8, 0))
+	return root
+
+
+## Cheese press (1 x 1): a wooden frame with a big screw and a wheel, a round of cheese below.
+static func press() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Press"
+	var wood := mat("9a6a40")
+	_box(root, Vector3(0.7, 0.1, 0.6), Vector3(0, 0.05, 0), wood)
+	for sx in [-0.28, 0.28]:
+		_box(root, Vector3(0.08, 0.95, 0.12), Vector3(sx, 0.5, 0), wood)
+	_box(root, Vector3(0.7, 0.1, 0.16), Vector3(0, 0.98, 0), wood)
+	_cyl(root, 0.03, 0.03, 0.55, Vector3(0, 0.75, 0), mat("6b6b6b", 0.4)) # screw
+	var wheel := _cyl(root, 0.18, 0.18, 0.03, Vector3(0, 1.08, 0), mat("6b6b6b", 0.4))
+	wheel.rotation.x = 0.0
+	_box(root, Vector3(0.4, 0.05, 0.3), Vector3(0, 0.46, 0), wood) # plate
+	_cyl(root, 0.16, 0.16, 0.18, Vector3(0, 0.2, 0), mat("f2d36b", 0.6)) # cheese
+	_cyl(root, 0.12, 0.12, 0.1, Vector3(0.24, 0.1, 0.2), mat("f2d36b", 0.6))
+	_body(root, Vector3(0.7, 1.0, 0.6), Vector3(0, 0.5, 0))
+	return root
+
+
 ## A field sprinkler on a short pipe (quality: a bigger head with four nozzles). Fits a crop tile.
 static func sprinkler(quality: bool) -> Node3D:
 	var root := Node3D.new()

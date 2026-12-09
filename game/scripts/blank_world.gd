@@ -1125,6 +1125,8 @@ func refresh_pieces() -> void:
 			n = _site(p, n)
 		elif p.get("repair", false):
 			_add_repair_sign(n, p)
+		elif Game.MACHINES.has(p.kind) and not p.get("job", {}).is_empty():
+			_add_machine_sign(n, p)
 		n.position = piece_center(p)
 		n.rotation.y = p.rot
 		add_child(n)
@@ -1306,7 +1308,8 @@ func _build_nav() -> void:
 				var o: Vector3 = (w[0] as Vector3).rotated(Vector3.UP, p.rot)
 				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
 			continue
-		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
+		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66),
+			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
 	var parts := pen_parts()
@@ -1565,7 +1568,28 @@ static func _piece_model(kind: String) -> Node3D:
 		"shed": return FarmPieces.shed()
 		"silo": return FarmPieces.silo()
 		"greenhouse": return FarmPieces.greenhouse()
+		"preserves": return FarmPieces.preserves()
+		"mill": return FarmPieces.mill()
+		"press": return FarmPieces.press()
 	return FarmPieces.barn()
+
+
+## A machine at work: "Ready tomorrow", or "Ready!" with what's inside.
+func _add_machine_sign(n: Node3D, p: Dictionary) -> void:
+	var lb := Label3D.new()
+	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lb.font = UiKit.font(true)
+	lb.font_size = 46
+	lb.pixel_size = 0.005
+	lb.outline_size = 12
+	var ready := Game.machine_ready(p)
+	lb.outline_modulate = Color("3f8f2e") if ready else Color("8a5a36")
+	lb.modulate = Color("fff7e8")
+	lb.no_depth_test = true
+	var j: Dictionary = p.job
+	lb.text = ("Ready! %d %s" % [j.n, Game.item_name(Game.machine_output(p.kind, j["in"]))]) if ready else "Working…\nready tomorrow"
+	lb.position = Vector3(0, _model_top(n) + 0.35, 0)
+	n.add_child(lb)
 
 
 ## Upkeep due: a sign over the building and a loose plank leaning on it.

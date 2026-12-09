@@ -15,6 +15,7 @@ const ShedPanelScript := preload("res://scripts/shed_panel.gd")
 const HousePanelScript := preload("res://scripts/house_panel.gd")
 const TractorScript := preload("res://scripts/tractor.gd")
 const TractorPanelScript := preload("res://scripts/tractor_panel.gd")
+const MachinePanelScript := preload("res://scripts/machine_panel.gd")
 var tractor_node: Node3D # the parked tractor (null while you ride it, or if you have none)
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
@@ -992,6 +993,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "home", "id": pc.id}
 		if not pc.is_empty() and pc.kind == "silo":
 			return {"kind": "silo", "id": pc.id}
+		if not pc.is_empty() and Game.MACHINES.has(pc.kind):
+			return {"kind": "machine", "id": pc.id}
 		if not pc.is_empty() and pc.get("repair", false):
 			return {"kind": "repair", "id": pc.id}
 		# The house itself (not its doorstep, which means "go to bed").
@@ -1034,6 +1037,16 @@ func _thing_prompt(t: Dictionary) -> String:
 				var miss := Game.missing_text(info.cost)
 				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
 			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+		"machine":
+			var pm := _piece_by_id(t.id)
+			if pm.is_empty():
+				return ""
+			var mn: String = Game.PIECES[pm.kind].name
+			var jb: Dictionary = pm.get("job", {})
+			if jb.is_empty():
+				return mn + "  · put something in"
+			var outn := Game.item_name(Game.machine_output(pm.kind, jb["in"]))
+			return ("%s  · take %d %s" % [mn, jb.n, outn]) if Game.machine_ready(pm) else ("%s  · %d %s ready tomorrow" % [mn, jb.n, outn])
 		"tractor":
 			var att: String = Game.tractor.get("att", "")
 			return "Tractor%s  (fuel %d/%d)" % ["" if att == "" else " · " + str(Game.ATTACHMENTS[att].name).to_lower(), Game.tractor.fuel, Game.TRACTOR.tank]
@@ -1111,7 +1124,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 			return house_door
 		"tractor":
 			return tractor_node.position if tractor_node else player.global_position
-		"site", "shed", "repair", "home", "silo":
+		"site", "shed", "repair", "home", "silo", "machine":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
@@ -1130,7 +1143,7 @@ func _interact_range(t: Dictionary) -> float:
 			return SLEEP_RANGE
 		"tractor":
 			return 1.05
-		"site", "shed", "repair", "home", "silo":
+		"site", "shed", "repair", "home", "silo", "machine":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
@@ -1184,6 +1197,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "tractor":
 		open_tractor()
+		return
+	if t.kind == "machine":
+		use_machine(_piece_by_id(t.id))
 		return
 	if t.kind == "home":
 		open_home(_piece_by_id(t.id))
@@ -1457,6 +1473,8 @@ func sleep(passed_out: bool) -> void:
 		if arrived > 0:
 			_sync_animals()
 		world.grow_weeds(Game.day)
+		world.refresh_pieces() # machine signs: "Ready!"
+		main_season_adopt()
 		if new_season:
 			repairs = Game.mark_repairs()
 			world.refresh_pieces()
@@ -1700,6 +1718,31 @@ func main_season_adopt() -> void:
 
 
 # ---------- storage shed & upkeep ----------
+# ---------- machines ----------
+func use_machine(p: Dictionary) -> void:
+	if p.is_empty():
+		return
+	if Game.machine_ready(p):
+		var out := Game.machine_output(p.kind, p.job["in"])
+		var n := Game.machine_collect(p)
+		if n > 0:
+			player.do_action(world.piece_center(p))
+			Sfx.play("harvest", -2.0)
+			Vfx.float_text(self, world.piece_center(p) + Vector3(0, 0.8, 0), "+%d %s" % [n, Game.item_name(out)])
+			world.refresh_pieces()
+			main_season_adopt()
+			save_game()
+		return
+	var panel := MachinePanelScript.new()
+	panel.piece = p
+	panel.closed.connect(func():
+		close_panels()
+		world.refresh_pieces()
+		main_season_adopt())
+	hud.open_modal(panel)
+	player.input_enabled = false
+
+
 # ---------- tractor ----------
 ## Put the parked tractor where Game.tractor says (placing a new one by the truck stop).
 func refresh_tractor() -> void:

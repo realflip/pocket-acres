@@ -18,6 +18,9 @@ var TOOLS: Array = [
 	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk and hay in it. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
 	["greenhouse", "greenhouse", "Greenhouse", "Greenhouse blueprint (4 × 4): anywhere on your land. Build it yourself (%s, %d sessions); any crop grows inside in any season. Unlocks in autumn of your first year. Glass is at the hardware store." % [Game.cost_text(Game.PIECES.greenhouse.cost), Game.PIECES.greenhouse.sessions]],
 	["silo", "silo", "Silo", "Silo blueprint: anywhere on your land. Build it yourself (%s, %d sessions). Holds %d hay and tops up the hay feeder every night." % [Game.cost_text(Game.PIECES.silo.cost), Game.PIECES.silo.sessions, Game.SILO_CAP]],
+	["preserves", "preserves", "Preserves jar", "Preserves jar (%d coins, paid when you place it): %s" % [Game.PIECES.preserves.price, Game.PIECES.preserves.rule]],
+	["mill", "mill", "Mill", "Mill (%d coins, paid when you place it): %s" % [Game.PIECES.mill.price, Game.PIECES.mill.rule]],
+	["press", "press", "Cheese press", "Cheese press (%d coins, paid when you place it): %s" % [Game.PIECES.press.price, Game.PIECES.press.rule]],
 	["barn", "barn", "Barn", "Barn blueprint: place it against your pen with the door opening into it, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
@@ -34,7 +37,7 @@ var _moving_id := -1 # a placed building picked up to move
 var _remove_id := -1 # a building Erase will take down on the next click
 var _remove_press := -1
 var _press_n := 0
-const PIECE_MAX := {"coop": 3, "barn": 1, "shed": 1, "silo": 1, "greenhouse": 1}
+const PIECE_MAX := {"coop": 3, "barn": 1, "shed": 1, "silo": 1, "greenhouse": 1, "preserves": 4, "mill": 1, "press": 2}
 
 var _layer: CanvasLayer
 var _title: Label
@@ -327,7 +330,7 @@ func _refresh_ui() -> void:
 	_done_btn.disabled = not _can_finish()
 	var res: Label = _layer.find_child("Resources", true, false)
 	res.text = "Lumber %d  ·  Stone %d  ·  Energy %d" % [Game.count("lumber"), Game.count("stone"), Game.energy]
-	_ok_btn.visible = (tool in ["house", "coop", "barn", "shed", "silo", "greenhouse"] and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
+	_ok_btn.visible = (tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"] and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
 	_cancel_btn.visible = _ok_btn.visible
 	if tool == "land" and _pending_parcel >= 0:
 		var pc: Dictionary = Game.parcels()[_pending_parcel]
@@ -336,7 +339,7 @@ func _refresh_ui() -> void:
 	else:
 		_ok_btn.text = "Place"
 		_ok_btn.disabled = false
-	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse"]
+	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"]
 	_update_field_handles()
 
 
@@ -424,7 +427,7 @@ func _update_hover() -> void:
 		_cursor_mat.albedo_color = Color(0.5, 0.95, 0.5, 0.45) if ok else Color(1.0, 0.4, 0.35, 0.45)
 	if tool == "house" and _pending == Vector2i(-1, -1):
 		_show_house_ghost(t)
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse"] and _pending == Vector2i(-1, -1):
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"] and _pending == Vector2i(-1, -1):
 		_show_piece_ghost(t)
 
 
@@ -461,7 +464,7 @@ func _press(t: Vector2i) -> void:
 				_move_from = t
 			elif _drag_corner < 0 and not _zone().is_empty():
 				_say("Drag a yellow corner to resize your %s, or its middle to move it." % tool)
-		"coop", "barn", "shed", "silo", "greenhouse":
+		"coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press":
 			if not Game.on_land(t):
 				return
 			if _moving_id < 0:
@@ -493,7 +496,7 @@ func _drag_to(t: Vector2i) -> void:
 				_show_house_ghost(t)
 		"field", "pen":
 			_show_field_preview(_field_rect_for_drag(t))
-		"coop", "barn", "shed", "silo", "greenhouse":
+		"coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press":
 			if main.touch.enabled and Game.on_land(t):
 				_pending = t
 				_show_piece_ghost(t)
@@ -513,7 +516,7 @@ func _release(t: Vector2i) -> void:
 
 # ---------- cabin ----------
 func rotate_house() -> void:
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse"]:
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"]:
 		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
 		_show_piece_ghost(_pending if _pending != Vector2i(-1, -1) else _hover)
 		Sfx.play("select", -6.0)
@@ -602,7 +605,7 @@ func _confirm_pending() -> void:
 		return
 	if _pending == Vector2i(-1, -1):
 		return
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse"]:
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"]:
 		var why := _piece_problem(tool, _piece_origin(tool, _pending), piece_rot)
 		if why != "":
 			_say(why)
@@ -646,7 +649,7 @@ func _tile_action_ok(t: Vector2i) -> bool:
 		"road", "path":
 			return what in ["", "road", "path"] or (what == "stop" and tool == "road") or _clearable(what)
 		"erase":
-			return what in ["road", "path", "coop", "barn", "shed", "silo", "greenhouse"] or _clearable(what)
+			return what in ["road", "path", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"] or _clearable(what)
 		"stop":
 			return what == "road" and world.road_route(t).size() > 0
 		"clear":
@@ -675,7 +678,7 @@ func _paint(t: Vector2i) -> void:
 			main.layout_changed()
 			_refresh_ui()
 			return
-		if what in ["coop", "barn", "shed", "silo", "greenhouse"]:
+		if what in ["coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"]:
 			_take_down(world.piece_at(t))
 			return
 		if roads.has(key):
@@ -1026,7 +1029,7 @@ func _count_kind(kind: String) -> int:
 
 ## Is piece p OK with this pen and these pieces? `ignore` = tiles we don't count as in the way.
 func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) -> String:
-	if p.kind in ["shed", "silo", "greenhouse"]:
+	if p.kind in ["shed", "silo", "greenhouse", "preserves", "mill", "press"]:
 		var socc: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)), false)
 		for t in world.piece_tiles(p):
 			if not Game.owned(t):
@@ -1077,6 +1080,10 @@ func _piece_problem(kind: String, at: Vector2i, rot: float) -> String:
 	var old := _existing_piece(kind)
 	if old.is_empty() and kind == "greenhouse" and not Game.greenhouse_unlocked():
 		return "The greenhouse unlocks in autumn of your first year."
+	if old.is_empty() and kind == "press" and Game.done_piece("barn").is_empty():
+		return "The cheese press needs milk: build a barn first."
+	if old.is_empty() and Game.PIECES[kind].has("price") and Game.coins < int(Game.PIECES[kind].price):
+		return "The %s costs %d coins." % [str(Game.PIECES[kind].name).to_lower(), Game.PIECES[kind].price]
 	if old.is_empty() and _count_kind(kind) >= int(PIECE_MAX.get(kind, 1)):
 		var nm := str(Game.PIECES[kind].name).to_lower()
 		return ("You have %d %ss, the most for now." % [PIECE_MAX[kind], nm] if PIECE_MAX[kind] > 1 else "You have a %s already." % nm) + " Click one to pick it up and move it."
@@ -1112,7 +1119,10 @@ func _show_piece_ghost(t: Vector2i) -> void:
 		_say(why)
 	elif _existing_piece(tool).is_empty():
 		var cl := _clear_tiles(world.piece_tiles({"kind": tool, "x": at.x, "z": at.y}), false)
-		_say("%s blueprint: needs %s and %d building sessions." % [Game.PIECES[tool].name, Game.cost_text(Game.PIECES[tool].cost), Game.PIECES[tool].sessions] + ("  " + cl if cl != "" else ""))
+		if Game.PIECES[tool].has("price"):
+			_say("%s: %d coins." % [Game.PIECES[tool].name, Game.PIECES[tool].price] + ("  " + cl if cl != "" else ""))
+		else:
+			_say("%s blueprint: needs %s and %d building sessions." % [Game.PIECES[tool].name, Game.cost_text(Game.PIECES[tool].cost), Game.PIECES[tool].sessions] + ("  " + cl if cl != "" else ""))
 	else:
 		_say("Move your %s here." % Game.PIECES[tool].name.to_lower())
 
@@ -1128,7 +1138,9 @@ func _place_piece(t: Vector2i) -> void:
 		for q in pieces:
 			next_id = maxi(next_id, int(q.id) + 1)
 		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot, "built": 0, "stocked": false,
-			"repair": false, "level": 1, "extra": 0, "incoming": 0})
+			"repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}})
+		if Game.PIECES[kind].has("price"):
+			Game.add_coins(-int(Game.PIECES[kind].price))
 	else:
 		old.x = at.x
 		old.z = at.y
@@ -1143,7 +1155,9 @@ func _place_piece(t: Vector2i) -> void:
 	Vfx.dust(world, c, 20)
 	Sfx.play("door", -2.0)
 	main.layout_changed()
-	if old.is_empty():
+	if old.is_empty() and Game.PIECES[kind].has("price"):
+		_say("Your %s is ready to use: click it to put things in." % str(Game.PIECES[kind].name).to_lower())
+	elif old.is_empty():
 		_say("Blueprint placed! Bring %s, then click the site to start building (%d sessions)." % [Game.cost_text(Game.PIECES[kind].cost), Game.PIECES[kind].sessions])
 	else:
 		_say("Moved.")
@@ -1222,13 +1236,18 @@ func _take_down(p: Dictionary) -> void:
 		_say("Empty the shed first (%d things inside)." % Game.shed_used())
 		Sfx.play("error", -6.0)
 		return
+	if not p.get("job", {}).is_empty():
+		_say("Take what's in the %s out first." % nm)
+		Sfx.play("error", -6.0)
+		return
 	var back := {}
+	var back_coins: int = int(info.get("price", 0)) / 2
 	if Game.piece_done(p):
 		for id in info.cost:
 			back[id] = ceili(int(info.cost[id]) / 2.0)
 	elif p.get("stocked", false):
 		back = (info.cost as Dictionary).duplicate()
-	var back_text := Game.cost_text(back) if not back.is_empty() else "nothing back"
+	var back_text := Game.cost_text(back) if not back.is_empty() else ("%d coins" % back_coins if back_coins > 0 else "nothing back")
 	var animals := ""
 	if Game.piece_done(p) and not (info.animals as Dictionary).is_empty():
 		animals = " Its animals go back to the ranch."
@@ -1243,6 +1262,8 @@ func _take_down(p: Dictionary) -> void:
 	_remove_id = -1
 	for id in back:
 		Game.add_item(id, int(back[id]))
+	if back_coins > 0:
+		Game.add_coins(back_coins)
 	if p.kind == "shed":
 		Game.shed_level = 1
 	Game.layout.pieces = Game.layout.pieces.filter(func(q): return int(q.id) != int(p.id))

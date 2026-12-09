@@ -76,6 +76,15 @@ const ITEMS := {
 	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
+	"jar_turnip": {"name": "Turnip Pickles", "sell": 90, "desc": "From the preserves jar: worth about twice the fresh turnip."},
+	"jar_carrot": {"name": "Carrot Pickles", "sell": 120, "desc": "From the preserves jar: worth about twice the fresh carrot."},
+	"jar_potato": {"name": "Potato Relish", "sell": 160, "desc": "From the preserves jar: worth about twice the fresh potato."},
+	"jar_corn": {"name": "Corn Relish", "sell": 110, "desc": "From the preserves jar: worth about twice the fresh corn."},
+	"jar_tomato": {"name": "Tomato Sauce", "sell": 90, "desc": "From the preserves jar: worth about twice the fresh tomato."},
+	"jar_melon": {"name": "Melon Jam", "sell": 520, "desc": "From the preserves jar: worth about twice the fresh melon."},
+	"jar_pumpkin": {"name": "Pumpkin Butter", "sell": 260, "desc": "From the preserves jar: worth about twice the fresh pumpkin."},
+	"flour": {"name": "Flour", "sell": 80, "desc": "Milled from wheat. Bakers pay well for it."},
+	"cheese": {"name": "Cheese", "sell": 130, "desc": "Pressed from milk. Worth far more than the milk."},
 	"sprinkler": {"name": "Sprinkler", "buy": 800, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
 	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 2000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
 	"fuel": {"name": "Fuel Can", "buy": 30, "desc": "25 fuel for the tractor. Click the parked tractor to fill it up."},
@@ -170,7 +179,8 @@ const TRUCK_UPGRADES := [
 ]
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
 const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
-const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
+const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk",
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
 const MATERIALS := ["lumber", "stone", "glass", "fuel"] # don't count toward what you carry
@@ -200,6 +210,19 @@ const PIECES := {
 		"animals": {}, "rule": "Anywhere on your land. Any crop grows inside in any season, winter too. Unlocks in autumn of your first year."},
 	"silo": {"name": "Silo", "size": 2, "cost": {"lumber": 30, "stone": 40}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Holds 100 hay and tops up the feeder every night."},
+	# Machines: bought with coins when you place them (no building sessions).
+	"preserves": {"name": "Preserves jar", "size": 1, "cost": {}, "price": 1200, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Put in up to 5 of a crop; jars of pickles, relish, sauce or jam are ready the next morning."},
+	"mill": {"name": "Mill", "size": 2, "cost": {}, "price": 2500, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Put in up to 10 wheat; flour is ready the next morning."},
+	"press": {"name": "Cheese press", "size": 1, "cost": {}, "price": 1800, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land, once you have a barn. Put in up to 5 milk; cheese is ready the next morning."},
+}
+## What each machine takes, makes, and how many at a time.
+const MACHINES := {
+	"preserves": {"in": ["turnip", "carrot", "potato", "corn", "tomato", "melon", "pumpkin"], "batch": 5},
+	"mill": {"in": ["wheat"], "batch": 10},
+	"press": {"in": ["milk"], "batch": 5},
 }
 ## Seasonal upkeep: what a repair takes. Until it's done the building works at half strength
 ## (hens lay and cows give milk every other day; the shed holds half). Never falls down.
@@ -209,7 +232,8 @@ const REPAIR_MINUTES := 30
 ## Storage shed: what it holds at each level, and what the next level takes.
 const SHED_CAPS := [50, 100, 200]
 const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
-const SHED_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay"]
+const SHED_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay",
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
 const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel", "Peaches", "Sunny", "Ginger", "Biscuit", "Pebble", "Honey"]
@@ -1520,6 +1544,50 @@ static func piece_done(p: Dictionary) -> bool:
 
 
 ## "20 lumber, 5 stone"
+# ---------- machines ----------
+static func machine_output(kind: String, input: String) -> String:
+	match kind:
+		"preserves": return "jar_" + input
+		"mill": return "flour"
+		"press": return "cheese"
+	return ""
+
+
+## Put up to the batch size of an item in. Returns how many went in.
+func machine_load(p: Dictionary, input: String) -> int:
+	var m: Dictionary = MACHINES.get(p.kind, {})
+	if m.is_empty() or not input in m["in"] or not p.get("job", {}).is_empty():
+		return 0
+	var n := mini(count(input), int(m.batch))
+	if n <= 0:
+		return 0
+	remove_item(input, n)
+	p["job"] = {"in": input, "n": n, "ready": day + 1}
+	return n
+
+
+func machine_ready(p: Dictionary) -> bool:
+	var j: Dictionary = p.get("job", {})
+	return not j.is_empty() and day >= int(j.ready)
+
+
+## Take finished goods (as many as you can carry). Returns how many you took.
+func machine_collect(p: Dictionary) -> int:
+	if not machine_ready(p):
+		return 0
+	var j: Dictionary = p.job
+	var out := machine_output(p.kind, j["in"])
+	var n := mini(int(j.n), carry_room())
+	if n <= 0:
+		toast.emit(can_carry(out, 1), "wheelbarrow")
+		return 0
+	add_item(out, n)
+	j.n = int(j.n) - n
+	if int(j.n) <= 0:
+		p["job"] = {}
+	return n
+
+
 static func cost_text(cost: Dictionary) -> String:
 	var parts := PackedStringArray()
 	for id in cost:

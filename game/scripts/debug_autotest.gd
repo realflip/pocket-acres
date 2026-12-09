@@ -879,6 +879,7 @@ func _run_build() -> void:
 	await _test_greenhouse(b)
 	await _test_house()
 	await _test_tractor()
+	await _test_machines(b)
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1528,6 +1529,64 @@ func _test_tractor() -> void:
 	_log("hopper to truck: moved=%d cargo %d -> %d" % [Game.hopper_to_truck(), cg, Game.cargo_used()])
 	Game.add_item("fuel", 2)
 	_log("refuel: cans=%d fuel=%d" % [Game.refuel_tractor(), Game.tractor.fuel])
+
+
+## Machines: place a preserves jar, a mill and a cheese press; fill them; collect next morning.
+func _test_machines(b) -> void:
+	Game.add_coins(1200 + 2500 + 1800)
+	if not b.active:
+		b.enter()
+	var placed := []
+	for kind in ["preserves", "mill", "press"]:
+		b.select_tool(kind)
+		b.piece_rot = 0.0
+		await _frames(2)
+		var spot := Vector2i(-1, -1)
+		var best := 1e9
+		for j in range(0, Game.LAND_SIZE):
+			for i in range(0, Game.LAND_SIZE):
+				var at: Vector2i = b._piece_origin(kind, Vector2i(i, j))
+				if b._piece_problem(kind, at, 0.0) == "":
+					var d := Vector2(i - 12, j - 10).length()
+					if d < best:
+						best = d
+						spot = Vector2i(i, j)
+		var c0 := Game.coins
+		if spot.x >= 0:
+			b._show_piece_ghost(spot)
+			b._place_piece(spot)
+		_log("machine %s at %s: '%s' coins -%d" % [kind, spot, b._status.text, c0 - Game.coins])
+	b.exit()
+	await _frames(10)
+	Game.add_item("turnip", 6)
+	Game.add_item("wheat", 12)
+	Game.add_item("milk", 3)
+	for p in Game.layout.pieces:
+		if Game.MACHINES.has(p.kind):
+			var input: String = {"preserves": "turnip", "mill": "wheat", "press": "milk"}[p.kind]
+			var th: Dictionary = main._thing_at(main.world.piece_center(p))
+			_log("%s: thing=%s prompt='%s' loaded=%d job=%s" % [p.kind, th.get("kind", ""), main._thing_prompt(th) if not th.is_empty() else "", Game.machine_load(p, input), p.job])
+			placed.append(p)
+	main.world.refresh_pieces()
+	if not placed.is_empty():
+		_focus(main.world.piece_center(placed[0]), 6.0)
+		await _frames(20)
+		await _shot("b29_machines_working")
+	Game.day += 1
+	main.world.refresh_pieces()
+	await _frames(5)
+	if not placed.is_empty():
+		await _shot("b30_machines_ready")
+	main.camera.target = main.player
+	# Make room to carry them.
+	for id in ["turnip", "carrot", "potato", "tomato", "egg", "milk", "wheat"]:
+		Game.inventory.erase(id)
+	for p in placed:
+		var out := Game.machine_output(p.kind, p.job["in"])
+		main.use_machine(p)
+		await _frames(3)
+		_log("collected from %s: %s=%d job=%s" % [p.kind, out, Game.count(out), p.job])
+	Game.day -= 1
 
 
 func _wait_walk() -> void:
