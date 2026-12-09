@@ -60,7 +60,7 @@ func _build_steps() -> void:
 			"target": func() -> Vector3: return main.animals.position_of(main.animals.critters.keys()[0]) if not main.animals.critters.is_empty() else main.player.global_position,
 			"focus": true, "done": "pet", "n": 1},
 		{"title": "Your farm truck",
-			"text": "Load your harvest into the truck, then drive to the village market (8 AM - 5 PM) to sell it and buy seeds. %s the truck to look inside." % main.click_word(),
+			"text": "When your crops are ripe, you'll load them into the truck and drive to the village market (8 AM - 5 PM) to sell them and buy seeds. For now, %s the truck to have a look inside." % main.click_word().to_lower(),
 			"target": func() -> Vector3: return main.truck.position, "focus": true, "done": "open_truck", "n": 1},
 		{"title": "Visiting hours", "hana": true,
 			"text": _hana_text,
