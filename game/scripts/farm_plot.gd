@@ -224,13 +224,13 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			harvested.emit(t, item_id)
 			Game.chore_event("harvest")
 		"till":
-			if not free and not Game.use_energy(Game.ITEMS.hoe.energy):
+			if not free and not Game.use_energy(Game.tool_energy("hoe")):
 				return ""
 			d.tilled = true
 			d.watered = Game.is_wet() # rain keeps fresh soil wet too
 			Game.chore_event("till")
 		"water":
-			if not free and not Game.use_energy(Game.ITEMS.can.energy):
+			if not free and not Game.use_energy(Game.tool_energy("can")):
 				return ""
 			d.watered = true
 			if d.crop != "":

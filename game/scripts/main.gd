@@ -1191,7 +1191,7 @@ func _do_interact(t: Dictionary) -> void:
 			else:
 				var n := Game.barrow_load_count()
 				barrow.grab()
-				Game.toast.emit(("Pushing the wheelbarrow with %d thing%s in it" % [n, "" if n == 1 else "s"]) if n > 0 else ("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.BARROW_CAPACITY), "wheelbarrow")
+				Game.toast.emit(("Pushing the wheelbarrow with %d thing%s in it" % [n, "" if n == 1 else "s"]) if n > 0 else ("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.barrow_capacity()), "wheelbarrow")
 			return
 		"water":
 			player.do_action(animals.TROUGH)
@@ -1746,8 +1746,16 @@ func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
 			behind += 1
 	if behind > ahead:
 		d = -d
-	for k in range(1, Game.COPPER_REACH + 1):
-		var t2 := t + d * k
+	var extra: Array[Vector2i] = []
+	if Game.tool_level(item) >= 2: # iron: the 3 x 3 square
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				if dx != 0 or dy != 0:
+					extra.append(t + Vector2i(dx, dy))
+	else:
+		for k in range(1, Game.COPPER_REACH + 1):
+			extra.append(t + d * k)
+	for t2 in extra:
 		if not plot.has_tile(t2) or plot.action_for(t2, item) != done:
 			continue
 		if plot.use_item(t2, item, true) == done:

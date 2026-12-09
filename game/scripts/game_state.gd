@@ -134,9 +134,16 @@ const CLEARING := {
 	"weed": {"tool": "scythe", "hits": 1, "gives": {}, "verb": "Cut", "name": "weeds"},
 }
 const WEEDS_MAX := 20
-## Tool upgrades from the hardware store: a copper tool also works the next 2 tiles in a line
-## ahead of you, for no extra energy.
-const TOOL_UPGRADES := {"hoe": {"name": "Copper hoe", "price": 450}, "can": {"name": "Copper watering can", "price": 400}}
+## Tool upgrades from the hardware store, in order. Copper also works the next 2 tiles in a line
+## ahead of you; iron works the whole 3 x 3 square around the tile. Extra tiles cost no energy,
+## and an iron hoe swing costs 1 energy instead of 2.
+const TOOL_UPGRADES := {
+	"hoe": [{"name": "Copper hoe", "price": 450, "desc": "Works 3 tiles in a row"},
+		{"name": "Iron hoe", "price": 1600, "desc": "Works a 3 × 3 square, 1 energy a swing"}],
+	"can": [{"name": "Copper watering can", "price": 400, "desc": "Waters 3 tiles in a row"},
+		{"name": "Iron watering can", "price": 1500, "desc": "Waters a 3 × 3 square"}],
+}
+const TOOL_METALS := ["", "copper", "iron"]
 const COPPER_REACH := 2
 ## Machine depot: truck upgrades, in order.
 const TRUCK_UPGRADES := [
@@ -196,6 +203,8 @@ const ROOM := {"coop": [4, 8], "barn": [2, 4]}
 const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
+## Machine depot: a bigger wheelbarrow tray.
+const BARROW_TRAY := {"name": "Bigger wheelbarrow tray", "cap": 60, "price": 600, "desc": "A deeper steel tray: carry 60"}
 
 const CHORE_POOL := {
 	"till": {"text": "Till %d tiles", "icon": "hoe", "n": [4, 8]},
@@ -233,7 +242,8 @@ var shed_level := 1
 var silo_hay := 0
 ## Days in each season for this farm: 7, 14 or 28 (Settings). Crop growth scales with it.
 var season_days := DAYS_PER_SEASON
-var tools_up := {} # tool -> upgrade level (1 = copper)
+var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
+var barrow_tray := false
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
@@ -312,7 +322,20 @@ func carried_count() -> int:
 
 
 func carry_capacity() -> int:
-	return BARROW_CAPACITY if barrow.held else HAND_CAPACITY
+	return barrow_capacity() if barrow.held else HAND_CAPACITY
+
+
+func barrow_capacity() -> int:
+	return int(BARROW_TRAY.cap) if barrow_tray else BARROW_CAPACITY
+
+
+func buy_barrow_tray() -> bool:
+	if barrow_tray or coins < int(BARROW_TRAY.price):
+		return false
+	add_coins(-int(BARROW_TRAY.price))
+	barrow_tray = true
+	cargo_changed.emit()
+	return true
 
 
 ## "" if you can pick up n of id, otherwise the reason you can't.
@@ -583,7 +606,7 @@ func remove_item(id: String, n: int = 1) -> bool:
 
 func item_name(id: String) -> String:
 	if tool_level(id) > 0:
-		return "Copper " + str(ITEMS[id].name)
+		return str(TOOL_METALS[tool_level(id)]).capitalize() + " " + str(ITEMS[id].name)
 	return ITEMS.get(id, {}).get("name", id)
 
 
@@ -591,9 +614,21 @@ func tool_level(id: String) -> int:
 	return int(tools_up.get(id, 0))
 
 
-## Icon name for a hotbar item (copper tools get their own).
+## Icon name for a hotbar item (copper and iron tools get their own).
 func item_icon(id: String) -> String:
-	return "copper_" + id if tool_level(id) > 0 else id
+	return "%s_%s" % [TOOL_METALS[tool_level(id)], id] if tool_level(id) > 0 else id
+
+
+## Energy for one use of a tool (an iron hoe is lighter work).
+func tool_energy(id: String) -> int:
+	var e: int = ITEMS[id].energy
+	return maxi(1, e - 1) if id == "hoe" and tool_level(id) >= 2 else e
+
+
+## The next upgrade for a tool, or {} when it's the best there is.
+func next_tool_upgrade(id: String) -> Dictionary:
+	var lv: Array = TOOL_UPGRADES.get(id, [])
+	return lv[tool_level(id)] if tool_level(id) < lv.size() else {}
 
 
 ## 0 = the truck you started with, 1 = bigger bed, 2 = trailer.
@@ -619,13 +654,14 @@ func buy_truck_upgrade() -> bool:
 
 
 func buy_tool_upgrade(id: String) -> bool:
-	if not TOOL_UPGRADES.has(id) or tool_level(id) > 0:
+	var up := next_tool_upgrade(id)
+	if up.is_empty():
 		return false
-	var price: int = TOOL_UPGRADES[id].price
+	var price: int = up.price
 	if coins < price:
 		return false
 	add_coins(-price)
-	tools_up[id] = 1
+	tools_up[id] = tool_level(id) + 1
 	hotbar_changed.emit(selected_slot)
 	return true
 
@@ -833,7 +869,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -900,6 +936,7 @@ func load_game() -> Dictionary:
 	if not season_days in SEASON_LENGTHS:
 		season_days = DAYS_PER_SEASON
 	tools_up = _int_dict(data.get("tools_up", {}))
+	barrow_tray = bool(data.get("barrow_tray", false))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
@@ -948,6 +985,7 @@ func reset_all(mode: String = "starter") -> void:
 	shed_level = 1
 	silo_hay = 0
 	tools_up = {}
+	barrow_tray = false
 	season_days = DAYS_PER_SEASON
 	_default_animals()
 	if mode == "blank":

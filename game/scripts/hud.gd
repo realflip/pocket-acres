@@ -197,7 +197,7 @@ func _build_status(root: Control) -> void:
 
 	var bp := _panel(22)
 	col.add_child(bp)
-	attach_tip(bp, func(): return ["Carrying & truck", "What you're carrying, and how full the farm truck is. By hand you can carry %d things; push the wheelbarrow (Q or click it) to carry %d, plus heavy hay and pumpkins." % [Game.HAND_CAPACITY, Game.BARROW_CAPACITY], "%s: %d/%d  ·  Truck: %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity(), Game.cargo_used(), Game.truck_capacity]])
+	attach_tip(bp, func(): return ["Carrying & truck", "What you're carrying, and how full the farm truck is. By hand you can carry %d things; push the wheelbarrow (Q or click it) to carry %d, plus heavy hay and pumpkins." % [Game.HAND_CAPACITY, Game.barrow_capacity()], "%s: %d/%d  ·  Truck: %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity(), Game.cargo_used(), Game.truck_capacity]])
 	basket_box = VBoxContainer.new()
 	basket_box.add_theme_constant_override("separation", 4)
 	bp.add_child(basket_box)

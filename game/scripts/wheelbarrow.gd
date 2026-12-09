@@ -94,8 +94,8 @@ func _refresh_load() -> void:
 		hay = int(load.get("hay", 0))
 		other = Game.barrow_load_count() - hay
 	var spots := 8
-	var n_hay := ceili(float(hay) / Game.BARROW_CAPACITY * spots * 1.6)
-	var n_crate := ceili(float(other) / Game.BARROW_CAPACITY * spots * 1.6)
+	var n_hay := ceili(float(hay) / Game.barrow_capacity() * spots * 1.6)
+	var n_crate := ceili(float(other) / Game.barrow_capacity() * spots * 1.6)
 	var i := 0
 	for k in mini(n_hay + n_crate, spots):
 		var m := MeshInstance3D.new()

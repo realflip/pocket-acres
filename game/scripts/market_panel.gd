@@ -145,11 +145,13 @@ func _refresh() -> void:
 	if Game.is_blank():
 		shop = shop + ["lumber", "stone", "glass"]
 	for t in Game.TOOL_UPGRADES:
-		if Game.tool_level(t) == 0:
+		if not Game.next_tool_upgrade(t).is_empty():
 			shop.append("+" + t)
 	shop.append("-depot")
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
 		shop.append("*truck")
+	if not Game.barrow_tray:
+		shop.append("*tray")
 	shop.append_array(Game.PLACEABLES)
 	if Game.is_blank():
 		shop.append("-ranch")
@@ -176,6 +178,14 @@ func _refresh() -> void:
 			continue
 		if id == "*truck":
 			_truck_row()
+			continue
+		if id == "*tray":
+			var tr: Dictionary = Game.BARROW_TRAY
+			_offer_row("wheelbarrow", tr.name, tr.desc, int(tr.price), "tray", func():
+				if Game.buy_barrow_tray():
+					Game.toast.emit("New wheelbarrow tray! It carries %d now" % Game.barrow_capacity(), "wheelbarrow")
+					return true
+				return false)
 			continue
 		if id == "-ranch":
 			var rh := HBoxContainer.new()
@@ -237,15 +247,16 @@ func _buy(id: String, n: int) -> void:
 
 ## A tool upgrade at the hardware store (replaces your tool; no truck space needed).
 func _upgrade_row(tool: String) -> void:
-	var info: Dictionary = Game.TOOL_UPGRADES[tool]
+	var info: Dictionary = Game.next_tool_upgrade(tool)
+	var metal: String = Game.TOOL_METALS[Game.tool_level(tool) + 1]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiKit.icon("copper_" + tool, 38))
+	row.add_child(UiKit.icon(metal + "_" + tool, 38))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	var nl := UiKit.label(info.name, 21)
 	v.add_child(nl)
-	v.add_child(UiKit.label("Works 3 tiles in a row", 15, UiKit.MUTED, false))
+	v.add_child(UiKit.label(info.desc, 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)
 	var pl := UiKit.label("%d" % info.price, 19, UiKit.MUTED, false)
@@ -256,7 +267,7 @@ func _upgrade_row(tool: String) -> void:
 	b.pressed.connect(func():
 		if Game.buy_tool_upgrade(tool):
 			spent += int(info.price)
-			Game.toast.emit("New %s! It works 3 tiles in a row" % str(info.name).to_lower(), "copper_" + tool)
+			Game.toast.emit("New %s! %s" % [str(info.name).to_lower(), info.desc], metal + "_" + tool)
 			Sfx.play("chores_done", -4.0)
 		_refresh())
 	row.add_child(b)
@@ -288,6 +299,33 @@ func _truck_row() -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["truck_upgrade"] = b
+	_buy_rows.add_child(row)
+
+
+## A one-off purchase row: icon, name, a line of detail, price and a Buy button.
+## buy() returns true when it went through.
+func _offer_row(icon: String, title: String, desc: String, price: int, key: String, buy: Callable) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.icon(icon, 38))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.add_child(UiKit.label(title, 21))
+	v.add_child(UiKit.label(desc, 15, UiKit.MUTED, false))
+	v.custom_minimum_size.x = 260
+	row.add_child(v)
+	var pl := UiKit.label("%d" % price, 19, UiKit.MUTED, false)
+	pl.custom_minimum_size.x = 70
+	row.add_child(pl)
+	var b := UiKit.button("Buy", "green", 18)
+	b.disabled = Game.coins < price
+	b.pressed.connect(func():
+		if buy.call():
+			spent += price
+			Sfx.play("chores_done", -4.0)
+		_refresh())
+	row.add_child(b)
+	buttons[key] = b
 	_buy_rows.add_child(row)
 
 

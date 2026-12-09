@@ -537,6 +537,46 @@ func _run_build() -> void:
 			ta += 1
 	_log("copper hoe: tilled %d -> %d, energy used %d" % [tb, ta, e0 - Game.energy])
 	await _shot("b14_copper_hoe")
+	# Iron hoe: one swing tills the 3 x 3 square for 1 energy.
+	Game.add_coins(1600)
+	_log("iron hoe offered: %s; bought=%s level=%d name=%s icon=%s" % [Game.next_tool_upgrade("hoe").get("name", ""), Game.buy_tool_upgrade("hoe"), Game.tool_level("hoe"), Game.item_name("hoe"), Game.item_icon("hoe")])
+	_log("after iron: next=%s" % [Game.next_tool_upgrade("hoe")])
+	var tb2 := 0
+	for tt in main.plot.tiles:
+		if main.plot.tiles[tt].tilled:
+			tb2 += 1
+	var e1 := Game.energy
+	var ij: Array[Vector2i] = []
+	for tt in main.plot.tiles:
+		if main.plot.in_greenhouse(tt) or tt.x < 1 or tt.y < 1:
+			continue
+		var all_free := true
+		for dx in [-1, 0, 1]:
+			for dy in [-1, 0, 1]:
+				var n: Vector2i = tt + Vector2i(dx, dy)
+				if not main.plot.tiles.has(n) or main.plot.tiles[n].tilled or main.plot.tiles[n].get("spr", 0) > 0:
+					all_free = false
+		if all_free:
+			ij.append(tt)
+			break
+	_log("iron hoe target: %s (plot %dx%d)" % [ij, main.plot.cols, main.plot.rows])
+	Game.select_slot(0)
+	main.start_jobs(ij, "hoe")
+	gj = 0
+	while not main.job_queue.is_empty() and gj < 600:
+		gj += 1
+		await _frames(1)
+	await _frames(20)
+	var ta2 := 0
+	for tt in main.plot.tiles:
+		if main.plot.tiles[tt].tilled:
+			ta2 += 1
+	_log("iron hoe: tilled %d -> %d, energy used %d" % [tb2, ta2, e1 - Game.energy])
+	await _shot("b21_iron_hoe")
+	# Wheelbarrow tray: 40 -> 60.
+	Game.add_coins(600)
+	var cap0 := Game.barrow_capacity()
+	_log("barrow tray: bought=%s capacity %d -> %d; again=%s" % [Game.buy_barrow_tray(), cap0, Game.barrow_capacity(), Game.buy_barrow_tray()])
 	# Sprinklers: place from the hotbar; each morning they water the tiles around them.
 	Game.add_item("sprinkler", 1)
 	Game.add_item("sprinkler_q", 1)
