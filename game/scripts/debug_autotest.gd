@@ -428,10 +428,15 @@ func _run_build() -> void:
 	b.select_tool("road")
 	await _click_world(_tile(2, 2))
 	_log("road on unowned: '%s'" % b._status.text)
-	Game.coins = 5000
+	Game.coins = 7100
 	b.select_tool("land")
 	await _frames(5)
 	await _shot("b02a_land_for_sale")
+	await _click_world(_tile(2, 2))
+	_log("corner parcel first: pending=%d '%s'" % [b._pending_parcel, b._status.text])
+	await _click_world(_tile(2, 8))
+	b._ok_btn.pressed.emit()
+	await _frames(10)
 	await _click_world(_tile(2, 2))
 	b._ok_btn.pressed.emit()
 	await _frames(10)
@@ -807,6 +812,7 @@ func _run_build() -> void:
 			main.camera.target = main.player
 		else:
 			b.exit()
+	await _test_greenhouse(b)
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1333,6 +1339,110 @@ func _button(world: Vector3, pressed: bool, shift: bool) -> void:
 	ev.global_position = ev.position
 	ev.shift_pressed = shift
 	Input.parse_input_event(ev)
+
+
+## Greenhouse: locked until autumn; blueprint, build, then a summer crop grows inside in winter.
+func _test_greenhouse(b) -> void:
+	var day0 := Game.day
+	if not b.active:
+		b.enter()
+	b.select_tool("greenhouse")
+	b.piece_rot = 0.0
+	await _frames(3)
+	var spot := Vector2i(-1, -1)
+	var best := 1e9
+	for j in range(0, Game.LAND_SIZE):
+		for i in range(0, Game.LAND_SIZE):
+			var at: Vector2i = b._piece_origin("greenhouse", Vector2i(i, j))
+			if b._piece_fits({"kind": "greenhouse", "x": at.x, "z": at.y, "rot": 0.0, "id": -1}, {}, []) == "":
+				var d := Vector2(i - 12, j - 12).length()
+				if d < best:
+					best = d
+					spot = Vector2i(i, j)
+	_log("greenhouse spot: %s owned=%s parcel=%s" % [spot, Game.layout.get("owned", []), Game.parcel_at(spot)])
+	for tt in [Vector2i(6, 8), Vector2i(5, 5), Vector2i(4, 4), spot]:
+		_log("  path to %s owned=%s: %d" % [tt, Game.owned(tt), main.world.find_path(main.player.global_position, Game.tile_world(tt.x, tt.y)).size()])
+	if spot.x < 0:
+		b.exit()
+		return
+	Game.day = 1 # spring, year 1: still locked
+	b._show_piece_ghost(spot)
+	if b._ghost_ok:
+		b._place_piece(spot)
+	_log("greenhouse locked: n=%d '%s'" % [Game.layout.pieces.filter(func(q): return q.kind == "greenhouse").size(), b._status.text])
+	Game.day = 2 * Game.season_days + 1 # autumn
+	b._show_piece_ghost(spot)
+	if b._ghost_ok:
+		b._place_piece(spot)
+	_log("greenhouse blueprint: n=%d '%s'" % [Game.layout.pieces.filter(func(q): return q.kind == "greenhouse").size(), b._status.text])
+	b.exit()
+	await _frames(10)
+	var gl: Array = Game.layout.pieces.filter(func(q): return q.kind == "greenhouse")
+	if gl.is_empty():
+		Game.day = day0
+		return
+	var gp: Dictionary = gl[0]
+	var pth: Array = main.world.find_path(main.player.global_position, main.world.piece_center(gp))
+	_log("path to greenhouse site from %s: %d pts, ends %s (centre %s)" % [main.player.global_position, pth.size(), pth[-1] if not pth.is_empty() else null, main.world.piece_center(gp)])
+	Game.add_item("lumber", 60)
+	Game.add_item("stone", 40)
+	Game.add_item("glass", 20)
+	for k in Game.PIECES.greenhouse.sessions:
+		Game.energy = Game.MAX_ENERGY
+		Game.minutes = 9 * 60
+		var bb: int = gp.built
+		main._begin_interact({"kind": "site", "id": gp.id})
+		var q := 0
+		while int(gp.built) == bb and q < 900:
+			q += 1
+			await _frames(1)
+	var ght: Array = main.plot.tiles.keys().filter(func(t): return main.plot.in_greenhouse(t))
+	_log("greenhouse built=%d/%d beds=%d glass left=%d" % [gp.built, Game.PIECES.greenhouse.sessions, ght.size(), Game.count("glass")])
+	if ght.is_empty():
+		Game.day = day0
+		return
+	# Winter: tomatoes are summer-only. Out in the field they can't be planted; inside they can.
+	Game.day = 3 * Game.season_days + 1
+	Game.add_item("seed_tomato", 4)
+	var ft := Vector2i(-1, -1)
+	for t in main.plot.tiles:
+		if not main.plot.in_greenhouse(t):
+			ft = t
+			break
+	if ft.x >= 0:
+		main.plot.tiles[ft].tilled = true
+		_log("winter field plant tomato: '%s'" % main.plot.action_for(ft, "seed_tomato"))
+	_log("winter hotbar has tomato: %s; shop has tomato: %s" % ["seed_tomato" in Game.hotbar(), "seed_tomato" in Game.shop_items()])
+	var gt := Vector2i(main.plot.GH + 2, 2)
+	Game.energy = Game.MAX_ENERGY
+	Game.minutes = 9 * 60
+	var walk: Array = main.world.find_path(main.player.global_position, main.plot.tile_center(gt))
+	_log("path into greenhouse: %d waypoints" % walk.size())
+	main.go_to(main.plot.tile_center(gt), 0.2)
+	var wq := 0
+	while main.player.auto_target != Vector3.INF and wq < 900:
+		wq += 1
+		await _frames(1)
+	_log("walked into greenhouse: dist=%.2f frames=%d" % [main.player.flat_dist(main.plot.tile_center(gt)), wq])
+	for item in ["hoe", "seed_tomato", "can"]:
+		main.plot.use_item(gt, item, true)
+	_log("greenhouse tile: %s" % main.plot.tiles[gt].crop)
+	Game.weather = "rain"
+	var r: Dictionary = main.plot.morning_update(true)
+	_log("rainy new-season morning: gh watered=%s crop=%s (field withered=%d)" % [main.plot.tiles[gt].watered, main.plot.tiles[gt].crop, r.withered])
+	Game.weather = "sunny"
+	for d in 7:
+		main.plot.tiles[gt].watered = true
+		main.plot.grow_day()
+	_log("greenhouse tomato after a week: age=%d ripe=%s" % [main.plot.tiles[gt].age, main.plot.is_ripe(gt)])
+	main.camera.target = null
+	main.camera._focus = main.world.piece_center(gp)
+	main.camera.zoom = 7.0
+	main.camera.size = 7.0
+	await _frames(30)
+	await _shot("b20_greenhouse")
+	main.camera.target = main.player
+	Game.day = day0
 
 
 func _click_world(world: Vector3) -> void:

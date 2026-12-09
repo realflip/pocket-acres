@@ -92,6 +92,7 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 3a-tune | Leaner start | Starting land has 4 trees, 2 rocks and the old well; a tree gives 4 lumber (+1 from its stump), a rock 3 stone, the well 4; blank farms start with 400 coins; pen 300; barn 60 lumber + 25 stone. Aim: pen + coop around the end of week 1, barn in weeks 2–3 | ✅ done |
 | 3b-1 | Animal ranch | Market's Animal ranch: hen 400, cow 1,500, arriving next morning (they bring their own hay and water). A coop holds 4 hens, a barn 2 cows; click a finished coop or barn for who lives there (hearts, fed), upkeep, and "make room" (coop 8: 40 lumber + 15 stone; barn 4: 80 lumber + 30 stone; an hour and 10 energy). Market shop list scrolls | ✅ done |
 | 3b-2 | Sprinklers & silo | Sprinkler (800) and quality sprinkler (2,000) at the machine depot: place from the hotbar on a field tile; each morning waters the 4 / 8 tiles around; sickle picks it up. Silo blueprint (30 lumber, 40 stone, 3 sessions): holds 100 hay, tops up the feeder every night; scythe hay goes straight in; upkeep 4 stone | ✅ done |
+| 3b-3 | Greenhouse | Greenhouse blueprint (4 × 4; 60 lumber, 40 stone, 20 glass; 6 sessions), unlocks in autumn of year 1, one per farm. Glass at the hardware store (40). Walk in through the door; its 6 × 6 beds grow any crop in any season (no withering at a season change), and rain doesn't reach them, so you water by hand or with a sprinkler. With a greenhouse the market sells every seed all year. Its door must open onto your land. Also: land can only be bought next to land you already own (a corner touch left a field you couldn't walk to) | ✅ done |
 | 6+ | Content & polish | Shop/upgrades, building placement, festivals | |
 
 ## Seasons & crops
@@ -107,7 +108,7 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | Melon (heavy) | Summer | 8 | – | 80 | 250 |
 | Wheat | Summer, Autumn | 4 | every 2 | 20 | 30 |
 | Pumpkin (heavy) | Autumn | 6 | – | 50 | 120 |
-| Winter | nothing outdoors (greenhouse later) | | | | |
+| Winter | nothing outdoors (the greenhouse grows anything) | | | | |
 
 Weather odds of rain/snow: spring 25%, summer 15% (some storms), autumn 25%, winter 35% snow. Day 1 of a season is always clear.
 

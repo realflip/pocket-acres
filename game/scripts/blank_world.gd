@@ -1278,6 +1278,15 @@ func _build_nav() -> void:
 		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
 			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
 	for p in Game.layout.get("pieces", []):
+		if p.kind == "greenhouse" and not Game.piece_done(p):
+			_solid_box(piece_center(p), Vector2(1.8, 1.8), p.rot) # the building site
+			continue
+		if p.kind == "greenhouse":
+			# Only its walls: you walk in through the door and work the beds inside.
+			for w in FarmPieces.GREENHOUSE_WALLS:
+				var o: Vector3 = (w[0] as Vector3).rotated(Vector3.UP, p.rot)
+				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
+			continue
 		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
@@ -1332,7 +1341,7 @@ func _cell_world(c: Vector2i) -> Vector3:
 func _free_cell_near(c: Vector2i) -> Vector2i:
 	if _nav.is_in_boundsv(c) and not _nav.is_point_solid(c):
 		return c
-	for r in range(1, 10):
+	for r in range(1, 14):
 		var best := Vector2i(-1, -1)
 		var best_d := INF
 		for i in range(-r, r + 1):
@@ -1536,6 +1545,7 @@ static func _piece_model(kind: String) -> Node3D:
 		"coop": return FarmPieces.coop()
 		"shed": return FarmPieces.shed()
 		"silo": return FarmPieces.silo()
+		"greenhouse": return FarmPieces.greenhouse()
 	return FarmPieces.barn()
 
 

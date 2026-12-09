@@ -15,6 +15,12 @@ const COL_TILLED := Color("6e4127")
 const COL_WET := Color("472816")
 
 var tiles := {} # Vector2i -> Dictionary
+## Greenhouse beds: extra tiles whose x starts at GH (so they never clash with the field's),
+## laid out from gh_origin. Any crop grows there in any season; rain doesn't reach them.
+const GH := 1000
+var gh_origin := Vector3.ZERO
+var gh_cols := 0
+var gh_rows := 0
 var _mat_tilled: StandardMaterial3D
 var _mat_wet: StandardMaterial3D
 var _soil_mesh: BoxMesh
@@ -40,7 +46,11 @@ func _ready() -> void:
 ## anything now outside is dropped. Returns how many planted tiles were lost.
 func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector3.ZERO) -> int:
 	var keep := {} # world-space key -> data
+	var gh_tiles := {}
 	for t in tiles:
+		if in_greenhouse(t):
+			gh_tiles[t] = tiles[t]
+			continue
 		var d: Dictionary = tiles[t]
 		if d.node:
 			d.node.queue_free()
@@ -51,7 +61,7 @@ func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector
 	origin = new_origin
 	cols = new_cols
 	rows = new_rows
-	tiles.clear()
+	tiles = gh_tiles
 	var lost := 0
 	for c in cols:
 		for r in rows:
@@ -79,21 +89,61 @@ func _mat(c: Color) -> StandardMaterial3D:
 
 # ---------- coordinates ----------
 func world_to_tile(p: Vector3) -> Vector2i:
-	var t := Vector2i(floori((p.x - origin.x) / TILE), floori((p.z - origin.z) / TILE))
+	var t := world_to_tile_raw(p)
 	return t if tiles.has(t) else Vector2i(-1, -1)
+
+
+func _in_gh_area(p: Vector3) -> bool:
+	return gh_cols > 0 and p.x >= gh_origin.x and p.z >= gh_origin.z \
+		and p.x < gh_origin.x + gh_cols * TILE and p.z < gh_origin.z + gh_rows * TILE
 
 
 ## Tile index even outside the grid (for drag rectangles that start/end off the field).
 func world_to_tile_raw(p: Vector3) -> Vector2i:
+	if _in_gh_area(p):
+		return Vector2i(GH + floori((p.x - gh_origin.x) / TILE), floori((p.z - gh_origin.z) / TILE))
 	return Vector2i(floori((p.x - origin.x) / TILE), floori((p.z - origin.z) / TILE))
+
+
+static func in_greenhouse(t: Vector2i) -> bool:
+	return t.x >= GH
 
 
 func tiles_in_rect(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	for c in range(clampi(mini(a.x, b.x), 0, cols - 1), clampi(maxi(a.x, b.x), 0, cols - 1) + 1):
-		for r in range(clampi(mini(a.y, b.y), 0, rows - 1), clampi(maxi(a.y, b.y), 0, rows - 1) + 1):
-			out.append(Vector2i(c, r))
+	var gh := in_greenhouse(a) and in_greenhouse(b)
+	var x0 := GH if gh else 0
+	var nc := gh_cols if gh else cols
+	var nr := gh_rows if gh else rows
+	if in_greenhouse(a) != in_greenhouse(b):
+		return out # a drag from the field into the greenhouse: nothing
+	for c in range(clampi(mini(a.x, b.x) - x0, 0, nc - 1), clampi(maxi(a.x, b.x) - x0, 0, nc - 1) + 1):
+		for r in range(clampi(mini(a.y, b.y), 0, nr - 1), clampi(maxi(a.y, b.y), 0, nr - 1) + 1):
+			out.append(Vector2i(c + x0, r))
 	return out
+
+
+## Lay out (or remove, with cols = 0) the greenhouse beds. Crops already there stay.
+func set_greenhouse(new_origin: Vector3, new_cols: int, new_rows: int) -> void:
+	if new_origin.is_equal_approx(gh_origin) and new_cols == gh_cols and new_rows == gh_rows:
+		return
+	var keep := {}
+	for t in tiles.keys():
+		if in_greenhouse(t):
+			var d: Dictionary = tiles[t]
+			if d.node:
+				d.node.queue_free()
+				d.node = null
+			keep[Vector2i(t.x - GH, t.y)] = d
+			tiles.erase(t)
+	gh_origin = new_origin
+	gh_cols = new_cols
+	gh_rows = new_rows
+	for c in gh_cols:
+		for r in gh_rows:
+			var t := Vector2i(GH + c, r)
+			tiles[t] = keep.get(Vector2i(c, r), {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null, "spr": 0})
+			_refresh(t)
 
 
 func has_tile(t: Vector2i) -> bool:
@@ -101,6 +151,8 @@ func has_tile(t: Vector2i) -> bool:
 
 
 func tile_center(t: Vector2i) -> Vector3:
+	if in_greenhouse(t):
+		return gh_origin + Vector3((t.x - GH + 0.5) * TILE, 0.0, (t.y + 0.5) * TILE)
 	return origin + Vector3((t.x + 0.5) * TILE, 0.0, (t.y + 0.5) * TILE)
 
 
@@ -131,7 +183,7 @@ func action_for(t: Vector2i, item: String) -> String:
 		"sickle":
 			return "clear" if d.crop != "" else ""
 	if Game.ITEMS.get(item, {}).has("plants"):
-		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and Game.in_season(Game.ITEMS[item].plants) else ""
+		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and (in_greenhouse(t) or Game.in_season(Game.ITEMS[item].plants)) else ""
 	return ""
 
 
@@ -212,11 +264,11 @@ func morning_update(new_season: bool) -> Dictionary:
 	var out := {"withered": 0, "watered": 0}
 	for t in tiles:
 		var d: Dictionary = tiles[t]
-		if new_season and d.crop != "" and d.crop != "withered" and not Game.in_season(d.crop):
+		if new_season and d.crop != "" and d.crop != "withered" and not Game.in_season(d.crop) and not in_greenhouse(t):
 			d.crop = "withered"
 			d.age = 1
 			out.withered += 1
-		if Game.is_wet() and d.tilled and not d.watered:
+		if Game.is_wet() and d.tilled and not d.watered and not in_greenhouse(t):
 			d.watered = true
 			out.watered += 1
 	# Sprinklers: the 4 tiles around (or all 8 for a quality one), every morning.

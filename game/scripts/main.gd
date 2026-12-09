@@ -338,6 +338,12 @@ func _sync_animals() -> void:
 
 
 func _configure_plot() -> int:
+	# The greenhouse's beds are part of the plot too (they keep their crops if it moves).
+	var gh: Dictionary = Game.done_piece("greenhouse") if Game.is_blank() else {}
+	if gh.is_empty():
+		plot.set_greenhouse(Vector3.ZERO, 0, 0)
+	else:
+		plot.set_greenhouse(world.piece_center(gh) + Vector3(-1.5, 0.1, -1.5), 6, 6)
 	var f: Dictionary = Game.layout.get("field", {})
 	if f.is_empty():
 		return plot.configure(Vector3(0, 0.1, 0), 0, 0)
@@ -557,7 +563,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Game.select_slot(Game.selected_slot - 1)
 	else:
 		for i in Game.hotbar().size():
-			if event.is_action_pressed("slot_%d" % (i + 1)):
+			if InputMap.has_action("slot_%d" % (i + 1)) and event.is_action_pressed("slot_%d" % (i + 1)):
 				Game.select_slot(i)
 
 
@@ -962,6 +968,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 		var pc: Dictionary = world.piece_at(Game.world_tile(p))
 		if not pc.is_empty() and not Game.piece_done(pc):
 			return {"kind": "site", "id": pc.id}
+		if not pc.is_empty() and pc.kind == "greenhouse":
+			return {} # a finished greenhouse: clicks go to its beds
 		if not pc.is_empty() and pc.kind == "shed":
 			return {"kind": "shed", "id": pc.id}
 		if not pc.is_empty() and pc.kind in ["coop", "barn"]:

@@ -61,6 +61,7 @@ const ITEMS := {
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
 	"sprinkler": {"name": "Sprinkler", "buy": 800, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
 	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 2000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
+	"glass": {"name": "Glass", "buy": 40, "desc": "Panes for the greenhouse. Sold at the hardware store."},
 	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
 	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks with the pickaxe for it, or buy it at the hardware store."},
 	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
@@ -147,7 +148,7 @@ const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "see
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
-const MATERIALS := ["lumber", "stone"] # don't count toward what you carry
+const MATERIALS := ["lumber", "stone", "glass"] # don't count toward what you carry
 const PLACEABLES := ["sprinkler", "sprinkler_q"] # hotbar items you put on the field (don't count either)
 const SILO_CAP := 100
 const LAND_SIZE := 24 # blank-canvas diorama is LAND_SIZE x LAND_SIZE build tiles of 1 unit
@@ -170,6 +171,8 @@ const PIECES := {
 		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
 	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
+	"greenhouse": {"name": "Greenhouse", "size": 4, "cost": {"lumber": 60, "stone": 40, "glass": 20}, "sessions": 6,
+		"animals": {}, "rule": "Anywhere on your land. Any crop grows inside in any season, winter too. Unlocks in autumn of your first year."},
 	"silo": {"name": "Silo", "size": 2, "cost": {"lumber": 30, "stone": 40}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Holds 100 hay and tops up the feeder every night."},
 }
@@ -724,7 +727,7 @@ func market_open_reason() -> String:
 # ---------- hotbar ----------
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
-	return TOOLS + season_seeds() + PLACEABLES.filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else [])
+	return TOOLS + hotbar_seeds() + PLACEABLES.filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else [])
 
 
 static func is_tool(id: String) -> bool:
@@ -733,7 +736,26 @@ static func is_tool(id: String) -> bool:
 
 ## The market sells this season's seeds, and hay all year.
 func shop_items() -> Array:
-	return season_seeds() + ["hay"]
+	return (SEEDS.duplicate() if has_greenhouse() else season_seeds()) + ["hay"]
+
+
+func has_greenhouse() -> bool:
+	return is_blank() and not done_piece("greenhouse").is_empty()
+
+
+## The greenhouse unlocks in autumn of year 1 (any time after that).
+func greenhouse_unlocked() -> bool:
+	return year() > 1 or season_index() >= 2
+
+
+## Seeds on the hotbar: this season's, plus any others you own if you have a greenhouse.
+func hotbar_seeds() -> Array:
+	var out := season_seeds()
+	if has_greenhouse():
+		for id in SEEDS:
+			if not id in out and count(id) > 0:
+				out.append(id)
+	return out
 
 
 func selected_item() -> String:
@@ -988,6 +1010,18 @@ static func parcels() -> Array:
 		var price := int(round(r.get_area() * 60 / 100.0)) * 100
 		out.append({"id": i, "rect": r, "price": price, "kind": "rice" if i in [2, 4, 7, 9, 11] else "wheat"})
 	return out
+
+
+## A field you can buy shares a side with land you own (a corner touch isn't a way in).
+func parcel_joins(pc: Dictionary) -> bool:
+	var r: Rect2i = pc.rect
+	for x in range(r.position.x, r.end.x):
+		if owned(Vector2i(x, r.position.y - 1)) or owned(Vector2i(x, r.end.y)):
+			return true
+	for y in range(r.position.y, r.end.y):
+		if owned(Vector2i(r.position.x - 1, y)) or owned(Vector2i(r.end.x, y)):
+			return true
+	return false
 
 
 static func parcel_at(t: Vector2i) -> Dictionary:

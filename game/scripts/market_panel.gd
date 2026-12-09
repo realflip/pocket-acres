@@ -138,12 +138,12 @@ func _refresh() -> void:
 
 	for c in _buy_rows.get_children():
 		c.queue_free()
-	if Game.season_seeds().is_empty():
+	if Game.season_seeds().is_empty() and not Game.has_greenhouse():
 		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
 		_buy_rows.add_child(w)
 	var shop: Array = Game.shop_items() + ["-hardware"]
 	if Game.is_blank():
-		shop = shop + ["lumber", "stone"]
+		shop = shop + ["lumber", "stone", "glass"]
 	for t in Game.TOOL_UPGRADES:
 		if Game.tool_level(t) == 0:
 			shop.append("+" + t)
