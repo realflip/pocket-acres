@@ -488,6 +488,13 @@ func _run_build() -> void:
 			Game.add_coins(500)
 			mk.buttons["upgrade:hoe"].pressed.emit()
 			await _frames(5)
+		await _shot("b04c_market_all_rows")
+		Game.add_coins(4000)
+		for k in 2:
+			if mk.buttons.has("truck_upgrade"):
+				mk.buttons["truck_upgrade"].pressed.emit()
+				await _frames(5)
+		_log("truck upgrades: level=%d capacity=%d" % [Game.truck_level(), Game.truck_capacity])
 	await _shot("b04b_hardware_store")
 	_log("hardware: lumber in truck=%d" % Game.cargo_count("lumber"))
 	main.drive_home()
@@ -518,6 +525,13 @@ func _run_build() -> void:
 			ta += 1
 	_log("copper hoe: tilled %d -> %d, energy used %d" % [tb, ta, e0 - Game.energy])
 	await _shot("b14_copper_hoe")
+	main.camera.target = null
+	main.camera._focus = main.truck.position + Vector3(-0.5, 0, 0)
+	main.camera.zoom = 6.0
+	main.camera.size = 6.0
+	await _frames(30)
+	await _shot("b15_truck_trailer")
+	main.camera.target = main.player
 
 	# Re-enter Build mode with B and shrink the field from a corner.
 	var ev := InputEventKey.new()

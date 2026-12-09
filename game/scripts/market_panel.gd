@@ -138,6 +138,9 @@ func _refresh() -> void:
 	for t in Game.TOOL_UPGRADES:
 		if Game.tool_level(t) == 0:
 			shop.append("+" + t)
+	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
+		shop.append("-depot")
+		shop.append("*truck")
 	for id in shop:
 		if id == "-hardware":
 			var hh := HBoxContainer.new()
@@ -149,6 +152,16 @@ func _refresh() -> void:
 			continue
 		if id.begins_with("+"):
 			_upgrade_row(id.substr(1))
+			continue
+		if id == "-depot":
+			var dh := HBoxContainer.new()
+			dh.add_theme_constant_override("separation", 8)
+			dh.add_child(UiKit.icon("truck", 30))
+			dh.add_child(UiKit.label("Machine depot", 22))
+			_buy_rows.add_child(dh)
+			continue
+		if id == "*truck":
+			_truck_row()
 			continue
 		var price: int = Game.ITEMS[id].buy
 		var row := HBoxContainer.new()
@@ -223,4 +236,31 @@ func _upgrade_row(tool: String) -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["upgrade:" + tool] = b
+	_buy_rows.add_child(row)
+
+
+func _truck_row() -> void:
+	var up: Dictionary = Game.TRUCK_UPGRADES[Game.truck_level()]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.icon(up.icon, 38))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.add_child(UiKit.label(up.name, 21))
+	v.add_child(UiKit.label(up.desc, 15, UiKit.MUTED, false))
+	v.custom_minimum_size.x = 260
+	row.add_child(v)
+	var pl := UiKit.label("%d" % up.price, 19, UiKit.MUTED, false)
+	pl.custom_minimum_size.x = 70
+	row.add_child(pl)
+	var b := UiKit.button("Buy", "green", 18)
+	b.disabled = Game.coins < int(up.price)
+	b.pressed.connect(func():
+		if Game.buy_truck_upgrade():
+			spent += int(up.price)
+			Game.toast.emit("%s! The truck holds %d now" % [up.name, Game.truck_capacity], up.icon)
+			Sfx.play("truck", -4.0)
+		_refresh())
+	row.add_child(b)
+	buttons["truck_upgrade"] = b
 	_buy_rows.add_child(row)

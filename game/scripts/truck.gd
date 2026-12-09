@@ -28,6 +28,8 @@ var _crate_mesh: BoxMesh
 var _crate_mat: StandardMaterial3D
 var _top_mesh: SphereMesh
 var _top_mats := {}
+var _extras: Node3D
+var _level := -1
 
 
 func _ready() -> void:
@@ -54,12 +56,67 @@ func _ready() -> void:
 	_top_mesh.height = 0.09
 	Game.cargo_changed.connect(_refresh_crates)
 	_refresh_crates()
+	_refresh_upgrades()
+
+
+## How far behind the truck you stand to load it (further with a trailer).
+func stand_back() -> float:
+	return 2.75 if Game.truck_level() >= 2 else 1.35
+
+
+## Bigger bed: plank sides on the truck bed. Trailer: a little trailer hitched on behind.
+func _refresh_upgrades() -> void:
+	var lvl := Game.truck_level()
+	if lvl == _level:
+		return
+	_level = lvl
+	if _extras:
+		_extras.queue_free()
+	_extras = Node3D.new()
+	_extras.name = "Upgrades"
+	add_child(_extras)
+	var plank := FarmPieces.mat("b27a48")
+	var dark := FarmPieces.mat("8a5a36")
+	if lvl >= 1:
+		for sz in [-0.43, 0.43]:
+			FarmPieces._box(_extras, Vector3(1.04, 0.24, 0.04), Vector3(-0.5, 0.86, sz), plank)
+			for x in [-0.98, -0.5, -0.02]:
+				FarmPieces._box(_extras, Vector3(0.05, 0.3, 0.06), Vector3(x, 0.84, sz), dark)
+		FarmPieces._box(_extras, Vector3(0.04, 0.24, 0.9), Vector3(-1.0, 0.86, 0), plank)
+	if lvl >= 2:
+		var t := Node3D.new()
+		t.position = Vector3(-1.95, 0, 0)
+		_extras.add_child(t)
+		FarmPieces._box(t, Vector3(0.6, 0.05, 0.05), Vector3(0.62, 0.32, 0), FarmPieces.mat("4a4a4f", 0.5))
+		FarmPieces._box(t, Vector3(1.05, 0.08, 0.82), Vector3(0, 0.42, 0), dark)
+		for sz in [-0.41, 0.41]:
+			FarmPieces._box(t, Vector3(1.05, 0.26, 0.04), Vector3(0, 0.58, sz), plank)
+		for sx in [-0.52, 0.52]:
+			FarmPieces._box(t, Vector3(0.04, 0.26, 0.82), Vector3(sx, 0.58, 0), plank)
+		for sz in [-0.47, 0.47]:
+			var w := FarmPieces._cyl(t, 0.17, 0.17, 0.1, Vector3(0, 0.17, sz), FarmPieces.mat("3a3330", 0.8))
+			w.rotation.x = PI / 2.0
+			var hub := FarmPieces._cyl(t, 0.07, 0.07, 0.11, Vector3(0, 0.17, sz), FarmPieces.mat("d8d2c6", 0.5))
+			hub.rotation.x = PI / 2.0
+		var body := StaticBody3D.new()
+		var cs := CollisionShape3D.new()
+		var bs := BoxShape3D.new()
+		bs.size = Vector3(1.1, 0.8, 0.95)
+		cs.shape = bs
+		cs.position = Vector3(0, 0.4, 0)
+		body.add_child(cs)
+		t.add_child(body)
+	# Where you stand moves back with a trailer.
+	var fwd := Vector3(cos(rotation.y), 0, -sin(rotation.y))
+	stand_pos = park_pos - fwd * stand_back()
+	stand_pos.y = 0.0
 
 
 ## True if a ground point (from a mouse click) is on the truck.
 func hit(p: Vector3) -> bool:
 	var d := (p - position).rotated(Vector3.UP, -rotation.y)
-	return absf(d.x) < CLICK_HALF.x and absf(d.z) < CLICK_HALF.y
+	var back := CLICK_HALF.x + (1.6 if Game.truck_level() >= 2 else 0.0)
+	return d.x < CLICK_HALF.x and d.x > -back and absf(d.z) < CLICK_HALF.y
 
 
 func near(p: Vector3) -> bool:
@@ -79,12 +136,14 @@ func set_layout(path: Array[Vector3], fallback_pos: Vector3, fallback_dir: Vecto
 		drive_path = [fallback_pos, fallback_pos + fallback_dir * 7.0]
 	rotation.y = atan2(-fwd.z, fwd.x)
 	position = park_pos
-	stand_pos = park_pos - fwd * 1.35
+	stand_pos = park_pos - fwd * stand_back()
 	stand_pos.y = 0.0
 	visible = true
 
 
 func _refresh_crates() -> void:
+	if _level >= 0 and _level != Game.truck_level():
+		_refresh_upgrades()
 	for c in _crates.get_children():
 		c.queue_free()
 	var used := Game.cargo_used()

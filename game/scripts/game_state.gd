@@ -134,6 +134,11 @@ const WEEDS_MAX := 20
 ## ahead of you, for no extra energy.
 const TOOL_UPGRADES := {"hoe": {"name": "Copper hoe", "price": 450}, "can": {"name": "Copper watering can", "price": 400}}
 const COPPER_REACH := 2
+## Machine depot: truck upgrades, in order.
+const TRUCK_UPGRADES := [
+	{"name": "Bigger truck bed", "cap": 45, "price": 1200, "icon": "truck", "desc": "Taller plank sides: 45 cargo"},
+	{"name": "Trailer", "cap": 60, "price": 2500, "icon": "trailer", "desc": "Hitch a trailer behind: 60 cargo"},
+]
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
 const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
@@ -565,6 +570,28 @@ func tool_level(id: String) -> int:
 ## Icon name for a hotbar item (copper tools get their own).
 func item_icon(id: String) -> String:
 	return "copper_" + id if tool_level(id) > 0 else id
+
+
+## 0 = the truck you started with, 1 = bigger bed, 2 = trailer.
+func truck_level() -> int:
+	var lvl := 0
+	for i in TRUCK_UPGRADES.size():
+		if truck_capacity >= int(TRUCK_UPGRADES[i].cap):
+			lvl = i + 1
+	return lvl
+
+
+func buy_truck_upgrade() -> bool:
+	var lvl := truck_level()
+	if lvl >= TRUCK_UPGRADES.size():
+		return false
+	var up: Dictionary = TRUCK_UPGRADES[lvl]
+	if coins < int(up.price):
+		return false
+	add_coins(-int(up.price))
+	truck_capacity = int(up.cap)
+	cargo_changed.emit()
+	return true
 
 
 func buy_tool_upgrade(id: String) -> bool:

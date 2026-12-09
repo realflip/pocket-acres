@@ -357,8 +357,7 @@ func apply_layout() -> int:
 	if world.pen_node: # the pen gate keeps clear of the parked truck
 		world.refresh_pen()
 	# The parked truck is in the way: walk around it.
-	world.nav_blockers = [[truck.park_pos, Vector2(1.25, 0.65), truck.rotation.y]] # with room for the farmer
-	world._nav_dirty = true
+	_update_truck_blocker()
 	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
 	var side := Vector3(-fwd.z, 0, fwd.x)
 	# Hana stands beside the truck, on your side of the fence and out of the way.
@@ -1317,6 +1316,8 @@ func drive_home() -> void:
 	player.visible = true
 	player.input_enabled = true
 	camera.target = player
+	if world:
+		_update_truck_blocker()
 	var moved := Game.unload_purchases()
 	for id in moved:
 		Game.toast.emit("Unloaded %d %s" % [moved[id], Game.item_name(id)], id)
@@ -1692,3 +1693,12 @@ func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
 			_tile_fx(t2, done)
 			job_queue.erase(t2)
 	_refresh_markers()
+
+
+## The parked truck (and trailer) is in the way: walk around it, with room for the farmer.
+func _update_truck_blocker() -> void:
+	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
+	var trailer := Game.truck_level() >= 2
+	var c: Vector3 = truck.park_pos - fwd * (0.8 if trailer else 0.0)
+	world.nav_blockers = [[c, Vector2(2.05 if trailer else 1.25, 0.65), truck.rotation.y]]
+	world._nav_dirty = true
