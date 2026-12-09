@@ -149,6 +149,8 @@ func _refresh() -> void:
 			shop.append("+" + t)
 	if Game.is_blank() and Game.house_level() >= 2 and not Game.big_bed:
 		shop.append("*bed")
+	if Game.is_blank() and Game.house_level() >= 3 and not Game.kitchen:
+		shop.append("*kitchen")
 	shop.append("-depot")
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
 		shop.append("*truck")
@@ -191,6 +193,14 @@ func _refresh() -> void:
 			continue
 		if id == "*truck":
 			_truck_row()
+			continue
+		if id == "*kitchen":
+			var kt: Dictionary = Game.KITCHEN
+			_offer_row("soup", kt.name, kt.desc, int(kt.price), "kitchen", func():
+				if Game.buy_kitchen():
+					Game.toast.emit("Your kitchen is in! Click your house to cook", "soup")
+					return true
+				return false)
 			continue
 		if id == "*bed":
 			var bd: Dictionary = Game.BIG_BED

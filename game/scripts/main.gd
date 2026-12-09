@@ -16,6 +16,7 @@ const HousePanelScript := preload("res://scripts/house_panel.gd")
 const TractorScript := preload("res://scripts/tractor.gd")
 const TractorPanelScript := preload("res://scripts/tractor_panel.gd")
 const MachinePanelScript := preload("res://scripts/machine_panel.gd")
+const KitchenPanelScript := preload("res://scripts/kitchen_panel.gd")
 var tractor_node: Node3D # the parked tractor (null while you ride it, or if you have none)
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
@@ -675,6 +676,16 @@ func use_pressed() -> void:
 	var here: Vector3 = player.global_position
 	if player.ride:
 		hop_off()
+		return
+	var sel := Game.selected_item()
+	if Game.MEALS.has(sel):
+		var got := Game.eat(sel)
+		if got > 0:
+			player.do_action()
+			Sfx.play("pickup", -2.0)
+			Vfx.float_text(self, player.global_position + Vector3(0, 1.4, 0), "+%d energy" % got)
+		else:
+			Game.toast.emit("You're full of energy already", sel)
 		return
 	if hana.near(here):
 		_begin_interact({"kind": "hana", "id": ""})
@@ -1870,6 +1881,15 @@ func _tractor_work() -> void:
 		_refresh_markers()
 
 
+func open_kitchen() -> void:
+	var p := KitchenPanelScript.new()
+	p.closed.connect(func():
+		close_panels()
+		save_game())
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
 func open_house() -> void:
 	var p := HousePanelScript.new()
 	p.closed.connect(close_panels)
@@ -1879,6 +1899,9 @@ func open_house() -> void:
 	p.work_requested.connect(func():
 		close_panels()
 		house_session())
+	p.cook_requested.connect(func():
+		close_panels()
+		open_kitchen())
 	hud.open_modal(p)
 	player.input_enabled = false
 

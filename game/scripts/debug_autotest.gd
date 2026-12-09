@@ -880,6 +880,7 @@ func _run_build() -> void:
 	await _test_house()
 	await _test_tractor()
 	await _test_machines(b)
+	await _test_kitchen()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1587,6 +1588,40 @@ func _test_machines(b) -> void:
 		await _frames(3)
 		_log("collected from %s: %s=%d job=%s" % [p.kind, out, Game.count(out), p.job])
 	Game.day -= 1
+
+
+## Kitchen: buy it for the farmhouse, cook two meals, eat one from the hotbar.
+func _test_kitchen() -> void:
+	Game.add_coins(Game.KITCHEN.price)
+	_log("kitchen: house level=%d bought=%s" % [Game.house_level(), Game.buy_kitchen()])
+	for id in ["carrot", "potato", "flour", "cheese"]:
+		Game.inventory.erase(id)
+	Game.add_item("carrot", 2)
+	Game.add_item("potato", 1)
+	Game.add_item("flour", 1)
+	Game.add_item("cheese", 1)
+	main.open_house()
+	await _frames(5)
+	_log("house panel buttons: %s" % [main.hud.modal.buttons.keys()])
+	main.hud.modal.buttons.kitchen.pressed.emit()
+	await _frames(5)
+	var kp = main.hud.modal
+	_log("kitchen panel: can cook soup=%s toast=%s omelette=%s" % [not kp.buttons["cook:soup"].disabled, not kp.buttons["cook:cheese_toast"].disabled, not kp.buttons["cook:omelette"].disabled])
+	var m0 := Game.minutes
+	kp.buttons["cook:soup"].pressed.emit()
+	await _frames(3)
+	kp.buttons["cook:cheese_toast"].pressed.emit()
+	await _frames(3)
+	await _shot("b31_kitchen")
+	_log("cooked: soup=%d toast=%d carrots=%d minutes +%d hotbar=%s" % [Game.count("soup"), Game.count("cheese_toast"), Game.count("carrot"), Game.minutes - m0, Game.hotbar()])
+	main.close_panels()
+	await _frames(3)
+	Game.energy = 20
+	Game.select_slot(Game.hotbar().find("cheese_toast"))
+	main.use_pressed()
+	await _frames(3)
+	_log("ate toast: energy=%d toast left=%d" % [Game.energy, Game.count("cheese_toast")])
+	Game.energy = Game.max_energy()
 
 
 func _wait_walk() -> void:

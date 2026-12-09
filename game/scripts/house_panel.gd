@@ -4,6 +4,7 @@ extends Control
 
 signal sleep_requested
 signal work_requested
+signal cook_requested
 signal closed
 
 var buttons := {} # for autotest: "sleep", "work", "close"
@@ -38,6 +39,8 @@ func _ready() -> void:
 		lines.append("It's the finest house in the valley.")
 	if lv >= 2 and not Game.big_bed:
 		lines.append("The hardware store sells a bigger bed now (+%d max energy)." % int(Game.BIG_BED.energy))
+	if lv >= 3 and not Game.kitchen:
+		lines.append("The hardware store can fit you a kitchen now (%d): cook meals for energy." % int(Game.KITCHEN.price))
 	for t in lines:
 		var l := UiKit.label(t, 20, UiKit.DARK if t == lines[0] else UiKit.MUTED, false)
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -56,6 +59,11 @@ func _ready() -> void:
 		work_btn.pressed.connect(func(): work_requested.emit())
 		foot.add_child(work_btn)
 		buttons["work"] = work_btn
+	if Game.kitchen:
+		var cook := UiKit.button("Kitchen", "green", 22, "soup")
+		cook.pressed.connect(func(): cook_requested.emit())
+		foot.add_child(cook)
+		buttons["kitchen"] = cook
 	var close := UiKit.button("Close", "tan", 24)
 	close.pressed.connect(func(): closed.emit())
 	foot.add_child(close)

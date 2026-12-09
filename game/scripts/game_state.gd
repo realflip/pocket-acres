@@ -85,6 +85,11 @@ const ITEMS := {
 	"jar_pumpkin": {"name": "Pumpkin Butter", "sell": 260, "desc": "From the preserves jar: worth about twice the fresh pumpkin."},
 	"flour": {"name": "Flour", "sell": 80, "desc": "Milled from wheat. Bakers pay well for it."},
 	"cheese": {"name": "Cheese", "sell": 130, "desc": "Pressed from milk. Worth far more than the milk."},
+	"soup": {"name": "Veggie Soup", "desc": "A home-cooked meal: +40 energy. Pick it on the hotbar and press E (or Use) to eat it."},
+	"omelette": {"name": "Omelette", "desc": "A home-cooked meal: +35 energy. Pick it on the hotbar and press E (or Use) to eat it."},
+	"pancakes": {"name": "Pancakes", "desc": "A home-cooked meal: +60 energy. Pick it on the hotbar and press E (or Use) to eat it."},
+	"cheese_toast": {"name": "Cheese Toast", "desc": "A home-cooked meal: +80 energy. Pick it on the hotbar and press E (or Use) to eat it."},
+	"pumpkin_pie": {"name": "Pumpkin Pie", "desc": "A home-cooked meal: +100 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"sprinkler": {"name": "Sprinkler", "buy": 800, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
 	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 2000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
 	"fuel": {"name": "Fuel Can", "buy": 30, "desc": "25 fuel for the tractor. Click the parked tractor to fill it up."},
@@ -218,6 +223,16 @@ const PIECES := {
 	"press": {"name": "Cheese press", "size": 1, "cost": {}, "price": 1800, "sessions": 0, "animals": {},
 		"rule": "Anywhere on your land, once you have a barn. Put in up to 5 milk; cheese is ready the next morning."},
 }
+## The farmhouse kitchen: cook meals from your crops and goods; eat them for energy.
+const KITCHEN := {"name": "Kitchen", "price": 3000, "desc": "Cook meals in your farmhouse: eat them for energy"}
+const COOK_MINUTES := 30
+const MEALS := {
+	"soup": {"needs": {"carrot": 2, "potato": 1}, "energy": 40},
+	"omelette": {"needs": {"egg": 2, "tomato": 1}, "energy": 35},
+	"pancakes": {"needs": {"flour": 1, "egg": 1, "milk": 1}, "energy": 60},
+	"cheese_toast": {"needs": {"flour": 1, "cheese": 1}, "energy": 80},
+	"pumpkin_pie": {"needs": {"pumpkin": 1, "flour": 1, "egg": 1}, "energy": 100},
+}
 ## What each machine takes, makes, and how many at a time.
 const MACHINES := {
 	"preserves": {"in": ["turnip", "carrot", "potato", "corn", "tomato", "melon", "pumpkin"], "batch": 5},
@@ -302,6 +317,7 @@ var season_days := DAYS_PER_SEASON
 var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
 var barrow_tray := false
 var big_bed := false
+var kitchen := false
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
@@ -374,7 +390,7 @@ func refill_water() -> bool:
 func carried_count() -> int:
 	var n := 0
 	for id in inventory:
-		if not str(id).begins_with("seed_") and not id in MATERIALS and not id in PLACEABLES:
+		if not str(id).begins_with("seed_") and not id in MATERIALS and not id in PLACEABLES and not MEALS.has(id):
 			n += int(inventory[id])
 	return n
 
@@ -427,7 +443,7 @@ func buy_barrow_tray() -> bool:
 
 ## "" if you can pick up n of id, otherwise the reason you can't.
 func can_carry(id: String, n: int = 1) -> String:
-	if id.begins_with("seed_") or id in MATERIALS:
+	if id.begins_with("seed_") or id in MATERIALS or MEALS.has(id):
 		return ""
 	if id in HEAVY and not barrow.held:
 		return "%s is too heavy to carry by hand. Fetch the wheelbarrow!" % item_name(id)
@@ -982,7 +998,44 @@ func market_open_reason() -> String:
 # ---------- hotbar ----------
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
-	return TOOLS + hotbar_seeds() + PLACEABLES.filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else [])
+	return TOOLS + hotbar_seeds() + PLACEABLES.filter(func(id): return count(id) > 0) \
+		+ MEALS.keys().filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else [])
+
+
+func buy_kitchen() -> bool:
+	if kitchen or house_level() < 3 or coins < int(KITCHEN.price):
+		return false
+	add_coins(-int(KITCHEN.price))
+	kitchen = true
+	return true
+
+
+func can_cook(id: String) -> bool:
+	return kitchen and missing_text(MEALS[id].needs) == ""
+
+
+func cook(id: String) -> bool:
+	if not can_cook(id):
+		return false
+	for k in MEALS[id].needs:
+		remove_item(k, int(MEALS[id].needs[k]))
+	add_item(id, 1)
+	advance_minutes(COOK_MINUTES)
+	hotbar_changed.emit(selected_slot)
+	return true
+
+
+## Eat a meal: energy back (up to your max). Returns the energy gained (0 = didn't eat).
+func eat(id: String) -> int:
+	if not MEALS.has(id) or count(id) <= 0 or energy >= max_energy():
+		return 0
+	var gain := mini(int(MEALS[id].energy), max_energy() - energy)
+	remove_item(id, 1)
+	energy += gain
+	energy_changed.emit(energy, max_energy())
+	if count(id) == 0:
+		hotbar_changed.emit(selected_slot)
+	return gain
 
 
 static func is_tool(id: String) -> bool:
@@ -1088,7 +1141,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "kitchen": kitchen,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -1162,6 +1215,7 @@ func load_game() -> Dictionary:
 	tools_up = _int_dict(data.get("tools_up", {}))
 	barrow_tray = bool(data.get("barrow_tray", false))
 	big_bed = bool(data.get("big_bed", false))
+	kitchen = bool(data.get("kitchen", false))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
@@ -1214,6 +1268,7 @@ func reset_all(mode: String = "starter") -> void:
 	tools_up = {}
 	barrow_tray = false
 	big_bed = false
+	kitchen = false
 	season_days = DAYS_PER_SEASON
 	_default_animals()
 	if mode == "blank":
