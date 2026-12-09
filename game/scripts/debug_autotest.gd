@@ -878,6 +878,7 @@ func _run_build() -> void:
 			b.exit()
 	await _test_greenhouse(b)
 	await _test_house()
+	await _test_tractor()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1449,6 +1450,92 @@ func _test_house() -> void:
 			_log("big bed: bought=%s max energy=%d" % [Game.buy_big_bed(), Game.max_energy()])
 	_log("hud energy bar max=%d" % main.hud.energy_bar.max_value)
 	main.camera.target = main.player
+
+
+## Tractor: buy it and the three attachments, then till, seed and harvest a strip by driving.
+func _test_tractor() -> void:
+	Game.minutes = 8 * 60
+	Game.add_coins(Game.TRACTOR.price + 5300)
+	_log("tractor unlocked=%s bought=%s" % [Game.tractor_unlocked(), Game.buy_tractor()])
+	for a in Game.ATTACHMENTS:
+		Game.buy_attachment(a)
+	main.refresh_tractor()
+	await _frames(5)
+	_log("tractor parked at %s atts=%s att=%s fuel=%d" % [main.tractor_node.position if main.tractor_node else null, Game.tractor.atts, Game.tractor.att, Game.tractor.fuel])
+	var th: Dictionary = main._thing_at(main.tractor_node.position)
+	_log("click tractor: %s '%s'" % [th, main._thing_prompt(th) if not th.is_empty() else ""])
+	main.open_tractor()
+	await _frames(5)
+	await _shot("b27_tractor_panel")
+	main.close_panels()
+	# A clean row to work: the plot's middle row, cleared.
+	var r: int = main.plot.rows / 2
+	for c in main.plot.cols:
+		for dr in [-1, 0, 1]:
+			var tt := Vector2i(c, r + dr)
+			if main.plot.tiles.has(tt):
+				var d: Dictionary = main.plot.tiles[tt]
+				d.tilled = false
+				d.crop = ""
+				d.age = 0
+				d.spr = 0
+				main.plot._refresh(tt)
+	var a0: Vector3 = main.plot.tile_center(Vector2i(0, r)) - Vector3(0.9, 0, 0)
+	var a1: Vector3 = main.plot.tile_center(Vector2i(main.plot.cols - 1, r)) + Vector3(0.9, 0, 0)
+	main.go_to(main.tractor_node.position, 0.9)
+	await _wait_walk()
+	main.hop_on()
+	await _frames(5)
+	_log("riding=%s" % [main.player.ride != null])
+	for pass_i in 3:
+		var att: String = ["tiller", "seeder", "harvester"][pass_i]
+		Game.tractor.att = att
+		main.player.ride.refresh()
+		if att == "seeder":
+			Game.add_item("seed_turnip", 30)
+			Game.select_slot(Game.hotbar().find("seed_turnip"))
+		if att == "harvester":
+			for tt in main.plot.tiles:
+				var d: Dictionary = main.plot.tiles[tt]
+				if d.crop == "turnip":
+					d.age = Game.crop_days("turnip")
+					main.plot._refresh(tt)
+		var fuel0: int = Game.tractor.fuel
+		# Drive to one end of the row, then along it (the bar trails behind you).
+		var from: Vector3 = a0 if pass_i % 2 == 0 else a1
+		var to: Vector3 = a1 if pass_i % 2 == 0 else a0
+		main.go_to(from, 0.15)
+		await _wait_walk()
+		main.go_to(to, 0.15)
+		await _wait_walk()
+		var tilled := 0
+		var planted := 0
+		for tt in main.plot.tiles:
+			if main.plot.tiles[tt].tilled:
+				tilled += 1
+			if main.plot.tiles[tt].crop == "turnip":
+				planted += 1
+		_log("tractor %s pass: tilled=%d turnips=%d hopper=%d fuel %d -> %d" % [att, tilled, planted, Game.hopper_used(), fuel0, Game.tractor.fuel])
+		if pass_i == 0:
+			_focus(main.player.global_position, 5.0)
+			await _frames(15)
+			await _shot("b28_tractor_tilling")
+			main.camera.target = main.player
+	main.hop_off()
+	await _frames(5)
+	_log("hopped off: riding=%s parked at %s" % [main.player.ride != null, main.tractor_node.position if main.tractor_node else null])
+	var cg := Game.cargo_used()
+	_log("hopper to truck: moved=%d cargo %d -> %d" % [Game.hopper_to_truck(), cg, Game.cargo_used()])
+	Game.add_item("fuel", 2)
+	_log("refuel: cans=%d fuel=%d" % [Game.refuel_tractor(), Game.tractor.fuel])
+
+
+func _wait_walk() -> void:
+	var q := 0
+	await _frames(2)
+	while main.player.is_auto_walking() and q < 900:
+		q += 1
+		await _frames(1)
 
 
 func _focus(at: Vector3, z: float) -> void:

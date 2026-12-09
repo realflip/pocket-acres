@@ -16,6 +16,10 @@ var anim: AnimationPlayer
 var _current_anim := ""
 var _action_lock := 0.0
 var input_enabled := true
+## The tractor you're driving (null on foot). It turns with you; you sit on its seat.
+var ride: Node3D = null
+const RIDE_SPEED := 1.3
+var _shape: CollisionShape3D
 
 ## Auto-walk (click-to-move). Cancelled by any manual movement.
 signal manual_move
@@ -32,6 +36,7 @@ var _step_t := 0.0
 
 func _ready() -> void:
 	var shape := CollisionShape3D.new()
+	_shape = shape
 	var capsule := CapsuleShape3D.new()
 	capsule.radius = 0.22
 	capsule.height = 1.1
@@ -81,6 +86,8 @@ func _physics_process(delta: float) -> void:
 	var speed := RUN_SPEED if running else WALK_SPEED
 	if Game.barrow.held:
 		speed *= 0.85
+	if ride:
+		speed = WALK_SPEED * RIDE_SPEED
 
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
@@ -90,6 +97,12 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= GRAVITY * delta
 	move_and_slide()
 
+	if ride:
+		if dir.length() > 0.1:
+			model.rotation.y = lerp_angle(model.rotation.y, atan2(dir.x, dir.z), TURN_SPEED * 0.5 * delta)
+		_seat()
+		_play("Idle")
+		return
 	if dir.length() > 0.1:
 		model.rotation.y = lerp_angle(model.rotation.y, atan2(dir.x, dir.z), TURN_SPEED * delta)
 		_play("Run" if running else "Walk")
@@ -127,6 +140,26 @@ func walk_to(p: Vector3, stop_distance: float = 0.6) -> void:
 	auto_stop = stop_distance
 	_stuck_time = 0.0
 	_last_dist = INF
+
+
+## Climb onto (node) or off (null) the tractor.
+func mount(node: Node3D) -> void:
+	if ride:
+		ride.queue_free()
+	ride = node
+	(_shape.shape as CapsuleShape3D).radius = 0.45 if node else 0.22
+	if node:
+		add_child(node)
+		_seat()
+	else:
+		model.position = Vector3.ZERO
+
+
+## Keep the tractor turned with the farmer, and the farmer on its seat.
+func _seat() -> void:
+	var th := model.rotation.y - PI / 2.0
+	ride.rotation.y = th
+	model.position = Vector3(-0.25, 0.0, 0.0).rotated(Vector3.UP, th) + Vector3(0, 0.42, 0)
 
 
 ## Walk through waypoints (e.g. the pen gate); stop_distance applies to the last one.

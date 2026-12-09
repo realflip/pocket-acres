@@ -13,6 +13,9 @@ const HudScript := preload("res://scripts/hud.gd")
 const TruckScript := preload("res://scripts/truck.gd")
 const ShedPanelScript := preload("res://scripts/shed_panel.gd")
 const HousePanelScript := preload("res://scripts/house_panel.gd")
+const TractorScript := preload("res://scripts/tractor.gd")
+const TractorPanelScript := preload("res://scripts/tractor_panel.gd")
+var tractor_node: Node3D # the parked tractor (null while you ride it, or if you have none)
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
@@ -131,6 +134,7 @@ func _ready() -> void:
 	truck = TruckScript.new()
 	truck.name = "Truck"
 	add_child(truck)
+	refresh_tractor.call_deferred()
 
 	cursor = CursorScript.new()
 	cursor.name = "TileCursor"
@@ -493,6 +497,8 @@ func _process(delta: float) -> void:
 	_update_mouse_ground()
 	_process_touch_hold(delta)
 	_process_jobs(delta)
+	if player.ride:
+		_tractor_work()
 	_update_target()
 
 
@@ -579,6 +585,10 @@ func _on_left_press(shift: bool) -> void:
 		_sel_b = raw
 		_refresh_markers()
 		return
+	if player.ride:
+		cancel_jobs()
+		go_to(_mouse_ground, 0.15)
+		return
 	var thing := _thing_at(_mouse_ground)
 	if not thing.is_empty():
 		cancel_jobs()
@@ -662,6 +672,9 @@ func _on_select_release() -> void:
 
 func use_pressed() -> void:
 	var here: Vector3 = player.global_position
+	if player.ride:
+		hop_off()
+		return
 	if hana.near(here):
 		_begin_interact({"kind": "hana", "id": ""})
 		return
@@ -949,6 +962,8 @@ func go_to(p: Vector3, stop: float) -> void:
 
 # ---------- animals, trough, eggs, Hana ----------
 func _thing_at(p: Vector3) -> Dictionary:
+	if tractor_node and tractor_node.hit(p):
+		return {"kind": "tractor", "id": ""}
 	if barrow.hit(p):
 		return {"kind": "barrow", "id": ""}
 	if hana.hit(p):
@@ -1019,6 +1034,9 @@ func _thing_prompt(t: Dictionary) -> String:
 				var miss := Game.missing_text(info.cost)
 				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
 			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+		"tractor":
+			var att: String = Game.tractor.get("att", "")
+			return "Tractor%s  (fuel %d/%d)" % ["" if att == "" else " · " + str(Game.ATTACHMENTS[att].name).to_lower(), Game.tractor.fuel, Game.TRACTOR.tank]
 		"house":
 			var nh := Game.next_house()
 			var hn: String = Game.HOUSES[Game.house_level() - 1].name
@@ -1091,6 +1109,8 @@ func _interact_pos(t: Dictionary) -> Vector3:
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
 		"house":
 			return house_door
+		"tractor":
+			return tractor_node.position if tractor_node else player.global_position
 		"site", "shed", "repair", "home", "silo":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
@@ -1108,6 +1128,8 @@ func _interact_range(t: Dictionary) -> float:
 		"prop": return 0.95
 		"house":
 			return SLEEP_RANGE
+		"tractor":
+			return 1.05
 		"site", "shed", "repair", "home", "silo":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
@@ -1115,6 +1137,9 @@ func _interact_range(t: Dictionary) -> float:
 
 
 func _begin_interact(t: Dictionary) -> void:
+	if player.ride:
+		Game.toast.emit("Hop off the tractor first (E)", "tractor")
+		return
 	_interact = t
 	_interact_tries = 0
 	if _flat(player.global_position - _interact_pos(t)) > _interact_range(t):
@@ -1156,6 +1181,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "house":
 		open_house()
+		return
+	if t.kind == "tractor":
+		open_tractor()
 		return
 	if t.kind == "home":
 		open_home(_piece_by_id(t.id))
@@ -1384,6 +1412,8 @@ func drive_home() -> void:
 	camera.target = player
 	if world:
 		_update_truck_blocker()
+		if Game.has_tractor() and tractor_node == null and not player.ride:
+			refresh_tractor()
 	var moved := Game.unload_purchases()
 	for id in moved:
 		Game.toast.emit("Unloaded %d %s" % [moved[id], Game.item_name(id)], id)
@@ -1400,6 +1430,8 @@ func drive_home() -> void:
 func sleep(passed_out: bool) -> void:
 	if _sleeping:
 		return
+	if player.ride:
+		hop_off()
 	_sleeping = true
 	cancel_jobs()
 	_selecting = false
@@ -1668,6 +1700,131 @@ func main_season_adopt() -> void:
 
 
 # ---------- storage shed & upkeep ----------
+# ---------- tractor ----------
+## Put the parked tractor where Game.tractor says (placing a new one by the truck stop).
+func refresh_tractor() -> void:
+	if tractor_node:
+		tractor_node.queue_free()
+		tractor_node = null
+	if not Game.has_tractor() or not Game.is_blank() or player.ride:
+		_update_truck_blocker()
+		return
+	if float(Game.tractor.x) == INF:
+		var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
+		var side := Vector3(-fwd.z, 0, fwd.x)
+		var spot := Vector3.INF
+		for cand in [truck.park_pos - side * 1.6 - fwd * 1.2, truck.park_pos + side * 1.6 - fwd * 1.2, truck.park_pos - fwd * 3.2, truck.stand_pos - side * 1.5]:
+			if Game.owned(Game.world_tile(cand)) and world.find_path(player.global_position, cand).size() > 0:
+				spot = cand
+				break
+		if spot == Vector3.INF:
+			spot = truck.stand_pos
+		Game.tractor.x = spot.x
+		Game.tractor.z = spot.z
+		Game.tractor.rot = truck.rotation.y
+	tractor_node = TractorScript.new()
+	tractor_node.name = "Tractor"
+	add_child(tractor_node)
+	tractor_node.position = Vector3(float(Game.tractor.x), 0.02, float(Game.tractor.z))
+	tractor_node.rotation.y = float(Game.tractor.rot)
+	_update_truck_blocker()
+
+
+func open_tractor() -> void:
+	var p := TractorPanelScript.new()
+	p.closed.connect(func():
+		close_panels()
+		if tractor_node:
+			tractor_node.refresh())
+	p.ride_requested.connect(func():
+		close_panels()
+		hop_on())
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
+func hop_on() -> void:
+	if not Game.has_tractor() or player.ride:
+		return
+	var rot: float = tractor_node.rotation.y if tractor_node else 0.0
+	var at: Vector3 = tractor_node.position if tractor_node else player.global_position
+	if tractor_node:
+		tractor_node.queue_free()
+		tractor_node = null
+	_update_truck_blocker()
+	cancel_jobs()
+	player.stop_walking()
+	player.global_position = Vector3(at.x, player.global_position.y, at.z)
+	player.model.rotation.y = rot + PI / 2.0
+	var ride := TractorScript.new()
+	player.mount(ride)
+	Sfx.play("truck", -6.0)
+	Game.toast.emit("Driving the tractor. Press E to hop off", "tractor")
+
+
+## Park the tractor where you are and step off beside it.
+func hop_off() -> void:
+	if not player.ride:
+		return
+	var th: float = player.model.rotation.y - PI / 2.0
+	Game.tractor.x = player.global_position.x
+	Game.tractor.z = player.global_position.z
+	Game.tractor.rot = th
+	player.mount(null)
+	refresh_tractor()
+	# Step off to the side that's free.
+	var side := Vector3(-sin(th), 0, -cos(th))
+	for s in [side, -side]:
+		var p2: Vector3 = player.global_position + s * 0.85
+		if world.find_path(p2, p2).size() > 0 and Game.owned(Game.world_tile(p2)):
+			player.global_position = Vector3(p2.x, player.global_position.y, p2.z)
+			break
+	Sfx.play("door", -6.0)
+	save_game()
+
+
+## While you drive: the attachment works the 3 crop tiles under its bar (behind the tractor).
+func _tractor_work() -> void:
+	var att: String = Game.tractor.get("att", "")
+	if att == "" or int(Game.tractor.fuel) <= 0:
+		return
+	var th: float = player.model.rotation.y - PI / 2.0
+	var fwd := Vector3(cos(th), 0, -sin(th))
+	var side := Vector3(-fwd.z, 0, fwd.x)
+	var bar: Vector3 = player.global_position - fwd * 0.85
+	var item := ""
+	match att:
+		"tiller": item = "hoe"
+		"harvester": item = "harvester"
+		"seeder":
+			var sel := Game.selected_item()
+			item = sel if Game.ITEMS.get(sel, {}).has("plants") and Game.count(sel) > 0 else ""
+			if item == "":
+				for id in Game.hotbar_seeds():
+					if Game.count(id) > 0:
+						item = id
+						break
+	if item == "":
+		return
+	var worked := 0
+	for k in [-1, 0, 1]:
+		var t: Vector2i = plot.world_to_tile(bar + side * (k * 0.5))
+		if t.x < 0:
+			continue
+		var act: String = plot.action_for(t, item)
+		if act == "" or (att == "tiller" and act != "till") or (att == "seeder" and act != "plant") or (att == "harvester" and act != "harvest"):
+			continue
+		if plot.use_item(t, item, true) != "":
+			worked += 1
+			_tile_fx(t, act)
+			Game.tractor.fuel = int(Game.tractor.fuel) - 1
+			if int(Game.tractor.fuel) <= 0:
+				Game.toast.emit("Out of fuel! Hop off (E) and fill it up with fuel cans", "fuel")
+				break
+	if worked > 0:
+		_refresh_markers()
+
+
 func open_house() -> void:
 	var p := HousePanelScript.new()
 	p.closed.connect(close_panels)
@@ -1849,6 +2006,8 @@ func _update_truck_blocker() -> void:
 	var trailer := Game.has_trailer()
 	var c: Vector3 = truck.park_pos - fwd * (0.8 if trailer else 0.0)
 	world.nav_blockers = [[c, Vector2(2.05 if trailer else 1.25, 0.65), truck.rotation.y]]
+	if tractor_node:
+		world.nav_blockers.append([tractor_node.position, Vector2(0.75, 0.5), tractor_node.rotation.y])
 	world._nav_dirty = true
 
 

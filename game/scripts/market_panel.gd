@@ -154,6 +154,13 @@ func _refresh() -> void:
 		shop.append("*truck")
 	if Game.truck_kind == "pickup" and Game.truck_level() >= Game.TRUCK_UPGRADES.size():
 		shop.append("*van")
+	if Game.is_blank() and not Game.has_tractor():
+		shop.append("*tractor")
+	if Game.has_tractor():
+		shop.append("fuel")
+		for a in Game.ATTACHMENTS:
+			if not a in Game.tractor.atts:
+				shop.append("*att:" + a)
 	if not Game.barrow_tray:
 		shop.append("*tray")
 	shop.append_array(Game.PLACEABLES)
@@ -190,6 +197,26 @@ func _refresh() -> void:
 			_offer_row("bed", bd.name, bd.desc, int(bd.price), "bed", func():
 				if Game.buy_big_bed():
 					Game.toast.emit("A bigger bed! You'll wake up with %d energy" % Game.max_energy(), "bed")
+					return true
+				return false)
+			continue
+		if id == "*tractor":
+			var tr0: Dictionary = Game.TRACTOR
+			var locked := not Game.tractor_unlocked()
+			_offer_row("tractor", tr0.name, ("Own %d fields beyond your starting land to unlock it" % Game.TRACTOR_PARCELS) if locked else tr0.desc + ", 100 fuel", int(tr0.price), "tractor", func():
+				if Game.buy_tractor():
+					Game.toast.emit("Your tractor will be waiting by the truck when you get home", "tractor")
+					return true
+				return false)
+			if locked:
+				buttons["tractor"].disabled = true
+			continue
+		if id.begins_with("*att:"):
+			var aid: String = id.substr(5)
+			var ai: Dictionary = Game.ATTACHMENTS[aid]
+			_offer_row(aid, ai.name, ai.desc, int(ai.price), "att:" + aid, func():
+				if Game.buy_attachment(aid):
+					Game.toast.emit("%s bought: pick it in the tractor's window" % ai.name, aid)
 					return true
 				return false)
 			continue

@@ -30,6 +30,18 @@ const TRAVEL_MINUTES := 60
 const VAN := {"name": "Box van", "cap": 90, "minutes": 45, "price": 7000,
 	"desc": "90 cargo, and the trip takes 45 minutes"}
 const TRADE_BACK := 50 # percent the depot pays back
+## The tractor: hop on and drive; the attachment behind works a 3-tile strip (1.5 units) of
+## field as you go. Each tile worked burns 1 fuel. On sale once you own 2 fields for sale.
+const TRACTOR := {"name": "Tractor", "price": 6000, "tank": 100,
+	"desc": "Hop on and drive; its attachment works a 3-tile strip behind you"}
+const ATTACHMENTS := {
+	"tiller": {"name": "Tiller", "price": 1200, "desc": "Tills the soil as you drive"},
+	"seeder": {"name": "Seeder", "price": 1600, "desc": "Plants your chosen seeds on tilled soil"},
+	"harvester": {"name": "Harvester", "price": 2500, "desc": "Harvests ripe crops into its hopper (holds 60)"},
+}
+const FUEL_PER_CAN := 25
+const HOPPER_CAP := 60
+const TRACTOR_PARCELS := 2
 
 const SEASONS := ["spring", "summer", "autumn", "winter"]
 const DAYS_PER_SEASON := 28 # the default season length
@@ -66,6 +78,7 @@ const ITEMS := {
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
 	"sprinkler": {"name": "Sprinkler", "buy": 800, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
 	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 2000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
+	"fuel": {"name": "Fuel Can", "buy": 30, "desc": "25 fuel for the tractor. Click the parked tractor to fill it up."},
 	"glass": {"name": "Glass", "buy": 40, "desc": "Panes for the greenhouse. Sold at the hardware store."},
 	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
 	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks with the pickaxe for it, or buy it at the hardware store."},
@@ -160,7 +173,7 @@ const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "see
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
-const MATERIALS := ["lumber", "stone", "glass"] # don't count toward what you carry
+const MATERIALS := ["lumber", "stone", "glass", "fuel"] # don't count toward what you carry
 const PLACEABLES := ["sprinkler", "sprinkler_q"] # hotbar items you put on the field (don't count either)
 const SILO_CAP := 100
 const LAND_SIZE := 24 # blank-canvas diorama is LAND_SIZE x LAND_SIZE build tiles of 1 unit
@@ -245,6 +258,9 @@ var inventory := {"seed_turnip": 15, "seed_carrot": 10}
 var cargo := {}
 var truck_capacity := 30
 var truck_kind := "pickup"
+## {} until you buy one; then {"x", "z", "rot" (parked spot; x = INF: not placed yet), "fuel",
+## "att" (attachment in use), "atts" (owned), "hopper" (crop -> n)}.
+var tractor := {}
 var selected_slot := 0
 var chores: Array = [] # [{kind, target, progress}]
 var chores_rewarded := false
@@ -702,6 +718,75 @@ func buy_truck_upgrade() -> bool:
 	return true
 
 
+# ---------- tractor ----------
+func has_tractor() -> bool:
+	return not tractor.is_empty()
+
+
+func tractor_unlocked() -> bool:
+	return is_blank() and layout.get("owned", []).size() >= TRACTOR_PARCELS
+
+
+func buy_tractor() -> bool:
+	if has_tractor() or not tractor_unlocked() or coins < int(TRACTOR.price):
+		return false
+	add_coins(-int(TRACTOR.price))
+	tractor = {"x": INF, "z": 0.0, "rot": 0.0, "fuel": int(TRACTOR.tank), "att": "", "atts": [], "hopper": {}}
+	return true
+
+
+func buy_attachment(id: String) -> bool:
+	if not has_tractor() or id in tractor.atts or coins < int(ATTACHMENTS[id].price):
+		return false
+	add_coins(-int(ATTACHMENTS[id].price))
+	tractor.atts.append(id)
+	if tractor.att == "":
+		tractor.att = id
+	return true
+
+
+## Pour fuel cans in until the tank is full. Returns how many cans went in.
+func refuel_tractor() -> int:
+	var n := 0
+	while count("fuel") > 0 and int(tractor.fuel) < int(TRACTOR.tank):
+		remove_item("fuel", 1)
+		tractor.fuel = mini(int(TRACTOR.tank), int(tractor.fuel) + FUEL_PER_CAN)
+		n += 1
+	return n
+
+
+func hopper_used() -> int:
+	var n := 0
+	for k in tractor.get("hopper", {}):
+		n += int(tractor.hopper[k])
+	return n
+
+
+func hopper_add(id: String) -> bool:
+	if hopper_used() >= HOPPER_CAP:
+		return false
+	tractor.hopper[id] = int(tractor.hopper.get(id, 0)) + 1
+	return true
+
+
+## Tip the hopper into the truck (as much as fits). Returns how many moved.
+func hopper_to_truck() -> int:
+	var moved := 0
+	for id in tractor.hopper.keys():
+		var n := mini(int(tractor.hopper[id]), cargo_free())
+		if n <= 0:
+			continue
+		cargo[id] = cargo_count(id) + n
+		tractor.hopper[id] = int(tractor.hopper[id]) - n
+		if tractor.hopper[id] <= 0:
+			tractor.hopper.erase(id)
+		moved += n
+	if moved > 0:
+		cargo_changed.emit()
+		chore_event("load", moved)
+	return moved
+
+
 func has_trailer() -> bool:
 	return truck_kind == "pickup" and truck_level() >= 2
 
@@ -976,7 +1061,7 @@ func chore_event(kind: String, n: int = 1) -> void:
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
-		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind,
+		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
 		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed,
@@ -1015,6 +1100,10 @@ func load_game() -> Dictionary:
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
 	truck_kind = str(data.get("truck_kind", "pickup"))
+	tractor = data.get("tractor", {})
+	if not tractor.is_empty():
+		tractor.hopper = _int_dict(tractor.get("hopper", {}))
+		tractor.fuel = int(tractor.get("fuel", 0))
 	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
@@ -1088,6 +1177,7 @@ func reset_all(mode: String = "starter") -> void:
 	cargo = {}
 	truck_capacity = 30
 	truck_kind = "pickup"
+	tractor = {}
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 	tutorial_step = 0

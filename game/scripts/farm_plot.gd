@@ -172,7 +172,9 @@ func action_for(t: Vector2i, item: String) -> String:
 	if item in Game.PLACEABLES:
 		return "place" if d.crop == "" and Game.count(item) > 0 else ""
 	if is_ripe(t):
-		return "harvest"
+		return "harvest" if item != "harvester" or Game.hopper_used() < Game.HOPPER_CAP else ""
+	if item == "harvester":
+		return ""
 	if d.crop == "withered" and item in ["hoe", "sickle"]:
 		return "clear"
 	match item:
@@ -195,7 +197,7 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 	if act == "":
 		return ""
 	var d: Dictionary = tiles[t]
-	if act == "harvest":
+	if act == "harvest" and item != "harvester":
 		var why := Game.can_carry(Game.CROPS[d.crop].item, 1)
 		if why != "":
 			Game.toast.emit(why, "wheelbarrow")
@@ -220,7 +222,10 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			else:
 				d.crop = ""
 				d.age = 0
-			Game.add_item(item_id)
+			if item == "harvester":
+				Game.hopper_add(item_id)
+			else:
+				Game.add_item(item_id)
 			harvested.emit(t, item_id)
 			Game.chore_event("harvest")
 		"till":
