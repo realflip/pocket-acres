@@ -278,6 +278,41 @@ static func weed(v: int) -> Node3D:
 	return root
 
 
+## Storage shed: a plank shed with a lean-to roof and a double door (2 x 2 tiles, door faces +Z).
+static func shed() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Shed"
+	var wall := mat("b27a48")
+	var plank := mat("9a6536")
+	var trim := mat("f3ead8")
+	_box(root, Vector3(1.62, 0.1, 1.32), Vector3(0, 0.05, 0), mat("a39b90", 0.95))
+	_box(root, Vector3(1.5, 1.15, 1.2), Vector3(0, 0.67, 0), wall)
+	for k in 7:
+		_box(root, Vector3(0.025, 1.15, 1.22), Vector3(-0.66 + k * 0.22, 0.67, 0), plank)
+	# Lean-to roof: high at the front, sloping down to the back.
+	var roof: Material = _look("M_Shingle")
+	var r := _box(root, Vector3(1.78, 0.07, 1.55), Vector3(0, 1.43, 0.0), roof if roof else mat("4f4844"))
+	r.rotation.x = -0.28
+	_box(root, Vector3(1.5, 0.32, 0.04), Vector3(0, 1.32, 0.6), wall)
+	# Double door with X braces.
+	_box(root, Vector3(0.86, 0.92, 0.04), Vector3(0, 0.56, 0.61), trim)
+	for sx in [-0.21, 0.21]:
+		_box(root, Vector3(0.38, 0.84, 0.04), Vector3(sx, 0.56, 0.625), mat("c98a4b"))
+		for sg in [-1, 1]:
+			var x := _box(root, Vector3(0.5, 0.05, 0.02), Vector3(sx, 0.56, 0.65), trim)
+			x.rotation.z = sg * 1.15
+	_box(root, Vector3(0.05, 0.12, 0.03), Vector3(0, 0.6, 0.66), mat("4a4a4f", 0.5))
+	# A little window on the side and some tools leaning by the door.
+	_box(root, Vector3(0.04, 0.32, 0.38), Vector3(0.76, 0.85, -0.1), trim)
+	_box(root, Vector3(0.05, 0.24, 0.3), Vector3(0.765, 0.85, -0.1), mat("9fd3e8", 0.15))
+	var handle := _box(root, Vector3(0.035, 0.9, 0.035), Vector3(-0.62, 0.45, 0.72), mat("c98a4b"))
+	handle.rotation.x = -0.25
+	_box(root, Vector3(0.16, 0.2, 0.03), Vector3(-0.62, 0.06, 0.82), mat("9aa3ad", 0.5))
+	barrel(root, Vector3(0.62, 0, 0.78), 0.12)
+	_body(root, Vector3(1.55, 1.4, 1.25), Vector3(0, 0.7, 0))
+	return root
+
+
 ## Chicken coop: a little raised hen house with a ramp (2 x 2 tiles, door faces local +Z).
 static func coop() -> Node3D:
 	var root := Node3D.new()

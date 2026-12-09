@@ -924,6 +924,8 @@ func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Gam
 		var outside: Vector2i = inside + sd[0]
 		if inside == barn_door or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
 			continue
+		if _blocked_by_extra(Game.tile_world(outside.x, outside.y)):
+			continue # e.g. the parked truck is right outside
 		var d := Game.tile_world(outside.x, outside.y).distance_to(goal)
 		if d < best_d:
 			best_d = d
@@ -1090,9 +1092,11 @@ func refresh_pieces() -> void:
 		_piece_nodes[id].queue_free()
 	_piece_nodes.clear()
 	for p in Game.layout.get("pieces", []):
-		var n: Node3D = FarmPieces.coop() if p.kind == "coop" else FarmPieces.barn()
+		var n: Node3D = _piece_model(p.kind)
 		if not Game.piece_done(p):
 			n = _site(p, n)
+		elif p.get("repair", false):
+			_add_repair_sign(n, p)
 		n.position = piece_center(p)
 		n.rotation.y = p.rot
 		add_child(n)
@@ -1265,7 +1269,7 @@ func _build_nav() -> void:
 		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
 			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
 	for p in Game.layout.get("pieces", []):
-		_solid_box(piece_center(p), Vector2(0.65, 0.52) if p.kind == "coop" else Vector2(1.32, 1.22), p.rot)
+		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
 	var parts := pen_parts()
@@ -1277,6 +1281,19 @@ func _build_nav() -> void:
 		_solid_box(parts.trough, Vector2(0.58, 0.2), 0.0)
 		_solid_box(parts.feeder, Vector2(0.2, 0.5), 0.0)
 	_nav_dirty = false
+
+
+## Is this spot inside one of the nav_blockers (the parked truck), with a little margin?
+func _blocked_by_extra(w: Vector3) -> bool:
+	for b in nav_blockers:
+		var c: Vector3 = b[0]
+		var half: Vector2 = b[1]
+		var rot: float = b[2]
+		var lx := (w.x - c.x) * cos(rot) - (w.z - c.z) * sin(rot)
+		var lz := (w.x - c.x) * sin(rot) + (w.z - c.z) * cos(rot)
+		if absf(lx) <= half.x + 0.3 and absf(lz) <= half.y + 0.3:
+			return true
+	return false
 
 
 ## Mark walking cells whose centre falls inside a (rotated) box as blocked.
@@ -1502,3 +1519,29 @@ func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
 		hm.rings = 3
 		hm.material = FarmPieces.mat(col, 0.7)
 		_multi(road, hm, heads[col]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+static func _piece_model(kind: String) -> Node3D:
+	match kind:
+		"coop": return FarmPieces.coop()
+		"shed": return FarmPieces.shed()
+	return FarmPieces.barn()
+
+
+## Upkeep due: a sign over the building and a loose plank leaning on it.
+func _add_repair_sign(n: Node3D, p: Dictionary) -> void:
+	var lb := Label3D.new()
+	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lb.font = UiKit.font(true)
+	lb.font_size = 52
+	lb.pixel_size = 0.005
+	lb.outline_size = 14
+	lb.outline_modulate = Color("7a2a1e")
+	lb.modulate = Color("fff7e8")
+	lb.no_depth_test = true
+	lb.text = "Needs upkeep\n%s" % Game.cost_text(Game.REPAIR[p.kind])
+	lb.position = Vector3(0, _model_top(n) + 0.45, 0)
+	n.add_child(lb)
+	var half: float = Game.PIECES[p.kind].size * 0.5
+	var plank := FarmPieces._box(n, Vector3(0.12, 0.8, 0.04), Vector3(half - 0.35, 0.38, half - 0.25), FarmPieces.mat("d9a066"))
+	plank.rotation.z = 0.35

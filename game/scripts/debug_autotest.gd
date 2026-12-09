@@ -538,7 +538,7 @@ func _run_build() -> void:
 	await _frames(5)
 	await _click_world(_tile(16, 16))
 	_log("coop outside pen refused: %s '%s'" % [Game.layout.pieces.size() == 0, b._status.text])
-	await _click_world(_tile(14, 11))
+	await _click_world(_tile(13, 11))
 	_log("coop=%s animals=%d coins=%d" % [Game.layout.pieces, Game.animals.size(), Game.coins])
 	b.select_tool("barn")
 	b.piece_rot = 0.0
@@ -579,6 +579,65 @@ func _run_build() -> void:
 				await _shot("b11_barn_half_built")
 				main.camera.target = main.player
 		_log("%s built=%d/%d stocked=%s animals=%d lumber=%d stone=%d energy=%d time=%s" % [pc.kind, pc.built, sessions, pc.stocked, Game.animals.size(), Game.count("lumber"), Game.count("stone"), Game.energy, Game.time_text() if Game.has_method("time_text") else str(Game.minutes)])
+	Game.energy = Game.MAX_ENERGY
+
+	# Storage shed: blueprint, build, store, upgrade; then seasonal upkeep.
+	main.enter_build()
+	await _frames(10)
+	b.select_tool("shed")
+	b.piece_rot = 0.0
+	await _frames(5)
+	await _click_world(_tile(10, 12))
+	_log("shed blueprint: %s '%s'" % [Game.layout.pieces.filter(func(q): return q.kind == "shed"), b._status.text])
+	b.exit()
+	await _frames(10)
+	Game.add_item("lumber", 70)
+	Game.add_item("stone", 25)
+	var shed_p: Dictionary = Game.layout.pieces.filter(func(q): return q.kind == "shed")[0] if not Game.layout.pieces.filter(func(q): return q.kind == "shed").is_empty() else {}
+	Game.toast.connect(func(msg, _icon): _log("  toast: " + str(msg)))
+	if not shed_p.is_empty():
+		for k in Game.PIECES.shed.sessions:
+			var bb: int = shed_p.built
+			main._begin_interact({"kind": "site", "id": shed_p.id})
+			var gs := 0
+			while int(shed_p.built) == bb and gs < 600:
+				gs += 1
+				await _frames(1)
+		_log("shed built=%d cap=%d player=%s interact=%s" % [shed_p.built, Game.shed_capacity(), main.player.global_position, main._interact])
+		Game.add_item("turnip", 6)
+		Game.add_item("egg", 3)
+		main._begin_interact({"kind": "shed", "id": shed_p.id})
+		await _wait_modal()
+		var sp = main.hud.modal
+		sp.buttons["store_everything"].pressed.emit()
+		await _frames(5)
+		await _shot("b12_shed_panel")
+		_log("stored: turnip=%d egg=%d used=%d/%d carrying=%d" % [Game.shed_count("turnip"), Game.shed_count("egg"), Game.shed_used(), Game.shed_capacity(), Game.carried_count()])
+		sp.buttons["take:egg"].pressed.emit()
+		await _frames(3)
+		_log("took eggs back: carrying egg=%d shed egg=%d" % [Game.count("egg"), Game.shed_count("egg")])
+		sp.buttons["upgrade"].pressed.emit()
+		await _frames(120)
+		_log("upgraded: level=%d cap=%d lumber=%d stone=%d" % [Game.shed_level, Game.shed_capacity(), Game.count("lumber"), Game.count("stone")])
+		# A new season: upkeep due.
+		var n_rep := Game.mark_repairs()
+		main.world.refresh_pieces()
+		_log("upkeep due on %d buildings; shed cap now %d" % [n_rep, Game.shed_capacity()])
+		main.camera.target = null
+		main.camera._focus = Vector3(0.5, 0, 1.5)
+		main.camera.zoom = 9.0
+		main.camera.size = 9.0
+		await _frames(30)
+		await _shot("b13_upkeep_due")
+		main.camera.target = main.player
+		Game.add_item("lumber", 10)
+		var coop_p: Dictionary = Game.done_piece("coop")
+		main._begin_interact({"kind": "repair", "id": coop_p.id})
+		var gr := 0
+		while coop_p.repair and gr < 2000:
+			gr += 1
+			await _frames(1)
+		_log("coop repaired=%s lumber=%d" % [not coop_p.repair, Game.count("lumber")])
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)

@@ -15,6 +15,7 @@ var TOOLS: Array = [
 	["field", "field", "Field", "Drag to draw your field (2×2 to %d tiles). Drag a corner to resize it, or its middle to move it (crops come along)." % FIELD_MAX],
 	["pen", "pen", "Pen", "Drag to draw an animal pen (at least %d × %d, up to %d tiles): %d coins. Fence, gate, trough and feeder included. Drag a corner to resize, the middle to move (the coop and barn come along)." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
 	["coop", "coop", "Coop", "Chicken coop blueprint: place it inside your pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; place it again to move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
+	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk and hay in it. R or Rotate turns it; place it again to move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
 	["barn", "barn", "Barn", "Barn blueprint: place it against your pen with the door opening into it, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
@@ -319,7 +320,7 @@ func _refresh_ui() -> void:
 	_done_btn.disabled = not _can_finish()
 	var res: Label = _layer.find_child("Resources", true, false)
 	res.text = "Lumber %d  ·  Stone %d  ·  Energy %d" % [Game.count("lumber"), Game.count("stone"), Game.energy]
-	_ok_btn.visible = (tool in ["house", "coop", "barn"] and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
+	_ok_btn.visible = (tool in ["house", "coop", "barn", "shed"] and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
 	_cancel_btn.visible = _ok_btn.visible
 	if tool == "land" and _pending_parcel >= 0:
 		var pc: Dictionary = Game.parcels()[_pending_parcel]
@@ -328,7 +329,7 @@ func _refresh_ui() -> void:
 	else:
 		_ok_btn.text = "Place"
 		_ok_btn.disabled = false
-	_rotate_btn.visible = tool in ["house", "coop", "barn"]
+	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed"]
 	_update_field_handles()
 
 
@@ -416,7 +417,7 @@ func _update_hover() -> void:
 		_cursor_mat.albedo_color = Color(0.5, 0.95, 0.5, 0.45) if ok else Color(1.0, 0.4, 0.35, 0.45)
 	if tool == "house" and _pending == Vector2i(-1, -1):
 		_show_house_ghost(t)
-	if tool in ["coop", "barn"] and _pending == Vector2i(-1, -1):
+	if tool in ["coop", "barn", "shed"] and _pending == Vector2i(-1, -1):
 		_show_piece_ghost(t)
 
 
@@ -452,7 +453,7 @@ func _press(t: Vector2i) -> void:
 				_move_from = t
 			elif _drag_corner < 0 and not _zone().is_empty():
 				_say("Drag a yellow corner to resize your %s, or its middle to move it." % tool)
-		"coop", "barn":
+		"coop", "barn", "shed":
 			if not Game.on_land(t):
 				return
 			_show_piece_ghost(t)
@@ -476,7 +477,7 @@ func _drag_to(t: Vector2i) -> void:
 				_show_house_ghost(t)
 		"field", "pen":
 			_show_field_preview(_field_rect_for_drag(t))
-		"coop", "barn":
+		"coop", "barn", "shed":
 			if main.touch.enabled and Game.on_land(t):
 				_pending = t
 				_show_piece_ghost(t)
@@ -496,7 +497,7 @@ func _release(t: Vector2i) -> void:
 
 # ---------- cabin ----------
 func rotate_house() -> void:
-	if tool in ["coop", "barn"]:
+	if tool in ["coop", "barn", "shed"]:
 		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
 		_show_piece_ghost(_pending if _pending != Vector2i(-1, -1) else _hover)
 		Sfx.play("select", -6.0)
@@ -585,7 +586,7 @@ func _confirm_pending() -> void:
 		return
 	if _pending == Vector2i(-1, -1):
 		return
-	if tool in ["coop", "barn"]:
+	if tool in ["coop", "barn", "shed"]:
 		var why := _piece_problem(tool, _piece_origin(tool, _pending), piece_rot)
 		if why != "":
 			_say(why)
@@ -908,8 +909,9 @@ func _moved_pieces(delta: Vector2i) -> Array:
 	var out := []
 	for p in Game.layout.get("pieces", []):
 		var q: Dictionary = p.duplicate()
-		q.x += delta.x
-		q.z += delta.y
+		if q.kind in ["coop", "barn"]: # the shed stays where it is
+			q.x += delta.x
+			q.z += delta.y
 		out.append(q)
 	return out
 
@@ -992,6 +994,17 @@ func _existing_piece(kind: String) -> Dictionary:
 
 ## Is piece p OK with this pen and these pieces? `ignore` = tiles we don't count as in the way.
 func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) -> String:
+	if p.kind == "shed":
+		var socc: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)), false)
+		for t in world.piece_tiles(p):
+			if not Game.owned(t):
+				return "That's not your land (yet)."
+			if socc.has(t) and not ignore.has(t):
+				return "Something's in the way (%s)." % socc[t]
+		var front: Vector2i = world.piece_door_tile(p)
+		if socc.get(front, "") in ["house", "field", "pen", "coop", "barn"]:
+			return "Leave room in front of the shed door."
+		return ""
 	if pen.is_empty():
 		return "Build a pen first (Pen tool): the animals need somewhere to live."
 	var r: Rect2i = world.pen_rect(pen)
@@ -1044,7 +1057,7 @@ func _show_piece_ghost(t: Vector2i) -> void:
 	var at := _piece_origin(tool, t)
 	var why := _piece_problem(tool, at, piece_rot)
 	_ghost_ok = why == ""
-	_ghost = FarmPieces.coop() if tool == "coop" else FarmPieces.barn()
+	_ghost = world._piece_model(tool)
 	FarmPieces.ghostify(_ghost, _ghost_ok)
 	_ghost.position = world.piece_center({"kind": tool, "x": at.x, "z": at.y})
 	_ghost.rotation.y = piece_rot

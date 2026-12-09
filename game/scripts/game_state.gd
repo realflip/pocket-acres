@@ -154,7 +154,18 @@ const PIECES := {
 		"animals": {"chicken": 2}, "rule": "Goes inside your pen. Comes with 2 hens."},
 	"barn": {"name": "Barn", "size": 3, "cost": {"lumber": 50, "stone": 20}, "sessions": 4,
 		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
+	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
+		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
 }
+## Seasonal upkeep: what a repair takes. Until it's done the building works at half strength
+## (hens lay and cows give milk every other day; the shed holds half). Never falls down.
+const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}}
+const REPAIR_ENERGY := 5
+const REPAIR_MINUTES := 30
+## Storage shed: what it holds at each level, and what the next level takes.
+const SHED_CAPS := [50, 100, 200]
+const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
+const SHED_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
 const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel"]
@@ -193,6 +204,8 @@ var feeder := 0 # hay units in the feeder (1 per animal per night)
 var water := 6 # water units in the trough (1 per animal per night)
 ## Wheelbarrow: held by the farmer, or parked at (x, z) with rotation.
 var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
+var shed := {} # storage shed contents: item -> count
+var shed_level := 1
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
@@ -375,9 +388,12 @@ func animals_overnight() -> Dictionary:
 			a.fed = true
 			report.fed += 1
 			a.hearts = mini(50, a.hearts + 2)
+			# A coop or barn that's due a repair only manages every other day.
+			var lazy := _home_needs_repair(id) and day % 2 == 1
 			if a.kind == "chicken":
-				eggs_waiting += 1
-			else:
+				if not lazy:
+					eggs_waiting += 1
+			elif not lazy:
 				a.product_ready = true
 		else:
 			a.fed = false
@@ -719,7 +735,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -779,6 +795,8 @@ func load_game() -> Dictionary:
 	barrow = {"held": bool(b.get("held", false)), "x": float(b.get("x", -2.9)), "z": float(b.get("z", 0.15)), "rot": float(b.get("rot", -0.5236)),
 		"load": _int_dict(b.get("load", {}))}
 	eggs_waiting = int(data.get("eggs_waiting", 0))
+	shed = _int_dict(data.get("shed", {}))
+	shed_level = int(data.get("shed_level", 1))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
@@ -823,6 +841,8 @@ func reset_all(mode: String = "starter") -> void:
 	weather = "sunny"
 	weather_tomorrow = roll_weather(2)
 	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
+	shed = {}
+	shed_level = 1
 	_default_animals()
 	if mode == "blank":
 		animals = {} # you build a coop or barn first
@@ -981,8 +1001,88 @@ static func _clean_layout(d) -> Dictionary:
 		if PIECES.has(str(p.kind)):
 			# Older saves: buildings placed before blueprints existed are finished.
 			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0)),
-				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true))})
+				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true)),
+				"repair": bool(p.get("repair", false))})
 	return out
+
+
+## The finished building of this kind, or {}.
+func done_piece(kind: String) -> Dictionary:
+	for p in layout.get("pieces", []):
+		if p.kind == kind and piece_done(p):
+			return p
+	return {}
+
+
+## A new season: every finished building could use some upkeep.
+func mark_repairs() -> int:
+	var n := 0
+	for p in layout.get("pieces", []):
+		if piece_done(p) and REPAIR.has(p.kind):
+			p.repair = true
+			n += 1
+	return n
+
+
+## Is the building this animal lives in waiting for a repair? (ids look like hen_<piece>_<n>)
+func _home_needs_repair(animal_id: String) -> bool:
+	var parts := animal_id.split("_")
+	if parts.size() < 3 or not parts[1].is_valid_int():
+		return false
+	for p in layout.get("pieces", []):
+		if int(p.id) == int(parts[1]):
+			return bool(p.get("repair", false))
+	return false
+
+
+# ---------- storage shed ----------
+func shed_capacity() -> int:
+	var p := done_piece("shed")
+	if p.is_empty():
+		return 0
+	var cap: int = SHED_CAPS[clampi(shed_level - 1, 0, SHED_CAPS.size() - 1)]
+	return cap / 2 if p.get("repair", false) else cap
+
+
+func shed_used() -> int:
+	var n := 0
+	for id in shed:
+		n += int(shed[id])
+	return n
+
+
+func shed_count(id: String) -> int:
+	return int(shed.get(id, 0))
+
+
+## Put things from your hands / wheelbarrow into the shed. Returns how many went in.
+func store_in_shed(id: String, n: int) -> int:
+	n = mini(n, mini(count(id), shed_capacity() - shed_used()))
+	if n <= 0:
+		return 0
+	remove_item(id, n)
+	shed[id] = shed_count(id) + n
+	inventory_changed.emit()
+	return n
+
+
+## Take things out of the shed (as many as you can carry). Returns how many came out.
+func take_from_shed(id: String, n: int) -> int:
+	n = mini(n, shed_count(id))
+	if n <= 0:
+		return 0
+	var why := can_carry(id, 1)
+	if why != "":
+		toast.emit(why, "wheelbarrow")
+		return 0
+	n = mini(n, carry_room())
+	if n <= 0:
+		return 0
+	shed[id] = shed_count(id) - n
+	if shed[id] == 0:
+		shed.erase(id)
+	add_item(id, n)
+	return n
 
 
 static func piece_done(p: Dictionary) -> bool:

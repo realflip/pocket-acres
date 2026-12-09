@@ -11,6 +11,7 @@ const PlotScript := preload("res://scripts/farm_plot.gd")
 const CursorScript := preload("res://scripts/tile_cursor.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const TruckScript := preload("res://scripts/truck.gd")
+const ShedPanelScript := preload("res://scripts/shed_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
 const AnimalsScript := preload("res://scripts/animals.gd")
@@ -353,8 +354,10 @@ func apply_layout() -> int:
 	wake_pos = world.wake_point()
 	var entry: Vector3 = Game.layout_entry_point()
 	truck.set_layout(world.truck_path(), entry + Vector3(0, 0.04, 0), Vector3(0, 0, 1))
+	if world.pen_node: # the pen gate keeps clear of the parked truck
+		world.refresh_pen()
 	# The parked truck is in the way: walk around it.
-	world.nav_blockers = [[truck.park_pos, Vector2(1.05, 0.5), truck.rotation.y]]
+	world.nav_blockers = [[truck.park_pos, Vector2(1.25, 0.65), truck.rotation.y]] # with room for the farmer
 	world._nav_dirty = true
 	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
 	var side := Vector3(-fwd.z, 0, fwd.x)
@@ -915,6 +918,10 @@ func go_to(p: Vector3, stop: float) -> void:
 			pts.append(p)
 		elif pts[-1].distance_to(p) > 0.05 and pts[-1].distance_to(p) < 0.6:
 			pts[-1] = p
+		elif pts[-1].distance_to(p) >= 0.6:
+			# The spot itself is blocked (a building, the trough): the path ends at the nearest
+			# open ground, so stop that much closer to it.
+			stop = maxf(0.1, stop - _flat(pts[-1] - p))
 		player.walk_path(pts, stop)
 		return
 	player.walk_path(animals.route(player.global_position, p), stop)
@@ -942,6 +949,10 @@ func _thing_at(p: Vector3) -> Dictionary:
 		var pc: Dictionary = world.piece_at(Game.world_tile(p))
 		if not pc.is_empty() and not Game.piece_done(pc):
 			return {"kind": "site", "id": pc.id}
+		if not pc.is_empty() and pc.kind == "shed":
+			return {"kind": "shed", "id": pc.id}
+		if not pc.is_empty() and pc.get("repair", false):
+			return {"kind": "repair", "id": pc.id}
 	return {}
 
 
@@ -977,6 +988,16 @@ func _thing_prompt(t: Dictionary) -> String:
 				var miss := Game.missing_text(info.cost)
 				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
 			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+		"shed":
+			var pcs := _piece_by_id(t.id)
+			return "Storage shed  (%d/%d)" % [Game.shed_used(), Game.shed_capacity()] + ("  · needs upkeep" if pcs.get("repair", false) else "")
+		"repair":
+			var pcr := _piece_by_id(t.id)
+			if pcr.is_empty():
+				return ""
+			var cost: Dictionary = Game.REPAIR[pcr.kind]
+			var miss := Game.missing_text(cost)
+			return "Repair %s: %s" % [str(Game.PIECES[pcr.kind].name).to_lower(), Game.cost_text(cost)] + ("  (short %s)" % miss if miss != "" else "  (30 min, %d energy)" % Game.REPAIR_ENERGY)
 		"prop":
 			var pr := _prop_by_id(t.id)
 			if pr.is_empty():
@@ -1021,7 +1042,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"prop":
 			var pr := _prop_by_id(t.id)
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
-		"site":
+		"site", "shed", "repair":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
@@ -1036,7 +1057,7 @@ func _interact_range(t: Dictionary) -> float:
 		"feeder": return 0.75
 		"eggs": return 0.75
 		"prop": return 0.95
-		"site":
+		"site", "shed", "repair":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
@@ -1078,6 +1099,12 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "site":
 		_build_session(t)
+		return
+	if t.kind == "shed":
+		open_shed()
+		return
+	if t.kind == "repair":
+		repair_piece(_piece_by_id(t.id))
 		return
 	match t.kind:
 		"hana":
@@ -1316,8 +1343,12 @@ func sleep(passed_out: bool) -> void:
 	var new_season := Game.day_of_season() == 1
 	var morning: Dictionary = plot.morning_update(new_season)
 	animals.refresh()
+	var repairs := 0
 	if world:
 		world.grow_weeds(Game.day)
+		if new_season:
+			repairs = Game.mark_repairs()
+			world.refresh_pieces()
 	save_game()
 	player.global_position = wake_pos
 	player.velocity = Vector3.ZERO
@@ -1328,6 +1359,8 @@ func sleep(passed_out: bool) -> void:
 	await get_tree().create_timer(1.6 if new_season else 0.9).timeout
 	Sfx.play("morning")
 	await hud.fade_to(0.0, title, 0.8)
+	if repairs > 0:
+		Game.toast.emit("A new season: your buildings could use some upkeep (click them)", "build")
 	if new_season:
 		match Game.season():
 			"winter":
@@ -1533,7 +1566,8 @@ func _build_session(t: Dictionary) -> void:
 		Vfx.sparkle(self, c + Vector3(0, 0.8, 0), Color("ffe27a"), 28)
 		Sfx.play("chores_done", -2.0)
 		layout_changed() # the animals move in
-		Game.toast.emit("The %s is finished! %s" % [nm, "Two hens have moved in." if p.kind == "coop" else "A cow has moved in."], "chicken" if p.kind == "coop" else "cow")
+		var arrivals: String = {"coop": "Two hens have moved in.", "barn": "A cow has moved in.", "shed": "Click it to store crops, eggs, milk and hay."}.get(p.kind, "")
+		Game.toast.emit("The %s is finished! %s" % [nm, arrivals], {"coop": "chicken", "barn": "cow"}.get(p.kind, "shed"))
 	else:
 		Game.toast.emit("Building the %s: %d of %d done" % [nm, p.built, info.sessions], "build")
 		save_game()
@@ -1542,3 +1576,78 @@ func _build_session(t: Dictionary) -> void:
 func main_season_adopt() -> void:
 	if world:
 		season_fx.adopt(world)
+
+
+# ---------- storage shed & upkeep ----------
+func open_shed() -> void:
+	var p := ShedPanelScript.new()
+	p.closed.connect(close_panels)
+	p.upgrade_requested.connect(func():
+		close_panels()
+		upgrade_shed())
+	p.repair_requested.connect(func():
+		close_panels()
+		repair_piece(Game.done_piece("shed")))
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
+## A bit of hammering by a building (the farmer can't move meanwhile).
+func _hammer_at(c: Vector3, times: int) -> void:
+	player.input_enabled = false
+	for k in times:
+		player.do_action(c)
+		Sfx.play("till", -2.0, 0.3)
+		Vfx.dust(self, c + Vector3(randf_range(-0.5, 0.5), 0.4, randf_range(-0.5, 0.5)), 8, Color("c49a66"))
+		await get_tree().create_timer(0.45).timeout
+	player.input_enabled = true
+
+
+func upgrade_shed() -> void:
+	var lvl := Game.shed_level
+	if lvl - 1 >= Game.SHED_UPGRADES.size():
+		return
+	var cost: Dictionary = Game.SHED_UPGRADES[lvl - 1]
+	var miss := Game.missing_text(cost)
+	if miss != "":
+		Game.toast.emit("The upgrade needs %s more" % miss, "lumber")
+		return
+	if not Game.use_energy(Game.BUILD_ENERGY):
+		Game.toast.emit("Too tired to build. Time for bed?", "bed")
+		return
+	for id in cost:
+		Game.remove_item(id, int(cost[id]))
+	var p := Game.done_piece("shed")
+	await _hammer_at(world.piece_center(p), 3)
+	Game.advance_minutes(Game.BUILD_MINUTES)
+	Game.shed_level += 1
+	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 22)
+	Sfx.play("chores_done", -2.0)
+	Game.toast.emit("Shed upgraded: it holds %d now" % Game.shed_capacity(), "shed")
+	save_game()
+
+
+func repair_piece(p: Dictionary) -> void:
+	if p.is_empty() or not p.get("repair", false):
+		return
+	var cost: Dictionary = Game.REPAIR[p.kind]
+	var nm := str(Game.PIECES[p.kind].name).to_lower()
+	var miss := Game.missing_text(cost)
+	if miss != "":
+		Sfx.play("error", -6.0)
+		Game.toast.emit("Repairing the %s needs %s more" % [nm, miss], "lumber")
+		return
+	if not Game.use_energy(Game.REPAIR_ENERGY):
+		Game.toast.emit("Too tired. Time for bed?", "bed")
+		return
+	for id in cost:
+		Game.remove_item(id, int(cost[id]))
+	await _hammer_at(world.piece_center(p), 2)
+	Game.advance_minutes(Game.REPAIR_MINUTES)
+	p.repair = false
+	world.refresh_pieces()
+	main_season_adopt()
+	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 16)
+	Sfx.play("chores_done", -4.0)
+	Game.toast.emit("The %s is good as new" % nm, "build")
+	save_game()
