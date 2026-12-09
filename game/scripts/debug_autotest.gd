@@ -597,6 +597,11 @@ func _run_build() -> void:
 	main.camera.size = 16.0
 	await _frames(40)
 	await _shot("b06_overview")
+	main.camera._focus = Vector3(1.0, 0, 13.0)
+	main.camera.zoom = 8.0
+	main.camera.size = 8.0
+	await _frames(30)
+	await _shot("b10_country_road")
 	_finish()
 
 

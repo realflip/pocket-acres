@@ -5,6 +5,8 @@ extends Node3D
 const HOUSE_SIZE := 3 # build tiles
 ## Countryside around your land (looks only): this many tiles on each side.
 const RING := 5
+## The country road along the south edge of the board: its tile row (your lane meets it here).
+var ROAD_ROW: int = Game.LAND_SIZE + 2
 
 var size := Game.LAND_SIZE
 var _ground: Node3D
@@ -244,7 +246,7 @@ func _build_lane() -> void:
 	var lane := Node3D.new()
 	lane.name = "Lane"
 	add_child(lane)
-	for z in range(Game.GATE.y + 1, size + RING):
+	for z in range(Game.GATE.y + 1, ROAD_ROW):
 		var n := FarmPieces.road_tile("road", z)
 		n.position = Game.tile_world(Game.LANE_X, z)
 		lane.add_child(n)
@@ -259,7 +261,7 @@ func _build_lane() -> void:
 	for sx in [-0.2, 0.2]:
 		FarmPieces._box(lane, Vector3(0.03, 0.14, 0.03), gp + Vector3(sx, 1.66, 0.04), post)
 	# Grass verges along the lane.
-	for z in range(Game.GATE.y + 1, size + RING):
+	for z in range(Game.GATE.y + 1, ROAD_ROW):
 		for sx in [-0.46, 0.46]:
 			FarmPieces._box(lane, Vector3(0.08, 0.04, 1.0), Game.tile_world(Game.LANE_X, z) + Vector3(sx, 0.02, 0), FarmPieces.mat("6aa344"))
 
@@ -505,9 +507,12 @@ func truck_path() -> Array[Vector3]:
 	for t in route:
 		pts.append(Game.tile_world(t.x, t.y) + Vector3(0, 0.04, 0))
 	if route.size() >= 1:
-		# Out through the gate and down the lane to the village.
+		# Out through the gate, down the lane, then east along the country road to the village.
+		var road_z := Game.tile_world(0, ROAD_ROW).z
 		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, 0))
-		pts.append(Game.tile_world(Game.LANE_X, size - 1) + Vector3(0, 0.04, RING + 3.0))
+		pts.append(Vector3(Game.tile_world(Game.LANE_X, 0).x, 0.04, road_z - 0.25))
+		pts.append(Vector3(Game.tile_world(Game.LANE_X, 0).x + 0.6, 0.04, road_z + 0.15))
+		pts.append(Vector3(size * 0.5 + RING + 3.0, 0.04, road_z + 0.15))
 	return pts
 
 
@@ -709,7 +714,7 @@ func refresh_decor() -> void:
 		for j in range(-RING, size + RING):
 			if i >= 0 and j >= 0 and i < size and j < size:
 				continue
-			if i == Game.LANE_X and j >= size:
+			if (i == Game.LANE_X and j >= size) or j == ROAD_ROW:
 				continue
 			for _k in rng2.randi_range(1, 3):
 				var p := Game.tile_world(i, j) + Vector3(rng2.randf_range(-0.45, 0.45), 0.08, rng2.randf_range(-0.45, 0.45))
@@ -847,13 +852,9 @@ func _build_countryside() -> void:
 	for k in 5:
 		var a := rng.randf() * TAU
 		FarmPieces._cyl(cs, 0.012, 0.015, 0.5, pc + Vector3(cos(a) * 1.4, 0.25, sin(a) * 0.95), FarmPieces.mat("5f8f3a", 0.9))
-	# Village cottages by the lane, at the far south edge.
 	var lane_x := hx
-	for v in 3:
-		var c := FarmPieces.cottage(v)
-		c.position = Vector3(lane_x + [-2.2, 2.3, -4.6][v], 0, half + [3.0, 3.4, 3.6][v])
-		c.rotation.y = [0.0, PI, 0.2][v]
-		cs.add_child(c)
+	var road_z := Game.tile_world(0, ROAD_ROW).z
+	_build_country_road(cs, lane_x, road_z)
 	# Trees scattered around the outer edge, thicker towards the rim.
 	for i in range(-RING, size + RING):
 		for j in range(-RING, size + RING):
@@ -864,8 +865,10 @@ func _build_countryside() -> void:
 			var p := Game.tile_world(i, j)
 			if p.distance_to(pc) < 2.4:
 				continue
-			if p.z > half + 1.5 and absf(p.x - lane_x) < 6.0:
-				continue # leave the village clear
+			if absf(p.z - road_z) < 1.3:
+				continue # keep the country road clear
+			if absf(p.x - lane_x) < 3.0 and p.z > half:
+				continue # and the corner where the lane meets it
 			var rim := mini(mini(i + RING, j + RING), mini(size + RING - 1 - i, size + RING - 1 - j))
 			if rng.randf() > (0.34 if rim <= 1 else 0.1):
 				continue
@@ -1249,3 +1252,135 @@ func _clear_line(a: Vector3, b: Vector3) -> bool:
 			if _nav.is_in_boundsv(c2) and _nav.is_point_solid(c2):
 				return false
 	return true
+
+
+## A dirt country road across the south of the board: wheel ruts with grass between them,
+## utility poles with sagging wires, a signpost where your lane joins, a little farm stand,
+## and wildflowers along the verges. Looks only.
+func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
+	var road := Node3D.new()
+	road.name = "CountryRoad"
+	cs.add_child(road)
+	var total := size + RING * 2
+	var w := 1.25
+	var dirt: Material = FarmLook._table.get("M_Path")
+	if dirt == null:
+		dirt = FarmPieces.mat("d8b582")
+	var x0 := -total * 0.5
+	var bed := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(total, w)
+	pm.material = dirt
+	bed.mesh = pm
+	bed.position = Vector3(0, 0.012, road_z)
+	road.add_child(bed)
+	# The lane widens into the road with a little apron.
+	FarmPieces._box(road, Vector3(1.6, 0.006, 0.5), Vector3(lane_x, 0.014, road_z - w * 0.5 - 0.05), dirt)
+	# Ruts: darker wheel tracks, and a grassy hump down the middle.
+	var rut := FarmPieces.mat("b48f5d", 0.98)
+	for dz in [-0.26, 0.26]:
+		FarmPieces._box(road, Vector3(total, 0.008, 0.2), Vector3(0, 0.016, road_z + dz), rut)
+	var median: Array = []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	var x := x0 + 0.2
+	while x < -x0 - 0.2:
+		if absf(x - lane_x) > 0.7:
+			median.append(Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(rng.randf_range(0.7, 1.3), rng.randf_range(0.7, 1.3), 1.0)),
+				Vector3(x, 0.05, road_z + rng.randf_range(-0.05, 0.05))))
+		x += rng.randf_range(0.12, 0.22)
+	var blade := PrismMesh.new()
+	blade.size = Vector3(0.08, 0.12, 0.02)
+	blade.material = FarmPieces.mat("7cb84a", 0.9)
+	_multi(road, blade, median).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Grass banks along both edges.
+	var bank := FarmPieces.mat("6aa344")
+	for dz in [-1, 1]:
+		FarmPieces._box(road, Vector3(total, 0.05, 0.12), Vector3(0, 0.025, road_z + dz * (w * 0.5 + 0.03)), bank)
+	# Utility poles along the far side, wires sagging between them.
+	var wood := FarmPieces.mat("7a5232")
+	var pole_z := road_z + w * 0.5 + 0.45
+	var poles: Array[Vector3] = []
+	var px := x0 + 1.5
+	while px < -x0 - 0.5:
+		poles.append(Vector3(px, 0, pole_z))
+		px += 4.2
+	for pp in poles:
+		FarmPieces._cyl(road, 0.05, 0.065, 2.3, pp + Vector3(0, 1.15, 0), wood)
+		FarmPieces._box(road, Vector3(0.7, 0.07, 0.07), pp + Vector3(0, 2.12, 0), wood)
+		for sx in [-0.28, 0.28]:
+			FarmPieces._cyl(road, 0.025, 0.025, 0.07, pp + Vector3(sx, 2.19, 0), FarmPieces.mat("e8e2d6", 0.4))
+	var wire := FarmPieces.mat("3a3330", 0.6)
+	for k in poles.size() - 1:
+		var a: Vector3 = poles[k]
+		var b: Vector3 = poles[k + 1]
+		for sx in [-0.28, 0.28]:
+			var segs := 6
+			for q in segs:
+				var t0 := float(q) / segs
+				var t1 := float(q + 1) / segs
+				var p0 := a.lerp(b, t0) + Vector3(sx, 2.22 - 0.28 * 4.0 * t0 * (1.0 - t0), 0)
+				var p1 := a.lerp(b, t1) + Vector3(sx, 2.22 - 0.28 * 4.0 * t1 * (1.0 - t1), 0)
+				var mid := (p0 + p1) * 0.5
+				var seg := FarmPieces._box(road, Vector3(p0.distance_to(p1) + 0.01, 0.015, 0.015), mid, wire)
+				seg.rotation.z = atan2(p1.y - p0.y, p1.x - p0.x)
+	# Signpost at the corner of the lane: two arrow boards.
+	var sp := Vector3(lane_x - 0.95, 0, road_z - w * 0.5 - 0.35)
+	FarmPieces._box(road, Vector3(0.1, 1.35, 0.1), sp + Vector3(0, 0.67, 0), wood)
+	FarmPieces._box(road, Vector3(0.14, 0.06, 0.14), sp + Vector3(0, 1.37, 0), FarmPieces.mat("5e3d24"))
+	var signs := [["Village  →", Vector3(0.38, 1.12, 0.0), 0.0], ["Pocket Acres", Vector3(0.0, 0.86, 0.36), -PI / 2.0]]
+	for sg in signs:
+		var board := Node3D.new()
+		board.position = sp + sg[1]
+		board.rotation.y = sg[2]
+		road.add_child(board)
+		FarmPieces._box(board, Vector3(0.78, 0.2, 0.04), Vector3.ZERO, FarmPieces.mat("e2c08c"))
+		var tip := FarmPieces._box(board, Vector3(0.15, 0.15, 0.04), Vector3(0.39, 0, 0), FarmPieces.mat("e2c08c"))
+		tip.rotation.z = PI / 4.0
+		var lb := Label3D.new()
+		lb.text = sg[0]
+		lb.font = UiKit.font(true)
+		lb.font_size = 40
+		lb.pixel_size = 0.0028
+		lb.modulate = Color("5a3a22")
+		lb.outline_size = 0
+		lb.position = Vector3(0, 0, 0.025)
+		board.add_child(lb)
+	# A little honesty farm stand on the other corner: crates of veg under a striped awning.
+	var st := Vector3(lane_x + 1.15, 0, road_z - w * 0.5 - 0.42)
+	FarmPieces._box(road, Vector3(0.9, 0.06, 0.42), st + Vector3(0, 0.45, 0), FarmPieces.mat("c98a4b"))
+	for sx in [-0.4, 0.4]:
+		FarmPieces._box(road, Vector3(0.06, 1.0, 0.06), st + Vector3(sx, 0.5, -0.16), wood)
+		FarmPieces._box(road, Vector3(0.06, 0.45, 0.06), st + Vector3(sx, 0.22, 0.16), wood)
+	for k in 4:
+		var aw := FarmPieces._box(road, Vector3(0.24, 0.03, 0.5), st + Vector3(-0.36 + k * 0.24, 1.02, 0.02), FarmPieces.mat("e86a5a" if k % 2 == 0 else "f6f1e7"))
+		aw.rotation.x = 0.35
+	FarmPieces.crate(road, st + Vector3(-0.22, 0.6, 0), 0.24, 0.1)
+	FarmPieces.crate(road, st + Vector3(0.2, 0.6, 0), 0.24, -0.15)
+	for k in 5:
+		FarmPieces._ball(road, 0.055, st + Vector3(-0.3 + (k % 3) * 0.08, 0.75, -0.04 + (k / 3) * 0.08), FarmPieces.mat("f08a4b", 0.7))
+		FarmPieces._ball(road, 0.05, st + Vector3(0.14 + (k % 3) * 0.07, 0.75, -0.04 + (k / 3) * 0.08), FarmPieces.mat("e8505a", 0.6))
+	FarmPieces.barrel(road, st + Vector3(0.62, 0, 0.1), 0.13)
+	FarmPieces.hay_bale(road, Vector3(lane_x + 2.4, 0, road_z - w * 0.5 - 0.55), 0.6, 0.27)
+	# Wildflowers along the verges.
+	var cols := ["f6f1e7", "f2c94c", "e86a8a", "b49be0"]
+	var heads := {}
+	for k in 70:
+		var fx := rng.randf_range(x0 + 0.3, -x0 - 0.3)
+		if absf(fx - lane_x) < 1.8:
+			continue
+		var side := -1.0 if rng.randf() < 0.5 else 1.0
+		var fz := road_z + side * (w * 0.5 + rng.randf_range(0.12, 0.35))
+		var col: String = cols[rng.randi() % cols.size()]
+		if not heads.has(col):
+			heads[col] = []
+		for q in 3:
+			heads[col].append(Transform3D(Basis(), Vector3(fx + rng.randf_range(-0.08, 0.08), rng.randf_range(0.1, 0.16), fz + rng.randf_range(-0.06, 0.06))))
+	for col in heads:
+		var hm := SphereMesh.new()
+		hm.radius = 0.04
+		hm.height = 0.07
+		hm.radial_segments = 6
+		hm.rings = 3
+		hm.material = FarmPieces.mat(col, 0.7)
+		_multi(road, hm, heads[col]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
