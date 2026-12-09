@@ -458,6 +458,9 @@ func refresh_house() -> void:
 	if h.is_empty():
 		return
 	house_node = FarmPieces.house(int(h.get("level", 1)))
+	var hp := int(h.get("paint", 0))
+	if hp > 0:
+		FarmPieces.apply_paint(house_node, ["siding", Game.WALL_HEX.cottage, Game.WALL_HEX.farmhouse][clampi(int(h.get("level", 1)) - 1, 0, 2)], Game.PAINTS[hp][1])
 	if int(h.get("up", -1)) >= 0:
 		_house_scaffold(house_node, int(h.up))
 	house_node.position = Game.tile_world(h.x, h.z)
@@ -1158,6 +1161,8 @@ func refresh_pieces() -> void:
 	_piece_nodes.clear()
 	for p in Game.layout.get("pieces", []):
 		var n: Node3D = _piece_model(p.kind)
+		if int(p.get("paint", 0)) > 0 and Game.WALL_HEX.has(p.kind):
+			FarmPieces.apply_paint(n, Game.WALL_HEX[p.kind], Game.PAINTS[int(p.paint)][1])
 		if not Game.piece_done(p):
 			n = _site(p, n)
 		elif p.get("repair", false):

@@ -25,6 +25,40 @@ static func mat(hex: String, rough := 0.85, res_name := "") -> StandardMaterial3
 	return _mats[key]
 
 
+## Repaint a model: every surface whose colour is wall_hex (or, for wall_hex "siding", the
+## cabin's textured siding) gets the new colour.
+static func apply_paint(root: Node, wall_hex: String, new_hex: String) -> void:
+	if new_hex == "":
+		return
+	var target := Color(wall_hex) if wall_hex != "siding" else Color.WHITE
+	var painted := mat(new_hex, 0.85)
+	for n in root.find_children("*", "", true, false):
+		var m: Material = null
+		if n is MeshInstance3D:
+			m = n.material_override
+		elif n is CSGShape3D:
+			m = n.material
+		if not (m is StandardMaterial3D):
+			continue
+		var sm := m as StandardMaterial3D
+		var hit := false
+		if wall_hex == "siding":
+			hit = sm.albedo_texture != null and sm.resource_name.contains("Siding")
+		else:
+			hit = sm.albedo_color.is_equal_approx(target)
+		if not hit:
+			continue
+		var use: Material = painted
+		if wall_hex == "siding": # keep the boards' texture, tinted
+			var t := sm.duplicate() as StandardMaterial3D
+			t.albedo_color = Color(new_hex).lightened(0.15)
+			use = t
+		if n is MeshInstance3D:
+			n.material_override = use
+		else:
+			n.material = use
+
+
 static func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var b := BoxMesh.new()

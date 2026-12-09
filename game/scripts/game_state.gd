@@ -247,6 +247,13 @@ const DECOR := {
 	"birdbath": {"name": "Birdbath", "price": 180, "solid": true},
 	"sapling": {"name": "Cherry tree", "price": 100, "solid": true},
 }
+## Paint for the house and buildings (Decor → Paint, 50 coins a coat). 0 = the original colour.
+const PAINTS := [["Original", ""], ["Barn red", "b8473a"], ["Sky blue", "6f9fc8"], ["Sage green", "8fb48a"],
+	["Butter yellow", "f0d37a"], ["Chalk white", "f4efe6"], ["Lilac", "b9a3d6"], ["Walnut", "7a5236"]]
+const PAINT_PRICE := 50
+## Which colour on each model is its walls (what paint replaces).
+const WALL_HEX := {"barn": "b8473a", "coop": "f0e2c4", "shed": "b27a48", "stable": "9a5a3a",
+	"cottage": "f1e2c2", "farmhouse": "f4efe6"}
 ## What each machine takes, makes, and how many at a time.
 const MACHINES := {
 	"preserves": {"in": ["turnip", "carrot", "potato", "corn", "tomato", "melon", "pumpkin"], "batch": 5},
@@ -1618,7 +1625,8 @@ static func _clean_layout(d) -> Dictionary:
 				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true)),
 				"repair": bool(p.get("repair", false)), "level": int(p.get("level", 1)),
 				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {}),
-				"others": _int_dict(p.get("others", {})), "inc_others": _int_dict(p.get("inc_others", {}))})
+				"others": _int_dict(p.get("others", {})), "inc_others": _int_dict(p.get("inc_others", {})),
+				"paint": int(p.get("paint", 0))})
 	return out
 
 

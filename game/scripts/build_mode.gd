@@ -30,6 +30,7 @@ var TOOLS: Array = [
 	["deco_scarecrow", "scarecrow", "Scarecrow", "A friendly scarecrow: %d coins." % Game.DECOR.scarecrow.price],
 	["deco_birdbath", "birdbath", "Birdbath", "A stone birdbath: %d coins." % Game.DECOR.birdbath.price],
 	["deco_sapling", "sapling", "Tree", "An ornamental cherry tree: %d coins." % Game.DECOR.sapling.price],
+	["paint", "paint", "Paint", "Click your house, barn, coop, shed or stable to give it a new coat (%d coins each): it goes through the colours in turn." % Game.PAINT_PRICE],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
 ]
@@ -42,7 +43,7 @@ const GROUPS := [
 	["pen", "Pen", "pen", ["pen"]],
 	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable"]],
 	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
-	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "erase"]],
+	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "paint", "erase"]],
 	["stop", "Truck stop", "truck_stop", ["stop"]],
 	["land", "Land", "land", ["land"]],
 ]
@@ -507,6 +508,9 @@ func _press(t: Vector2i) -> void:
 	if tool.begins_with("deco_"):
 		_paint(t)
 		return
+	if tool == "paint":
+		_repaint(t)
+		return
 	match tool:
 		"house":
 			if not Game.on_land(t):
@@ -768,6 +772,14 @@ func _paint(t: Vector2i) -> void:
 			if what != "decor":
 				_say("Decorations go on open ground (not on roads, fields or buildings).")
 			return
+		var keep_clear: Array = [Game.world_tile(main.house_door), Game.world_tile(main.truck.stand_pos), Game.GATE]
+		var pp: Dictionary = world.pen_parts()
+		if not pp.is_empty():
+			keep_clear.append(pp.gate_out)
+		if t in keep_clear:
+			_say("Keep that spot clear: it's the way in (a door, a gate or the truck).")
+			Sfx.play("error", -6.0)
+			return
 		if Game.coins < price:
 			_say("A %s costs %d coins." % [str(Game.DECOR[kind].name).to_lower(), price])
 			Sfx.play("error", -6.0)
@@ -809,6 +821,43 @@ func _paint(t: Vector2i) -> void:
 	Sfx.play("till", -10.0, 0.15, 30)
 	if _stop_ok() and first_setup:
 		_say("")
+	main.layout_changed()
+
+
+# ---------- paint ----------
+func _repaint(t: Vector2i) -> void:
+	var occ: Dictionary = world.occupancy()
+	var what: String = occ.get(t, "")
+	var target: Dictionary = {}
+	var nm := ""
+	if what == "house":
+		target = Game.layout.house
+		nm = str(Game.HOUSES[Game.house_level() - 1].name).to_lower()
+	elif what in ["barn", "coop", "shed", "stable"]:
+		target = world.piece_at(t)
+		nm = str(Game.PIECES[target.kind].name).to_lower()
+	if target.is_empty():
+		_say("Click your house, barn, coop, shed or stable to paint it.")
+		return
+	if Game.coins < Game.PAINT_PRICE:
+		_say("A coat of paint costs %d coins." % Game.PAINT_PRICE)
+		Sfx.play("error", -6.0)
+		return
+	Game.add_coins(-Game.PAINT_PRICE)
+	var own_hex: String = Game.WALL_HEX.get(target.get("kind", ""), "")
+	if what == "house":
+		own_hex = ["", Game.WALL_HEX.cottage, Game.WALL_HEX.farmhouse][clampi(Game.house_level() - 1, 0, 2)]
+	var next := (int(target.get("paint", 0)) + 1) % Game.PAINTS.size()
+	if Game.PAINTS[next][1] == own_hex: # that's the colour it already has: skip it
+		next = (next + 1) % Game.PAINTS.size()
+	target["paint"] = next
+	if what == "house":
+		world.refresh_house()
+	else:
+		world.refresh_pieces()
+	main.main_season_adopt()
+	Sfx.play("water", -6.0)
+	_say("Your %s is %s now." % [nm, str(Game.PAINTS[int(target.paint)][0]).to_lower() + (" again" if int(target.paint) == 0 else "")])
 	main.layout_changed()
 
 

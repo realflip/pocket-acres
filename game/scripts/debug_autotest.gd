@@ -1710,6 +1710,18 @@ func _test_decor(b) -> void:
 	b._painted.clear()
 	if not free.is_empty():
 		b._paint(free[0])
+	# Paint: the house twice (red, then blue), the barn once.
+	Game.add_coins(200)
+	b.select_tool("paint")
+	var hs: Dictionary = Game.layout.house
+	b._press(Vector2i(hs.x, hs.z))
+	b._press(Vector2i(hs.x, hs.z))
+	var barn: Dictionary = Game.done_piece("barn")
+	if not barn.is_empty():
+		b._press(Vector2i(barn.x, barn.z))
+	_log("paint: house=%s barn=%s '%s'" % [hs.get("paint", 0), barn.get("paint", 0), b._status.text])
+	await _frames(5)
+	await _shot("b39_paint")
 	b.select_tool("coop")
 	await _frames(3)
 	await _shot("b34_build_buildings_group")
