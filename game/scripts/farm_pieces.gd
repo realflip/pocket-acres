@@ -227,6 +227,63 @@ static func well() -> Node3D:
 	return root
 
 
+## A field sprinkler on a short pipe (quality: a bigger head with four nozzles). Fits a crop tile.
+static func sprinkler(quality: bool) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Sprinkler"
+	var metal := mat("9aa3ad", 0.4)
+	var brass := mat("d9a441", 0.35)
+	_cyl(root, 0.07, 0.09, 0.05, Vector3(0, 0.03, 0), mat("6b6f75", 0.6))
+	_cyl(root, 0.025, 0.025, 0.26, Vector3(0, 0.16, 0), metal)
+	if quality:
+		_cyl(root, 0.075, 0.075, 0.06, Vector3(0, 0.3, 0), brass)
+		for k in 4:
+			var a := k * TAU / 4.0 + PI / 4.0
+			var n := _cyl(root, 0.018, 0.018, 0.12, Vector3(cos(a) * 0.08, 0.31, sin(a) * 0.08), brass)
+			n.rotation = Vector3(0, -a, PI / 2.0)
+			n.rotation_order = EULER_ORDER_YXZ
+		_ball(root, 0.035, Vector3(0, 0.36, 0), mat("5fb8dc", 0.1))
+	else:
+		_cyl(root, 0.05, 0.05, 0.05, Vector3(0, 0.3, 0), metal)
+		var arm := _box(root, Vector3(0.16, 0.02, 0.025), Vector3(0, 0.34, 0), brass)
+		arm.rotation.y = 0.6
+	return root
+
+
+## A farm silo: a tall round tower on a stone footing, banded, with a dome and a ladder
+## (2 x 2 tiles).
+static func silo() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Silo"
+	_cyl(root, 0.78, 0.82, 0.16, Vector3(0, 0.08, 0), mat("a39b90", 0.95))
+	_cyl(root, 0.62, 0.62, 2.3, Vector3(0, 1.31, 0), mat("dcd6cb", 0.7))
+	for y in [0.55, 1.05, 1.55, 2.05]:
+		_cyl(root, 0.635, 0.635, 0.05, Vector3(0, y, 0), mat("8f9aa3", 0.45))
+	var dome := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.64
+	sm.height = 0.9
+	sm.is_hemisphere = true
+	sm.radial_segments = 16
+	sm.rings = 6
+	dome.mesh = sm
+	dome.material_override = mat("b8473a")
+	dome.position.y = 2.45
+	root.add_child(dome)
+	_cyl(root, 0.08, 0.1, 0.14, Vector3(0, 2.92, 0), mat("8f9aa3", 0.45))
+	# Ladder up the front.
+	var rail := mat("6b6f75", 0.5)
+	for sx in [-0.12, 0.12]:
+		_box(root, Vector3(0.03, 2.2, 0.03), Vector3(sx, 1.25, 0.66), rail)
+	for k in 9:
+		_box(root, Vector3(0.24, 0.02, 0.025), Vector3(0, 0.3 + k * 0.24, 0.66), rail)
+	# A little hay chute and a few bales at its foot.
+	_box(root, Vector3(0.36, 0.3, 0.12), Vector3(0.38, 0.45, 0.56), mat("8a5a36"))
+	hay_bale(root, Vector3(-0.55, 0, 0.7), 0.5, 0.2)
+	_body(root, Vector3(1.3, 2.5, 1.3), Vector3(0, 1.25, 0))
+	return root
+
+
 ## What's left after chopping a tree: dig it out with the shovel.
 static func stump(v: int) -> Node3D:
 	var root := Node3D.new()

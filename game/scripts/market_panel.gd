@@ -147,9 +147,10 @@ func _refresh() -> void:
 	for t in Game.TOOL_UPGRADES:
 		if Game.tool_level(t) == 0:
 			shop.append("+" + t)
+	shop.append("-depot")
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
-		shop.append("-depot")
 		shop.append("*truck")
+	shop.append_array(Game.PLACEABLES)
 	if Game.is_blank():
 		shop.append("-ranch")
 		for k in Game.RANCH:

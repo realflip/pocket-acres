@@ -366,7 +366,7 @@ func apply_layout() -> int:
 	var occ: Dictionary = world.occupancy()
 	for cand in [truck.park_pos + side * 1.3, truck.park_pos - side * 1.3, truck.park_pos - fwd * 1.6, truck.park_pos + side * 1.3 - fwd * 1.2]:
 		var t := Game.world_tile(cand)
-		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well", "stump", "pen", "coop", "barn"]:
+		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well", "stump", "pen", "coop", "barn", "shed", "silo"]:
 			spot = cand
 			break
 	spot.y = 0.0
@@ -808,6 +808,9 @@ func _tile_fx(t: Vector2i, act: String) -> void:
 		"harvest":
 			Sfx.play("harvest", -2.0)
 			Vfx.sparkle(self, c)
+		"place", "pickup":
+			Sfx.play("plant", -4.0, 0.15)
+			Vfx.dust(self, c, 8, Color("9aa3ad"))
 
 
 func _on_harvested(t: Vector2i, item: String) -> void:
@@ -910,6 +913,8 @@ func _prompt_text(act: String, item: String) -> String:
 		"water": return "Water"
 		"plant": return "Plant " + Game.item_name(item).replace(" Seeds", "").to_lower()
 		"clear": return "Clear plant"
+		"place": return "Place " + Game.item_name(item).to_lower()
+		"pickup": return "Pick up sprinkler"
 	return ""
 
 
@@ -961,6 +966,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "shed", "id": pc.id}
 		if not pc.is_empty() and pc.kind in ["coop", "barn"]:
 			return {"kind": "home", "id": pc.id}
+		if not pc.is_empty() and pc.kind == "silo":
+			return {"kind": "silo", "id": pc.id}
 		if not pc.is_empty() and pc.get("repair", false):
 			return {"kind": "repair", "id": pc.id}
 	return {}
@@ -998,6 +1005,11 @@ func _thing_prompt(t: Dictionary) -> String:
 				var miss := Game.missing_text(info.cost)
 				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
 			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+		"silo":
+			var pcsi := _piece_by_id(t.id)
+			if pcsi.get("repair", false):
+				return "Repair silo: %s" % Game.cost_text(Game.REPAIR.silo)
+			return "Silo  (%d/%d hay)" % [Game.silo_hay, Game.silo_capacity()] + ("  · put in your %d hay" % Game.count("hay") if Game.count("hay") > 0 else "")
 		"home":
 			var pch := _piece_by_id(t.id)
 			if pch.is_empty():
@@ -1057,7 +1069,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"prop":
 			var pr := _prop_by_id(t.id)
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
-		"site", "shed", "repair", "home":
+		"site", "shed", "repair", "home", "silo":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
@@ -1072,7 +1084,7 @@ func _interact_range(t: Dictionary) -> float:
 		"feeder": return 0.75
 		"eggs": return 0.75
 		"prop": return 0.95
-		"site", "shed", "repair", "home":
+		"site", "shed", "repair", "home", "silo":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
@@ -1120,6 +1132,22 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "home":
 		open_home(_piece_by_id(t.id))
+		return
+	if t.kind == "silo":
+		var ps := _piece_by_id(t.id)
+		if ps.get("repair", false):
+			repair_piece(ps)
+			return
+		var n := Game.fill_silo()
+		if n > 0:
+			player.do_action(world.piece_center(ps))
+			Sfx.play("hay", -2.0)
+			Vfx.dust(self, world.piece_center(ps) + Vector3(0, 0.6, 0), 10, Color("e8c45a"))
+			Game.toast.emit("Put %d hay in the silo (%d/%d)" % [n, Game.silo_hay, Game.silo_capacity()], "hay")
+		elif Game.count("hay") == 0:
+			Game.toast.emit("Silo: %d/%d hay. Bring hay (the scythe finds some, or buy it at the market)" % [Game.silo_hay, Game.silo_capacity()], "hay")
+		else:
+			Game.toast.emit("The silo is full", "hay")
 		return
 	if t.kind == "repair":
 		repair_piece(_piece_by_id(t.id))
@@ -1383,6 +1411,10 @@ func sleep(passed_out: bool) -> void:
 	await get_tree().create_timer(1.6 if new_season else 0.9).timeout
 	Sfx.play("morning")
 	await hud.fade_to(0.0, title, 0.8)
+	if report.get("silo", 0) > 0:
+		Game.toast.emit("The silo topped up the feeder with %d hay (%d left)" % [report.silo, Game.silo_hay], "hay")
+	if morning.get("sprinkled", 0) > 0:
+		Game.toast.emit("Sprinklers watered %d tiles" % morning.sprinkled, "can")
 	if arrived > 0:
 		Game.toast.emit("%s arrived from the ranch!" % ("A new animal" if arrived == 1 else "%d new animals" % arrived), "chicken")
 	if repairs > 0:
@@ -1539,9 +1571,13 @@ func _swing_at_prop(t: Dictionary) -> void:
 		"rock", "well":
 			Vfx.dust(self, pos, 18, Color("a9a39a"))
 		"weed":
-			if randf() < 0.3 and Game.can_carry("hay") == "":
-				Game.add_item("hay")
-				got.append("+1 Hay")
+			if randf() < 0.3:
+				if Game.silo_hay < Game.silo_capacity():
+					Game.silo_hay += 1
+					got.append("+1 Hay (to the silo)")
+				elif Game.can_carry("hay") == "":
+					Game.add_item("hay")
+					got.append("+1 Hay")
 	if not got.is_empty():
 		Vfx.float_text(self, pos, "  ".join(got))
 	save_game()

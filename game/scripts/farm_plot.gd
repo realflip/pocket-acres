@@ -33,7 +33,7 @@ func _ready() -> void:
 	_seed_mesh.material = _mat(Color("5a3520"))
 	for c in cols:
 		for r in rows:
-			tiles[Vector2i(c, r)] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null}
+			tiles[Vector2i(c, r)] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null, "spr": 0}
 
 
 ## Move/resize the field (blank-canvas farms). Tiles that stay inside keep their crops;
@@ -45,8 +45,8 @@ func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector
 		if d.node:
 			d.node.queue_free()
 			d.node = null
-		if d.tilled:
-			var w := tile_center(t) + move # a moved field takes its crops along
+		if d.tilled or d.get("spr", 0) > 0:
+			var w := tile_center(t) + move # a moved field takes its crops (and sprinklers) along
 			keep[Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))] = d
 	origin = new_origin
 	cols = new_cols
@@ -62,7 +62,7 @@ func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector
 				tiles[t] = keep[k]
 				keep.erase(k)
 			else:
-				tiles[t] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null}
+				tiles[t] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null, "spr": 0}
 			_refresh(t)
 	for k in keep:
 		if keep[k].crop != "":
@@ -115,6 +115,10 @@ func action_for(t: Vector2i, item: String) -> String:
 	if not tiles.has(t):
 		return ""
 	var d: Dictionary = tiles[t]
+	if d.get("spr", 0) > 0:
+		return "pickup" if item == "sickle" else ""
+	if item in Game.PLACEABLES:
+		return "place" if d.crop == "" and Game.count(item) > 0 else ""
 	if is_ripe(t):
 		return "harvest"
 	if d.crop == "withered" and item in ["hoe", "sickle"]:
@@ -145,6 +149,15 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			Game.toast.emit(why, "wheelbarrow")
 			return ""
 	match act:
+		"place":
+			Game.remove_item(item)
+			d.spr = 2 if item == "sprinkler_q" else 1
+			if Game.count(item) == 0:
+				Game.select_slot(0) # its hotbar slot goes away
+		"pickup":
+			Game.add_item("sprinkler_q" if d.spr == 2 else "sprinkler")
+			d.spr = 0
+			Game.hotbar_changed.emit(Game.selected_slot)
 		"harvest":
 			var crop: String = d.crop
 			var info: Dictionary = Game.CROPS[crop]
@@ -206,6 +219,21 @@ func morning_update(new_season: bool) -> Dictionary:
 		if Game.is_wet() and d.tilled and not d.watered:
 			d.watered = true
 			out.watered += 1
+	# Sprinklers: the 4 tiles around (or all 8 for a quality one), every morning.
+	out["sprinkled"] = 0
+	for t in tiles:
+		var spr: int = tiles[t].get("spr", 0)
+		if spr == 0:
+			continue
+		for dx in range(-1, 2):
+			for dz in range(-1, 2):
+				if (dx == 0 and dz == 0) or (spr == 1 and dx != 0 and dz != 0):
+					continue
+				var n: Vector2i = t + Vector2i(dx, dz)
+				if tiles.has(n) and tiles[n].tilled and not tiles[n].watered:
+					tiles[n].watered = true
+					out.sprinkled += 1
+	for t in tiles:
 		_refresh(t)
 	return out
 
@@ -216,12 +244,16 @@ func _refresh(t: Vector2i) -> void:
 	if d.node:
 		d.node.queue_free()
 		d.node = null
-	if not d.tilled:
+	if not d.tilled and d.get("spr", 0) == 0:
 		return
 	var root := Node3D.new()
 	root.position = tile_center(t)
 	add_child(root)
 	d.node = root
+	if d.get("spr", 0) > 0:
+		root.add_child(FarmPieces.sprinkler(d.spr == 2))
+		if not d.tilled:
+			return
 	var soil := MeshInstance3D.new()
 	soil.mesh = _soil_mesh
 	soil.material_override = _mat_wet if d.watered else _mat_tilled
@@ -316,8 +348,8 @@ func to_dict() -> Dictionary:
 	var out := {}
 	for t in tiles:
 		var d: Dictionary = tiles[t]
-		if d.tilled:
-			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age}
+		if d.tilled or d.get("spr", 0) > 0:
+			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age, "tilled": d.tilled, "spr": d.get("spr", 0)}
 	return out
 
 
@@ -328,6 +360,7 @@ func from_dict(data: Dictionary) -> void:
 		d.watered = false
 		d.crop = ""
 		d.age = 0
+		d.spr = 0
 	for key in data:
 		var parts: PackedStringArray = str(key).split(",")
 		var t := Vector2i(int(parts[0]), int(parts[1]))
@@ -335,7 +368,8 @@ func from_dict(data: Dictionary) -> void:
 			continue
 		var src: Dictionary = data[key]
 		var d: Dictionary = tiles[t]
-		d.tilled = true
+		d.tilled = bool(src.get("tilled", true))
+		d.spr = int(src.get("spr", 0))
 		d.watered = bool(src.get("watered", false))
 		d.crop = str(src.get("crop", ""))
 		d.age = int(src.get("age", 0))

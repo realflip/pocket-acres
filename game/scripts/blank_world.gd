@@ -1278,7 +1278,7 @@ func _build_nav() -> void:
 		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
 			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
 	for p in Game.layout.get("pieces", []):
-		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
+		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
 	var parts := pen_parts()
@@ -1535,6 +1535,7 @@ static func _piece_model(kind: String) -> Node3D:
 	match kind:
 		"coop": return FarmPieces.coop()
 		"shed": return FarmPieces.shed()
+		"silo": return FarmPieces.silo()
 	return FarmPieces.barn()
 
 

@@ -532,6 +532,44 @@ func _run_build() -> void:
 			ta += 1
 	_log("copper hoe: tilled %d -> %d, energy used %d" % [tb, ta, e0 - Game.energy])
 	await _shot("b14_copper_hoe")
+	# Sprinklers: place from the hotbar; each morning they water the tiles around them.
+	Game.add_item("sprinkler", 1)
+	Game.add_item("sprinkler_q", 1)
+	_log("hotbar with sprinklers: %s" % [Game.hotbar()])
+	var sj: Array[Vector2i] = [Vector2i(1, 2)]
+	main.start_jobs(sj, "sprinkler")
+	var gk := 0
+	while not main.job_queue.is_empty() and gk < 600:
+		gk += 1
+		await _frames(1)
+	var qj: Array[Vector2i] = [Vector2i(4, 5)]
+	main.start_jobs(qj, "sprinkler_q")
+	gk = 0
+	while not main.job_queue.is_empty() and gk < 600:
+		gk += 1
+		await _frames(1)
+	for tt in main.plot.tiles:
+		if main.plot.tiles[tt].get("spr", 0) == 0:
+			main.plot.tiles[tt].tilled = true
+			main.plot.tiles[tt].watered = false
+	main.plot.grow_day()
+	var mu: Dictionary = main.plot.morning_update(false)
+	var wet_b := 0
+	var wet_q := 0
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			if main.plot.tiles.get(Vector2i(1, 2) + Vector2i(dx, dz), {}).get("watered", false):
+				wet_b += 1
+			if main.plot.tiles.get(Vector2i(4, 5) + Vector2i(dx, dz), {}).get("watered", false):
+				wet_q += 1
+	_log("sprinklers: spr=%d,%d sprinkled=%d basic wet=%d (4) quality wet=%d (8) left=%d,%d" % [main.plot.tiles[Vector2i(1, 2)].get("spr", 0), main.plot.tiles[Vector2i(4, 5)].get("spr", 0), mu.sprinkled, wet_b, wet_q, Game.count("sprinkler"), Game.count("sprinkler_q")])
+	main.camera.target = null
+	main.camera._focus = main.plot.tile_center(Vector2i(3, 4))
+	main.camera.zoom = 5.0
+	main.camera.size = 5.0
+	await _frames(30)
+	await _shot("b20_sprinklers")
+	main.camera.target = main.player
 	main.camera.target = null
 	main.camera._focus = main.truck.position + Vector3(-0.5, 0, 0)
 	main.camera.zoom = 6.0
@@ -729,8 +767,46 @@ func _run_build() -> void:
 		await _click_world(_tile(13, 11))
 		await _click_world(_tile(13, 11))
 		_log("erase coop: pieces=%s animals=%s" % [Game.layout.pieces.map(func(q): return q.kind), Game.animals.keys()])
+		# Silo: blueprint, build, fill with hay; it tops up the feeder overnight.
+		b.select_tool("silo")
+		b.piece_rot = 0.0
+		await _frames(3)
+		await _click_world(_tile(11, 7))
+		_log("silo blueprint: %s '%s'" % [Game.layout.pieces.filter(func(q): return q.kind == "silo").size(), b._status.text])
 		b.exit()
 		await _frames(10)
+		Game.add_item("lumber", 30)
+		Game.add_item("stone", 40)
+		Game.energy = Game.MAX_ENERGY
+		Game.minutes = 9 * 60 # building stops for the night at 10 PM
+		var silo_l: Array = Game.layout.pieces.filter(func(q): return q.kind == "silo")
+		if not silo_l.is_empty():
+			var sp2: Dictionary = silo_l[0]
+			for k in Game.PIECES.silo.sessions:
+				var bb2: int = sp2.built
+				main._begin_interact({"kind": "site", "id": sp2.id})
+				var gq := 0
+				while int(sp2.built) == bb2 and gq < 900:
+					gq += 1
+					await _frames(1)
+			Game.add_item("hay", 10)
+			main._begin_interact({"kind": "silo", "id": sp2.id})
+			var gh := 0
+			while Game.count("hay") > 0 and gh < 900:
+				gh += 1
+				await _frames(1)
+			Game.feeder = 0
+			var rep := Game.animals_overnight()
+			_log("silo built=%d hay=%d/%d; overnight topped up %d, feeder=%d" % [sp2.built, Game.silo_hay, Game.silo_capacity(), rep.silo, Game.feeder])
+			main.camera.target = null
+			main.camera._focus = main.world.piece_center(sp2)
+			main.camera.zoom = 7.0
+			main.camera.size = 7.0
+			await _frames(30)
+			await _shot("b19_silo")
+			main.camera.target = main.player
+		else:
+			b.exit()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)

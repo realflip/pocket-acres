@@ -59,6 +59,8 @@ const ITEMS := {
 	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
+	"sprinkler": {"name": "Sprinkler", "buy": 800, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
+	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 2000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
 	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
 	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks with the pickaxe for it, or buy it at the hardware store."},
 	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
@@ -146,6 +148,8 @@ const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "whea
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
 const MATERIALS := ["lumber", "stone"] # don't count toward what you carry
+const PLACEABLES := ["sprinkler", "sprinkler_q"] # hotbar items you put on the field (don't count either)
+const SILO_CAP := 100
 const LAND_SIZE := 24 # blank-canvas diorama is LAND_SIZE x LAND_SIZE build tiles of 1 unit
 ## You start owning the middle; the ring around it is farmland for sale (wheat & rice).
 const START_OWNED := Rect2i(7, 7, 10, 10)
@@ -166,10 +170,12 @@ const PIECES := {
 		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
 	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
+	"silo": {"name": "Silo", "size": 2, "cost": {"lumber": 30, "stone": 40}, "sessions": 3,
+		"animals": {}, "rule": "Anywhere on your land. Holds 100 hay and tops up the feeder every night."},
 }
 ## Seasonal upkeep: what a repair takes. Until it's done the building works at half strength
 ## (hens lay and cows give milk every other day; the shed holds half). Never falls down.
-const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}}
+const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}, "silo": {"stone": 4}}
 const REPAIR_ENERGY := 5
 const REPAIR_MINUTES := 30
 ## Storage shed: what it holds at each level, and what the next level takes.
@@ -221,6 +227,7 @@ var water := 6 # water units in the trough (1 per animal per night)
 var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var shed := {} # storage shed contents: item -> count
 var shed_level := 1
+var silo_hay := 0
 ## Days in each season for this farm: 7, 14 or 28 (Settings). Crop growth scales with it.
 var season_days := DAYS_PER_SEASON
 var tools_up := {} # tool -> upgrade level (1 = copper)
@@ -296,7 +303,7 @@ func refill_water() -> bool:
 func carried_count() -> int:
 	var n := 0
 	for id in inventory:
-		if not str(id).begins_with("seed_") and not id in MATERIALS:
+		if not str(id).begins_with("seed_") and not id in MATERIALS and not id in PLACEABLES:
 			n += int(inventory[id])
 	return n
 
@@ -388,10 +395,16 @@ func collect_eggs() -> int:
 	return n
 
 
-## Overnight: animals eat from the feeder and drink from the trough.
-## Fed + watered animals produce tomorrow and grow fonder.
+## Overnight: the silo tops up the feeder, then animals eat from the feeder and drink from the
+## trough. Fed + watered animals produce tomorrow and grow fonder.
 func animals_overnight() -> Dictionary:
-	var report := {"fed": 0, "hungry": 0, "thirsty": 0}
+	var report := {"fed": 0, "hungry": 0, "thirsty": 0, "silo": 0}
+	if not done_piece("silo").is_empty() and silo_hay > 0:
+		var take := mini(animals.size() - feeder, silo_hay)
+		if take > 0:
+			feeder += take
+			silo_hay -= take
+			report.silo = take
 	for id in animals:
 		var a: Dictionary = animals[id]
 		var ate := feeder > 0
@@ -711,7 +724,7 @@ func market_open_reason() -> String:
 # ---------- hotbar ----------
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
-	return TOOLS + season_seeds() + (CLEAR_TOOLS if is_blank() else [])
+	return TOOLS + season_seeds() + PLACEABLES.filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else [])
 
 
 static func is_tool(id: String) -> bool:
@@ -798,7 +811,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "season_days": season_days, "tools_up": tools_up,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -860,6 +873,7 @@ func load_game() -> Dictionary:
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	shed = _int_dict(data.get("shed", {}))
 	shed_level = int(data.get("shed_level", 1))
+	silo_hay = int(data.get("silo_hay", 0))
 	season_days = int(data.get("season_days", DAYS_PER_SEASON))
 	if not season_days in SEASON_LENGTHS:
 		season_days = DAYS_PER_SEASON
@@ -910,6 +924,7 @@ func reset_all(mode: String = "starter") -> void:
 	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 	shed = {}
 	shed_level = 1
+	silo_hay = 0
 	tools_up = {}
 	season_days = DAYS_PER_SEASON
 	_default_animals()
@@ -1321,3 +1336,22 @@ func set_season_length(n: int) -> void:
 	season_days = n
 	day = s * n + dos
 	time_changed.emit(day, minutes)
+
+
+# ---------- silo ----------
+## How much hay the silo holds (half while it's due for upkeep; 0 without a silo).
+func silo_capacity() -> int:
+	var p := done_piece("silo")
+	if p.is_empty():
+		return 0
+	return SILO_CAP / 2 if p.get("repair", false) else SILO_CAP
+
+
+## Put all the hay you're carrying into the silo. Returns how much went in.
+func fill_silo() -> int:
+	var n := mini(count("hay"), silo_capacity() - silo_hay)
+	if n <= 0:
+		return 0
+	remove_item("hay", n)
+	silo_hay += n
+	return n
