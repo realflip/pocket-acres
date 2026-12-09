@@ -1703,6 +1703,8 @@ func main_season_adopt() -> void:
 # ---------- tractor ----------
 ## Put the parked tractor where Game.tractor says (placing a new one by the truck stop).
 func refresh_tractor() -> void:
+	if world == null:
+		return
 	if tractor_node:
 		tractor_node.queue_free()
 		tractor_node = null
