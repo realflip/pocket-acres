@@ -470,6 +470,43 @@ static func greenhouse() -> Node3D:
 	return root
 
 
+## Stable (2 x 2): a little red-brown wooden stable with a Dutch door, a hay rack and a
+## lantern; door at the front (+Z).
+static func stable() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Stable"
+	var wall := mat("9a5a3a")
+	var trim := mat("f3ead8")
+	var roof_m := mat("5a4a40")
+	_box(root, Vector3(1.8, 0.1, 1.6), Vector3(0, 0.05, -0.05), mat("a39b90", 0.95))
+	_box(root, Vector3(1.7, 1.0, 1.4), Vector3(0, 0.6, -0.1), wall)
+	for k in 6:
+		_box(root, Vector3(1.72, 0.02, 1.42), Vector3(0, 0.2 + k * 0.16, -0.1), mat("8a4e32"))
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(root, Vector3(0.08, 1.04, 0.08), Vector3(sx * 0.85, 0.62, -0.1 + sz * 0.7), trim)
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(2.0, 0.55, 1.75)
+	roof.mesh = pm
+	roof.material_override = roof_m
+	roof.position = Vector3(0, 1.38, -0.1)
+	root.add_child(roof)
+	# Dutch door: bottom half shut, top half open with a dark inside.
+	_box(root, Vector3(0.6, 0.42, 0.05), Vector3(0, 0.31, 0.62), mat("6b3a2e"))
+	_box(root, Vector3(0.6, 0.4, 0.04), Vector3(0, 0.74, 0.6), mat("2a1d16"))
+	for x in [-0.32, 0.32]:
+		_box(root, Vector3(0.05, 0.9, 0.07), Vector3(x, 0.55, 0.63), trim)
+	_box(root, Vector3(0.7, 0.06, 0.07), Vector3(0, 0.98, 0.63), trim)
+	_box(root, Vector3(0.66, 0.05, 0.07), Vector3(0, 0.52, 0.64), trim).rotation.z = 0.6
+	# Hay rack and a horseshoe over the door.
+	_box(root, Vector3(0.5, 0.3, 0.2), Vector3(0.6, 0.4, 0.72), mat("e8c45a", 0.9))
+	var shoe := _cyl(root, 0.07, 0.07, 0.02, Vector3(0, 1.08, 0.64), mat("b9b2a6", 0.4))
+	shoe.rotation.x = PI / 2.0
+	_body(root, Vector3(1.8, 1.4, 1.5), Vector3(0, 0.7, -0.1))
+	return root
+
+
 ## Preserves jar (1 x 1): a big glass jar with a checked cloth lid on a little wooden bench.
 static func preserves() -> Node3D:
 	var root := Node3D.new()

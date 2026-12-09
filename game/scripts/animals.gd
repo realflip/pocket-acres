@@ -98,6 +98,9 @@ func _ready() -> void:
 						c.anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 				c.anim.play("Idle")
 			c.speed = 0.45
+		elif kind == "horse":
+			c.model = build_horse(id.hash() % 2 == 0)
+			c.speed = 0.6
 		elif kind == "sheep":
 			c.model = _build_sheep(id.hash() % 4 == 0)
 			c.speed = 0.4
@@ -111,7 +114,7 @@ func _ready() -> void:
 		c.node.position = _random_spot()
 		c.wait = _rng.randf_range(0.0, 2.0)
 		c.bubble = _make_bubble()
-		c.bubble.position.y = {"cow": 1.25, "sheep": 0.95}.get(kind, 0.55)
+		c.bubble.position.y = {"cow": 1.25, "sheep": 0.95, "horse": 1.6}.get(kind, 0.55)
 		c.node.add_child(c.bubble)
 		critters[id] = c
 
@@ -181,6 +184,92 @@ func _ready() -> void:
 
 
 # ---------- building ----------
+## A horse (local +Z forward, like the other animals): chestnut or grey, dark mane and tail.
+## Also used, turned to face +X, as the ride under the farmer.
+static func build_horse(grey: bool) -> Node3D:
+	var root := Node3D.new()
+	var coat := StandardMaterial3D.new()
+	coat.albedo_color = Color("b9b2a6") if grey else Color("9a5a32")
+	coat.roughness = 0.8
+	var dark := StandardMaterial3D.new()
+	dark.albedo_color = Color("3a2a22")
+	dark.roughness = 0.8
+	var hoof := StandardMaterial3D.new()
+	hoof.albedo_color = Color("2a2420")
+	var body := MeshInstance3D.new()
+	var bm := CapsuleMesh.new()
+	bm.radius = 0.2
+	bm.height = 0.85
+	body.mesh = bm
+	body.rotation.x = PI / 2.0
+	body.position = Vector3(0, 0.72, 0)
+	body.material_override = coat
+	root.add_child(body)
+	var neck := MeshInstance3D.new()
+	var nm := CapsuleMesh.new()
+	nm.radius = 0.1
+	nm.height = 0.5
+	neck.mesh = nm
+	neck.rotation.x = 0.6
+	neck.position = Vector3(0, 0.98, 0.36)
+	neck.material_override = coat
+	root.add_child(neck)
+	var head := MeshInstance3D.new()
+	var hb := BoxMesh.new()
+	hb.size = Vector3(0.14, 0.15, 0.32)
+	head.mesh = hb
+	head.rotation.x = 0.35
+	head.position = Vector3(0, 1.14, 0.56)
+	head.material_override = coat
+	root.add_child(head)
+	var mane := MeshInstance3D.new()
+	var mm := BoxMesh.new()
+	mm.size = Vector3(0.05, 0.08, 0.42)
+	mane.mesh = mm
+	mane.rotation.x = 0.95
+	mane.position = Vector3(0, 1.08, 0.3)
+	mane.material_override = dark
+	root.add_child(mane)
+	for sx in [-0.05, 0.05]:
+		var ear := MeshInstance3D.new()
+		var em := PrismMesh.new()
+		em.size = Vector3(0.05, 0.08, 0.03)
+		ear.mesh = em
+		ear.position = Vector3(sx, 1.26, 0.45)
+		ear.material_override = coat
+		root.add_child(ear)
+	var tail := MeshInstance3D.new()
+	var tm := CapsuleMesh.new()
+	tm.radius = 0.04
+	tm.height = 0.42
+	tail.mesh = tm
+	tail.rotation.x = -0.4
+	tail.position = Vector3(0, 0.62, -0.5)
+	tail.material_override = dark
+	root.add_child(tail)
+	for sx in [-0.11, 0.11]:
+		for sz in [-0.28, 0.28]:
+			var leg := MeshInstance3D.new()
+			var lm := CylinderMesh.new()
+			lm.top_radius = 0.045
+			lm.bottom_radius = 0.035
+			lm.height = 0.55
+			leg.mesh = lm
+			leg.position = Vector3(sx, 0.29, sz)
+			leg.material_override = coat
+			root.add_child(leg)
+			var h := MeshInstance3D.new()
+			var hm := CylinderMesh.new()
+			hm.top_radius = 0.04
+			hm.bottom_radius = 0.045
+			hm.height = 0.05
+			h.mesh = hm
+			h.position = Vector3(sx, 0.025, sz)
+			h.material_override = hoof
+			root.add_child(h)
+	return root
+
+
 ## A round, fluffy sheep: a cloud of wool balls, a dark face and little legs.
 func _build_sheep(black: bool) -> Node3D:
 	var root := Node3D.new()
@@ -391,7 +480,7 @@ func _process(delta: float) -> void:
 				# peck
 				c.model.rotation.x = maxf(0.0, sin(c.t * 9.0)) * 0.5 if fmod(c.t, 3.0) < 1.0 else 0.0
 			if c.wait <= 0.0:
-				c.target = _random_spot() if c.kind in ["cow", "sheep"] else _near_spot(c.node.position, 1.2)
+				c.target = _random_spot() if c.kind in ["cow", "sheep", "horse"] else _near_spot(c.node.position, 1.2)
 				_play(c, "Walk")
 			continue
 		if c.target == Vector3.INF:
@@ -402,7 +491,7 @@ func _process(delta: float) -> void:
 		var d := to.length()
 		if d < 0.05:
 			c.target = Vector3.INF
-			c.wait = _rng.randf_range(2.0, 6.0) if c.kind in ["cow", "sheep"] else _rng.randf_range(0.6, 2.5)
+			c.wait = _rng.randf_range(2.0, 6.0) if c.kind in ["cow", "sheep", "horse"] else _rng.randf_range(0.6, 2.5)
 			_play(c, "Eating" if _rng.randf() < 0.5 else "Idle")
 			c.model.position.y = 0.0
 			continue
@@ -519,7 +608,9 @@ func animal_at(p: Vector3) -> String:
 	var best_d := INF
 	for id in critters:
 		var c: Critter = critters[id]
-		var r: float = {"cow": 0.5, "sheep": 0.4}.get(c.kind, 0.28)
+		if not c.node.visible:
+			continue # being ridden
+		var r: float = {"cow": 0.5, "sheep": 0.4, "horse": 0.55}.get(c.kind, 0.28)
 		var d := Vector2(p.x - c.node.position.x, p.z - c.node.position.z).length()
 		if d < r and d < best_d:
 			best = id

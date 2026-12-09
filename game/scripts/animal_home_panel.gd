@@ -18,7 +18,7 @@ func _ready() -> void:
 	var body: VBoxContainer = parts[1]
 	add_child(root)
 
-	var kind: String = "chicken" if piece.kind == "coop" else "cow"
+	var kind: String = {"coop": "chicken", "barn": "cow", "stable": "horse"}.get(piece.kind, "cow")
 	var word: String = "animals"
 	var room := Game.piece_room(piece)
 	var living := Game.piece_residents(piece, false)

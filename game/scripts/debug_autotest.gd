@@ -876,14 +876,6 @@ func _run_build() -> void:
 			main.camera.target = main.player
 		else:
 			b.exit()
-	await _test_greenhouse(b)
-	await _test_house()
-	await _test_tractor()
-	await _test_machines(b)
-	await _test_kitchen()
-	await _test_journal()
-	await _test_decor(b)
-	await _test_new_animals()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -928,6 +920,18 @@ func _run_build() -> void:
 		if job[0] == "axe":
 			await _frames(30)
 			await _shot("b09_stump")
+
+	# Phase 3b / 3c features (they fill the farm up, so they come after the walking checks).
+	Game.energy = Game.MAX_ENERGY
+	await _test_greenhouse(b)
+	await _test_house()
+	await _test_tractor()
+	await _test_machines(b)
+	await _test_kitchen()
+	await _test_journal()
+	await _test_decor(b)
+	await _test_new_animals(b)
+	await _test_horse(b)
 
 	# Season length setting.
 	var s0 := Game.season()
@@ -1722,7 +1726,7 @@ func _test_decor(b) -> void:
 
 
 ## Sheep and ducks: need the bigger barn / coop; wool every 3 fed days, a duck egg daily.
-func _test_new_animals() -> void:
+func _test_new_animals(b) -> void:
 	var barn: Dictionary = Game.done_piece("barn")
 	var coop: Dictionary = Game.done_piece("coop")
 	_log("homes: barn=%s coop=%s" % [not barn.is_empty(), not coop.is_empty()])
@@ -1733,14 +1737,32 @@ func _test_new_animals() -> void:
 		barn.level = 2
 		_log("sheep in a bigger barn: '%s' residents=%d/%d" % [Game.buy_animal("sheep"), Game.piece_residents(barn), Game.piece_room(barn)])
 	if coop.is_empty():
-		# Put the coop back where the erase test took it from.
-		var nid := 1
+		# The erase test took the coop down: put one back in the pen, properly.
+		if not b.active:
+			b.enter()
+		b.select_tool("coop")
+		await _frames(2)
+		var placed := false
+		for rot in [0.0, PI / 2.0, PI, -PI / 2.0]:
+			b.piece_rot = rot
+			for j in range(0, Game.LAND_SIZE):
+				for i in range(0, Game.LAND_SIZE):
+					if placed:
+						break
+					var at: Vector2i = b._piece_origin("coop", Vector2i(i, j))
+					if b._piece_problem("coop", at, rot) == "":
+						b._show_piece_ghost(Vector2i(i, j))
+						b._place_piece(Vector2i(i, j))
+						placed = true
+		b.exit()
+		await _frames(3)
 		for q in Game.layout.pieces:
-			nid = maxi(nid, int(q.id) + 1)
-		Game.layout.pieces.append({"id": nid, "kind": "coop", "x": 13, "z": 11, "rot": 0.0, "built": Game.PIECES.coop.sessions,
-			"stocked": true, "repair": false, "level": 2, "extra": 0, "incoming": 0, "job": {}})
+			if q.kind == "coop":
+				q.built = Game.PIECES.coop.sessions
+				q.stocked = true
 		main.world.refresh_pieces()
 		coop = Game.done_piece("coop")
+		_log("coop put back: %s" % [placed])
 	if not coop.is_empty():
 		coop.level = 2
 		_log("duck: '%s'" % Game.buy_animal("duck"))
@@ -1778,6 +1800,74 @@ func _test_new_animals() -> void:
 		await _frames(5)
 		await _shot("b37_barn_panel")
 		main.close_panels()
+
+
+## Stable and horse: build the stable, buy a horse, ride it, hop off.
+func _test_horse(b) -> void:
+	if not b.active:
+		b.enter()
+	b.select_tool("stable")
+	b.piece_rot = 0.0
+	await _frames(2)
+	var spot := Vector2i(-1, -1)
+	var best := 1e9
+	for j in range(0, Game.LAND_SIZE):
+		for i in range(0, Game.LAND_SIZE):
+			var at: Vector2i = b._piece_origin("stable", Vector2i(i, j))
+			if b._piece_problem("stable", at, 0.0) == "":
+				var d := Vector2(i - 12, j - 12).length()
+				if d < best:
+					best = d
+					spot = Vector2i(i, j)
+	if spot.x >= 0:
+		b._show_piece_ghost(spot)
+		b._place_piece(spot)
+	b.exit()
+	await _frames(5)
+	var st: Dictionary = {}
+	for q in Game.layout.pieces:
+		if q.kind == "stable":
+			st = q
+	_log("stable at %s placed=%s" % [spot, not st.is_empty()])
+	if st.is_empty():
+		return
+	st.built = Game.PIECES.stable.sessions
+	st.stocked = true
+	main.world.refresh_pieces()
+	Game.add_coins(3000)
+	_log("buy horse: '%s'" % Game.buy_animal("horse"))
+	Game.deliver_animals()
+	main._sync_animals()
+	var hid := ""
+	for id in Game.animals:
+		if Game.animals[id].kind == "horse":
+			hid = id
+	_log("horse: %s %s" % [hid, Game.animals.get(hid, {}).get("name", "")])
+	if hid == "":
+		return
+	var th: Dictionary = {"kind": "animal", "id": hid}
+	_log("prompt '%s'" % main._thing_prompt(th))
+	# (Walking up to it is the usual interact; here we start out on open ground.)
+	main.player.global_position = Game.tile_world(12, 14) + Vector3(0, 0.05, 0)
+	await _frames(3)
+	main._do_interact(th)
+	await _frames(5)
+	_log("riding=%s kind=%s at %s" % [main.player.ride != null, main.ride_kind, main.player.global_position])
+	var p0: Vector3 = main.player.global_position
+	var target: Vector3 = Game.tile_world(8, 9)
+	_log("ride path: %s" % [main.world.find_path(main.player.global_position, target)])
+	main.go_to(target, 0.2)
+	var t0 := Time.get_ticks_msec()
+	await _wait_walk()
+	var secs := (Time.get_ticks_msec() - t0) / 1000.0
+	_log("rode %.1f units in %.2fs, %.2f from the target" % [Vector2(main.player.global_position.x - p0.x, main.player.global_position.z - p0.z).length(), secs, main.player.flat_dist(target)])
+	_focus(main.player.global_position, 4.5)
+	await _frames(20)
+	await _shot("b38_riding_horse")
+	main.camera.target = main.player
+	main.hop_off()
+	await _frames(5)
+	_log("hopped off: riding=%s horse visible=%s" % [main.player.ride != null, main.animals.critters[hid].node.visible])
 
 
 func _wait_walk() -> void:

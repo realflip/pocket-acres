@@ -213,6 +213,8 @@ const PIECES := {
 		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
 	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
+	"stable": {"name": "Stable", "size": 2, "cost": {"lumber": 50, "stone": 10}, "sessions": 3,
+		"animals": {}, "rule": "Anywhere on your land. Room for 2 horses (from the animal ranch); they graze in your pen and you can ride them."},
 	"greenhouse": {"name": "Greenhouse", "size": 4, "cost": {"lumber": 60, "stone": 40, "glass": 20}, "sessions": 6,
 		"animals": {}, "rule": "Anywhere on your land. Any crop grows inside in any season, winter too. Unlocks in autumn of your first year."},
 	"silo": {"name": "Silo", "size": 2, "cost": {"lumber": 30, "stone": 40}, "sessions": 3,
@@ -253,7 +255,7 @@ const MACHINES := {
 }
 ## Seasonal upkeep: what a repair takes. Until it's done the building works at half strength
 ## (hens lay and cows give milk every other day; the shed holds half). Never falls down.
-const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}, "silo": {"stone": 4}}
+const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}, "silo": {"stone": 4}, "stable": {"lumber": 5}}
 const REPAIR_ENERGY := 5
 const REPAIR_MINUTES := 30
 ## Storage shed: what it holds at each level, and what the next level takes.
@@ -267,13 +269,16 @@ const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel", "Peaches
 const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo", "Buttercup", "Mabel", "Rosie", "Willow"]
 ## Animal ranch: what a new animal costs, and how many each building holds per level.
 const RANCH := {"chicken": {"name": "Hen", "price": 400, "home": "coop"}, "cow": {"name": "Cow", "price": 1500, "home": "barn"},
-	"duck": {"name": "Duck", "price": 600, "home": "coop", "level": 2}, "sheep": {"name": "Sheep", "price": 2000, "home": "barn", "level": 2}}
+	"duck": {"name": "Duck", "price": 600, "home": "coop", "level": 2}, "sheep": {"name": "Sheep", "price": 2000, "home": "barn", "level": 2},
+	"horse": {"name": "Horse", "price": 3000, "home": "stable"}}
+const HORSE_NAMES := ["Star", "Maple", "Biscuit", "Clover"]
+const HORSE_SPEED := 1.9 # times walking speed
 ## The animal each building comes with (others you add from the ranch live alongside).
 const HOME_BASE := {"coop": "chicken", "barn": "cow"}
 const DUCK_NAMES := ["Puddle", "Waddles", "Bean", "Quackers", "Dumpling", "Lulu"]
 const SHEEP_NAMES := ["Cotton", "Fluffy", "Woolly", "Cloud", "Marsh", "Bramble"]
 const WOOL_DAYS := 3
-const ROOM := {"coop": [4, 8], "barn": [2, 4]}
+const ROOM := {"coop": [4, 8], "barn": [2, 4], "stable": [2]}
 ## Making a coop or barn bigger (one session of work).
 const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
 const HAND_CAPACITY := 12
@@ -1862,7 +1867,8 @@ func sync_blank_animals() -> void:
 			var others: Dictionary = p.get("others", {})
 			for kind in others:
 				for k in int(others[kind]):
-					var nm2: String = (DUCK_NAMES if kind == "duck" else SHEEP_NAMES)[(int(p.id) * 3 + k) % 6]
+					var names: Array = {"duck": DUCK_NAMES, "sheep": SHEEP_NAMES, "horse": HORSE_NAMES}.get(kind, SHEEP_NAMES)
+					var nm2: String = names[(int(p.id) * 3 + k) % names.size()]
 					want["%s_%d_%d" % [kind, int(p.id), k]] = {"kind": kind, "name": nm2}
 	var out := {}
 	for id in want:

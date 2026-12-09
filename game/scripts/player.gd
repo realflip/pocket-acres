@@ -19,6 +19,8 @@ var input_enabled := true
 ## The tractor you're driving (null on foot). It turns with you; you sit on its seat.
 var ride: Node3D = null
 const RIDE_SPEED := 1.3
+var _ride_speed := RIDE_SPEED
+var _ride_seat := Vector3(-0.25, 0.42, 0.0)
 var _shape: CollisionShape3D
 
 ## Auto-walk (click-to-move). Cancelled by any manual movement.
@@ -87,7 +89,7 @@ func _physics_process(delta: float) -> void:
 	if Game.barrow.held:
 		speed *= 0.85
 	if ride:
-		speed = WALK_SPEED * RIDE_SPEED
+		speed = WALK_SPEED * _ride_speed
 
 	velocity.x = dir.x * speed
 	velocity.z = dir.z * speed
@@ -143,11 +145,13 @@ func walk_to(p: Vector3, stop_distance: float = 0.6) -> void:
 
 
 ## Climb onto (node) or off (null) the tractor.
-func mount(node: Node3D) -> void:
+func mount(node: Node3D, speed_mult := RIDE_SPEED, seat := Vector3(-0.25, 0.42, 0.0), radius := 0.45) -> void:
 	if ride:
 		ride.queue_free()
 	ride = node
-	(_shape.shape as CapsuleShape3D).radius = 0.45 if node else 0.22
+	_ride_speed = speed_mult
+	_ride_seat = seat
+	(_shape.shape as CapsuleShape3D).radius = radius if node else 0.22
 	if node:
 		add_child(node)
 		_seat()
@@ -159,7 +163,7 @@ func mount(node: Node3D) -> void:
 func _seat() -> void:
 	var th := model.rotation.y - PI / 2.0
 	ride.rotation.y = th
-	model.position = Vector3(-0.25, 0.0, 0.0).rotated(Vector3.UP, th) + Vector3(0, 0.42, 0)
+	model.position = Vector3(_ride_seat.x, 0.0, _ride_seat.z).rotated(Vector3.UP, th) + Vector3(0, _ride_seat.y, 0)
 
 
 ## Walk through waypoints (e.g. the pen gate); stop_distance applies to the last one.

@@ -1331,7 +1331,10 @@ func _build_nav() -> void:
 				_nav.fill_solid_region(Rect2i(i * NAV, j * NAV, NAV, NAV), true)
 	var hs: Dictionary = Game.layout.get("house", {})
 	if not hs.is_empty():
-		_solid_box(Game.tile_world(hs.x, hs.z), Vector2(1.3, 1.1), hs.rot)
+		# The cottage and farmhouse sit a little back from the cabin's spot and are wider.
+		var lv := int(hs.get("level", 1))
+		var off: Vector3 = Vector3(0, 0, [0.0, -0.1, -0.2][clampi(lv - 1, 0, 2)]).rotated(Vector3.UP, hs.rot)
+		_solid_box(Game.tile_world(hs.x, hs.z) + off, [Vector2(1.3, 1.1), Vector2(1.38, 1.08), Vector2(1.42, 1.06)][clampi(lv - 1, 0, 2)], hs.rot)
 	for p in Game.layout.get("props", []):
 		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
 			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
@@ -1351,7 +1354,7 @@ func _build_nav() -> void:
 				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
 			continue
 		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66),
-			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
+			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
 	var parts := pen_parts()
@@ -1611,6 +1614,7 @@ static func _piece_model(kind: String) -> Node3D:
 		"silo": return FarmPieces.silo()
 		"greenhouse": return FarmPieces.greenhouse()
 		"preserves": return FarmPieces.preserves()
+		"stable": return FarmPieces.stable()
 		"mill": return FarmPieces.mill()
 		"press": return FarmPieces.press()
 	return FarmPieces.barn()

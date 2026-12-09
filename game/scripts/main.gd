@@ -19,6 +19,8 @@ const MachinePanelScript := preload("res://scripts/machine_panel.gd")
 const KitchenPanelScript := preload("res://scripts/kitchen_panel.gd")
 const JournalPanelScript := preload("res://scripts/journal_panel.gd")
 var tractor_node: Node3D # the parked tractor (null while you ride it, or if you have none)
+var ride_kind := "" # "tractor" or "horse" while you're riding
+var _ride_horse := "" # the horse's animal id
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
@@ -501,7 +503,7 @@ func _process(delta: float) -> void:
 	_update_mouse_ground()
 	_process_touch_hold(delta)
 	_process_jobs(delta)
-	if player.ride:
+	if player.ride and ride_kind == "tractor":
 		_tractor_work()
 	_update_target()
 
@@ -1006,7 +1008,7 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {} # a finished greenhouse: clicks go to its beds
 		if not pc.is_empty() and pc.kind == "shed":
 			return {"kind": "shed", "id": pc.id}
-		if not pc.is_empty() and pc.kind in ["coop", "barn"]:
+		if not pc.is_empty() and pc.kind in ["coop", "barn", "stable"]:
 			return {"kind": "home", "id": pc.id}
 		if not pc.is_empty() and pc.kind == "silo":
 			return {"kind": "silo", "id": pc.id}
@@ -1029,6 +1031,8 @@ func _thing_prompt(t: Dictionary) -> String:
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
 			var hearts := "%d/5 hearts" % Game.hearts_of(t.id)
+			if a.kind == "horse":
+				return "Ride %s  (%s)" % [a.name, hearts]
 			if a.product_ready and Game.product_of(a.kind) != "":
 				return "%s %s  (%s)" % [{"cow": "Milk", "sheep": "Shear", "duck": "Take the egg from"}[a.kind], a.name, hearts]
 			if not a.petted:
@@ -1082,7 +1086,7 @@ func _thing_prompt(t: Dictionary) -> String:
 			var pch := _piece_by_id(t.id)
 			if pch.is_empty():
 				return ""
-			return "%s  (%d/%d %s)" % [Game.PIECES[pch.kind].name, Game.piece_residents(pch), Game.piece_room(pch), "hens" if pch.kind == "coop" else "cows"] + ("  · needs upkeep" if pch.get("repair", false) else "")
+			return "%s  (%d/%d %s)" % [Game.PIECES[pch.kind].name, Game.piece_residents(pch), Game.piece_room(pch), "animals"] + ("  · needs upkeep" if pch.get("repair", false) else "")
 		"shed":
 			var pcs := _piece_by_id(t.id)
 			return "Storage shed  (%d/%d)" % [Game.shed_used(), Game.shed_capacity()] + ("  · needs upkeep" if pcs.get("repair", false) else "")
@@ -1150,7 +1154,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return hana.TALK_RANGE
-		"animal": return {"cow": 0.85, "sheep": 0.75}.get(Game.animals[t.id].kind, 0.6)
+		"animal": return {"cow": 0.85, "sheep": 0.75, "horse": 0.9}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85
 		"water": return 0.7
 		"feeder": return 0.75
@@ -1168,7 +1172,7 @@ func _interact_range(t: Dictionary) -> float:
 
 func _begin_interact(t: Dictionary) -> void:
 	if player.ride:
-		Game.toast.emit("Hop off the tractor first (E)", "tractor")
+		Game.toast.emit("Hop off first (E)", ride_kind)
 		return
 	_interact = t
 	_interact_tries = 0
@@ -1247,6 +1251,11 @@ func _do_interact(t: Dictionary) -> void:
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
 			var apos: Vector3 = animals.position_of(t.id)
+			if a.kind == "horse":
+				if Game.pet_animal(t.id):
+					animals.heart_pop(t.id)
+				ride_horse(t.id)
+				return
 			player.do_action(apos)
 			Sfx.play({"cow": "moo", "sheep": "pet"}.get(a.kind, "cluck"), -4.0, 0.1)
 			var did := false
@@ -1781,7 +1790,7 @@ func refresh_tractor() -> void:
 	if tractor_node:
 		tractor_node.queue_free()
 		tractor_node = null
-	if not Game.has_tractor() or not Game.is_blank() or player.ride:
+	if not Game.has_tractor() or not Game.is_blank() or ride_kind == "tractor":
 		_update_truck_blocker()
 		return
 	if float(Game.tractor.x) == INF:
@@ -1818,6 +1827,27 @@ func open_tractor() -> void:
 	player.input_enabled = false
 
 
+## Ride a horse from your pen: much faster than walking. E hops off and it goes back to the pen.
+func ride_horse(id: String) -> void:
+	if player.ride or not animals.critters.has(id):
+		return
+	var c = animals.critters[id]
+	cancel_jobs()
+	player.stop_walking()
+	# Swing up from where you stand (a spot you could walk to), facing the way the horse was.
+	player.model.rotation.y = c.node.rotation.y
+	c.node.visible = false
+	var ride := Node3D.new()
+	var h: Node3D = animals.build_horse(id.hash() % 2 == 0)
+	h.rotation.y = PI / 2.0 # the ride faces +X
+	ride.add_child(h)
+	player.mount(ride, Game.HORSE_SPEED, Vector3(0.0, 0.5, 0.0), 0.22)
+	ride_kind = "horse"
+	_ride_horse = id
+	Sfx.play("pet", -2.0)
+	Game.toast.emit("Riding %s. Press E to hop off" % Game.animals[id].name, "horse")
+
+
 func hop_on() -> void:
 	if not Game.has_tractor() or player.ride:
 		return
@@ -1833,6 +1863,7 @@ func hop_on() -> void:
 	player.model.rotation.y = rot + PI / 2.0
 	var ride := TractorScript.new()
 	player.mount(ride)
+	ride_kind = "tractor"
 	Sfx.play("truck", -6.0)
 	Game.toast.emit("Driving the tractor. Press E to hop off", "tractor")
 
@@ -1841,6 +1872,18 @@ func hop_on() -> void:
 func hop_off() -> void:
 	if not player.ride:
 		return
+	if ride_kind == "horse":
+		player.mount(null)
+		ride_kind = ""
+		if animals.critters.has(_ride_horse):
+			var c = animals.critters[_ride_horse]
+			c.node.visible = true
+			c.node.position = animals._random_spot()
+			Game.toast.emit("%s trots back to the pen" % Game.animals[_ride_horse].name, "horse")
+		_ride_horse = ""
+		Sfx.play("pet", -4.0)
+		return
+	ride_kind = ""
 	var th: float = player.model.rotation.y - PI / 2.0
 	Game.tractor.x = player.global_position.x
 	Game.tractor.z = player.global_position.z
