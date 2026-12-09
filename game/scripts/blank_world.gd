@@ -1089,11 +1089,127 @@ func refresh_pieces() -> void:
 	_piece_nodes.clear()
 	for p in Game.layout.get("pieces", []):
 		var n: Node3D = FarmPieces.coop() if p.kind == "coop" else FarmPieces.barn()
+		if not Game.piece_done(p):
+			n = _site(p, n)
 		n.position = piece_center(p)
 		n.rotation.y = p.rot
 		add_child(n)
 		_piece_nodes[int(p.id)] = n
 	queue_decor()
+
+
+## A building under construction: stakes and string around the footprint, a sign, the
+## materials stacked up once delivered, and the building itself rising session by session
+## (everything above the finished height is hidden) inside scaffolding.
+func _site(p: Dictionary, model: Node3D) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Site"
+	var info: Dictionary = Game.PIECES[p.kind]
+	var n: int = info.size
+	var half := n * 0.5 - 0.08
+	var built := int(p.get("built", 0))
+	var sessions := int(info.sessions)
+	var f := float(built) / sessions
+	var stake := FarmPieces.mat("c98a4b")
+	var string_m := FarmPieces.mat("f3ead8", 0.6)
+	# Cleared, levelled ground; a pale blueprint outline until work starts.
+	var ground := MeshInstance3D.new()
+	var gp := PlaneMesh.new()
+	gp.size = Vector2(half * 2.0, half * 2.0)
+	gp.material = FarmLook._table.get("M_Path") if FarmLook._table.has("M_Path") else FarmPieces.mat("cfa66e")
+	ground.mesh = gp
+	ground.position.y = 0.01
+	root.add_child(ground)
+	if built == 0:
+		var bp := StandardMaterial3D.new()
+		bp.albedo_color = Color(0.55, 0.78, 0.95, 0.35)
+		bp.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		bp.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var inner := half - 0.15
+		for k in 4:
+			var ax := k < 2
+			var o := inner * (1 if k % 2 == 0 else -1)
+			FarmPieces._box(root, Vector3(inner * 2.0, 0.01, 0.06) if ax else Vector3(0.06, 0.01, inner * 2.0), Vector3(0 if ax else o, 0.02, o if ax else 0), bp)
+		FarmPieces._box(root, Vector3(0.06, 0.01, inner * 2.0), Vector3(0, 0.02, 0), bp)
+		FarmPieces._box(root, Vector3(inner * 2.0, 0.01, 0.06), Vector3(0, 0.02, 0), bp)
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			FarmPieces._box(root, Vector3(0.06, 0.4, 0.06), Vector3(sx * half, 0.2, sz * half), stake)
+	for k in 4:
+		var along_x := k < 2
+		var off := half * (1 if k % 2 == 0 else -1)
+		var sz := Vector3(half * 2.0, 0.015, 0.015) if along_x else Vector3(0.015, 0.015, half * 2.0)
+		FarmPieces._box(root, sz, Vector3(0 if along_x else off, 0.32, off if along_x else 0), string_m)
+	# The building so far.
+	if built > 0:
+		var top := _model_top(model)
+		_hide_above(model, model, Transform3D(), top * f + 0.02)
+		for b in model.find_children("*", "CollisionObject3D", true, false):
+			b.queue_free()
+		root.add_child(model)
+		# Scaffolding poles and planks around it.
+		var sh := top * f + 0.35
+		var pole := FarmPieces.mat("b08a5a")
+		for sx in [-1, 1]:
+			for sz in [-1, 1]:
+				FarmPieces._box(root, Vector3(0.05, sh, 0.05), Vector3(sx * (half - 0.05), sh * 0.5, sz * (half - 0.05)), pole)
+		var lvl := 0.55
+		while lvl < sh - 0.1:
+			for sz in [-1, 1]:
+				FarmPieces._box(root, Vector3(half * 2.0 - 0.1, 0.03, 0.14), Vector3(0, lvl, sz * (half - 0.08)), pole)
+			lvl += 0.6
+	else:
+		model.queue_free()
+	# Materials: a lumber stack and a stone pile in a corner, once they've been brought.
+	if p.get("stocked", false) and built < sessions:
+		var c := Vector3(-half + 0.35, 0, half - 0.3)
+		var plank := FarmPieces.mat("d9a066")
+		for k in 4:
+			FarmPieces._box(root, Vector3(0.5, 0.06, 0.1), c + Vector3(0, 0.03 + (k / 2) * 0.06, -0.06 + (k % 2) * 0.12), plank)
+		for k in 5:
+			FarmPieces._ball(root, 0.07, c + Vector3(0.38 + (k % 3) * 0.1, 0.05 + (k / 3) * 0.08, -0.05 + (k % 2) * 0.1), FarmPieces.mat("a39b90", 0.95))
+	# A sign: what it needs, or how far along it is.
+	var lb := Label3D.new()
+	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lb.font = UiKit.font(true)
+	lb.font_size = 56
+	lb.pixel_size = 0.0055
+	lb.outline_size = 14
+	lb.outline_modulate = Color("5a3a22")
+	lb.modulate = Color("fff7e8")
+	lb.no_depth_test = true
+	if not p.get("stocked", false):
+		lb.text = "%s\nNeeds %s" % [info.name, Game.cost_text(info.cost)]
+	else:
+		lb.text = "%s  %d/%d" % [info.name, built, sessions]
+	lb.position = Vector3(0, maxf(1.0, _model_top(model) * f + 0.6) if built > 0 else 0.9, 0)
+	root.add_child(lb)
+	return root
+
+
+func _model_top(model: Node3D) -> float:
+	var top := 0.0
+	for vi in model.find_children("*", "VisualInstance3D", true, false):
+		var xf := _xf_to(vi, model)
+		var bb: AABB = xf * (vi as VisualInstance3D).get_aabb()
+		top = maxf(top, bb.end.y)
+	return top
+
+
+func _xf_to(n: Node3D, root: Node3D) -> Transform3D:
+	var xf := Transform3D()
+	var cur: Node = n
+	while cur != null and cur != root:
+		xf = (cur as Node3D).transform * xf
+		cur = cur.get_parent()
+	return xf
+
+
+func _hide_above(node: Node, root: Node3D, _xf: Transform3D, h: float) -> void:
+	for vi in root.find_children("*", "VisualInstance3D", true, false):
+		var bb: AABB = _xf_to(vi, root) * (vi as VisualInstance3D).get_aabb()
+		if bb.get_center().y > h:
+			(vi as VisualInstance3D).visible = false
 
 
 func piece_at(t: Vector2i) -> Dictionary:

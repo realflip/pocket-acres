@@ -939,6 +939,9 @@ func _thing_at(p: Vector3) -> Dictionary:
 		var pr: Dictionary = world.prop_at(Game.world_tile(p))
 		if not pr.is_empty() and Game.CLEARING.has(pr.kind):
 			return {"kind": "prop", "id": pr.id}
+		var pc: Dictionary = world.piece_at(Game.world_tile(p))
+		if not pc.is_empty() and not Game.piece_done(pc):
+			return {"kind": "site", "id": pc.id}
 	return {}
 
 
@@ -965,6 +968,15 @@ func _thing_prompt(t: Dictionary) -> String:
 			return "Fill hay feeder  (%d/%d)" % [Game.feeder, Game.animals.size()]
 		"eggs":
 			return "Collect %d egg%s" % [Game.eggs_waiting, "" if Game.eggs_waiting == 1 else "s"]
+		"site":
+			var pc := _piece_by_id(t.id)
+			if pc.is_empty():
+				return ""
+			var info: Dictionary = Game.PIECES[pc.kind]
+			if not pc.stocked:
+				var miss := Game.missing_text(info.cost)
+				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
+			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
 		"prop":
 			var pr := _prop_by_id(t.id)
 			if pr.is_empty():
@@ -974,6 +986,13 @@ func _thing_prompt(t: Dictionary) -> String:
 				return "%s %s" % [c.verb, c.name]
 			return "%s: use the %s (%s)" % [str(c.name).capitalize(), Game.item_name(c.tool), _slot_key(c.tool)]
 	return ""
+
+
+func _piece_by_id(id) -> Dictionary:
+	for p in Game.layout.get("pieces", []):
+		if p.id == id:
+			return p
+	return {}
 
 
 func _prop_by_id(id) -> Dictionary:
@@ -1002,6 +1021,9 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"prop":
 			var pr := _prop_by_id(t.id)
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
+		"site":
+			var pc := _piece_by_id(t.id)
+			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
 
 
@@ -1014,6 +1036,9 @@ func _interact_range(t: Dictionary) -> float:
 		"feeder": return 0.75
 		"eggs": return 0.75
 		"prop": return 0.95
+		"site":
+			var pc := _piece_by_id(t.id)
+			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
 
 
@@ -1050,6 +1075,9 @@ func _do_interact(t: Dictionary) -> void:
 	player.face_toward(_interact_pos(t))
 	if t.kind == "prop":
 		_swing_at_prop(t)
+		return
+	if t.kind == "site":
+		_build_session(t)
 		return
 	match t.kind:
 		"hana":
@@ -1458,3 +1486,59 @@ func _swing_at_prop(t: Dictionary) -> void:
 	if not got.is_empty():
 		Vfx.float_text(self, pos, "  ".join(got))
 	save_game()
+
+
+# ---------- building it yourself ----------
+## Click a blueprint: the first time, lay out the materials (they come out of your
+## inventory); then each click is one building session: an hour of work and 10 energy.
+func _build_session(t: Dictionary) -> void:
+	var p := _piece_by_id(t.id)
+	if p.is_empty() or Game.piece_done(p):
+		return
+	var info: Dictionary = Game.PIECES[p.kind]
+	var nm := str(info.name).to_lower()
+	if not p.stocked:
+		var miss := Game.missing_text(info.cost)
+		if miss != "":
+			Sfx.play("error", -6.0)
+			Game.toast.emit("The %s needs %s more. Chop and break things on your land, or buy at the hardware store (market)" % [nm, miss], "lumber")
+			return
+		for id in info.cost:
+			Game.remove_item(id, int(info.cost[id]))
+		p.stocked = true
+		Game.toast.emit("Materials laid out for the %s" % nm, "lumber")
+	if Game.hour() >= 22.0:
+		Game.toast.emit("Too late to start building. It'll keep till morning", "moon")
+		world.refresh_pieces()
+		save_game()
+		return
+	if not Game.use_energy(Game.BUILD_ENERGY):
+		Game.toast.emit("Too tired to build. Time for bed?", "bed")
+		world.refresh_pieces()
+		save_game()
+		return
+	var c: Vector3 = world.piece_center(p)
+	player.input_enabled = false
+	for k in 3:
+		player.do_action(c)
+		Sfx.play("till", -2.0, 0.3)
+		Vfx.dust(self, c + Vector3(randf_range(-0.6, 0.6), 0.4, randf_range(-0.6, 0.6)), 8, Color("c49a66"))
+		await get_tree().create_timer(0.45).timeout
+	player.input_enabled = true
+	Game.advance_minutes(Game.BUILD_MINUTES)
+	p.built = int(p.built) + 1
+	world.refresh_pieces()
+	main_season_adopt()
+	if Game.piece_done(p):
+		Vfx.sparkle(self, c + Vector3(0, 0.8, 0), Color("ffe27a"), 28)
+		Sfx.play("chores_done", -2.0)
+		layout_changed() # the animals move in
+		Game.toast.emit("The %s is finished! %s" % [nm, "Two hens have moved in." if p.kind == "coop" else "A cow has moved in."], "chicken" if p.kind == "coop" else "cow")
+	else:
+		Game.toast.emit("Building the %s: %d of %d done" % [nm, p.built, info.sessions], "build")
+		save_game()
+
+
+func main_season_adopt() -> void:
+	if world:
+		season_fx.adopt(world)

@@ -475,12 +475,20 @@ func _run_build() -> void:
 	await _wait_modal()
 	await _frames(30)
 	_log("market open=%s truck_visible=%s" % [main.hud.is_modal_open(), main.truck.visible])
+	var mk = main.hud.modal
+	var lumber_before := Game.count("lumber")
+	if mk and mk.buttons.has("buy10:lumber"):
+		Game.add_coins(500)
+		mk.buttons["buy10:lumber"].pressed.emit()
+		await _frames(5)
+	await _shot("b04b_hardware_store")
+	_log("hardware: lumber in truck=%d" % Game.cargo_count("lumber"))
 	main.drive_home()
 	var guard := 0
 	while main._on_trip and guard < 600:
 		guard += 1
 		await _frames(1)
-	_log("home: truck=%s park=%s" % [main.truck.position, main.truck.park_pos])
+	_log("home: truck=%s park=%s lumber %d -> %d" % [main.truck.position, main.truck.park_pos, lumber_before, Game.count("lumber")])
 
 	# Re-enter Build mode with B and shrink the field from a corner.
 	var ev := InputEventKey.new()
@@ -541,6 +549,34 @@ func _run_build() -> void:
 	await _shot("b07_pen_coop_barn")
 	b.exit()
 	await _frames(10)
+	# Build them: not enough materials first, then lay them out and work in sessions.
+	Game.remove_item("lumber", Game.count("lumber"))
+	main._begin_interact({"kind": "site", "id": Game.layout.pieces[0].id})
+	await _frames(240)
+	_log("site with no lumber: stocked=%s" % Game.layout.pieces[0].stocked)
+	Game.add_item("lumber", 70)
+	Game.add_item("stone", 25)
+	Game.energy = Game.MAX_ENERGY
+	for pc in Game.layout.pieces:
+		var sessions: int = Game.PIECES[pc.kind].sessions
+		for k in sessions:
+			var before_built: int = pc.built
+			main._begin_interact({"kind": "site", "id": pc.id})
+			var gb := 0
+			while int(pc.built) == before_built and gb < 600:
+				gb += 1
+				await _frames(1)
+			await _frames(5)
+			if pc.kind == "barn" and pc.built == 2:
+				main.camera.target = null
+				main.camera._focus = Vector3(2.5, 0, 2.5)
+				main.camera.zoom = 7.5
+				main.camera.size = 7.5
+				await _frames(30)
+				await _shot("b11_barn_half_built")
+				main.camera.target = main.player
+		_log("%s built=%d/%d stocked=%s animals=%d lumber=%d stone=%d energy=%d time=%s" % [pc.kind, pc.built, sessions, pc.stocked, Game.animals.size(), Game.count("lumber"), Game.count("stone"), Game.energy, Game.time_text() if Game.has_method("time_text") else str(Game.minutes)])
+	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
 	await _frames(5)

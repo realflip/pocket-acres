@@ -146,14 +146,17 @@ const LANE_X := 12
 const PEN_PRICE := 250
 const PEN_MIN := 3 # build tiles per side
 const PEN_MAX := 42 # build tiles in all
-## Buildings you can place (square footprints, in build tiles). Coins for now; step 3 swaps
-## this for lumber, stone and build sessions. Each brings its animals.
+## Buildings you can place (square footprints, in build tiles). You place a blueprint, bring
+## the materials, then build it yourself in sessions (1 hour + 10 energy each). The animals
+## move in when it's finished.
 const PIECES := {
-	"coop": {"name": "Chicken coop", "size": 2, "price": 600, "animals": {"chicken": 2},
-		"rule": "Goes inside your pen. Comes with 2 hens."},
-	"barn": {"name": "Barn", "size": 3, "price": 1500, "animals": {"cow": 1},
-		"rule": "Goes against your pen, door opening into it. Comes with a cow."},
+	"coop": {"name": "Chicken coop", "size": 2, "cost": {"lumber": 20, "stone": 5}, "sessions": 2,
+		"animals": {"chicken": 2}, "rule": "Goes inside your pen. Comes with 2 hens."},
+	"barn": {"name": "Barn", "size": 3, "cost": {"lumber": 50, "stone": 20}, "sessions": 4,
+		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
 }
+const BUILD_ENERGY := 10
+const BUILD_MINUTES := 60
 const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel"]
 const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo"]
 const HAND_CAPACITY := 12
@@ -976,8 +979,32 @@ static func _clean_layout(d) -> Dictionary:
 		out.props.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "v": int(p.get("v", 0))})
 	for p in d.get("pieces", []):
 		if PIECES.has(str(p.kind)):
-			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0))})
+			# Older saves: buildings placed before blueprints existed are finished.
+			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0)),
+				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true))})
 	return out
+
+
+static func piece_done(p: Dictionary) -> bool:
+	return int(p.get("built", 0)) >= int(PIECES[p.kind].sessions)
+
+
+## "20 lumber, 5 stone"
+static func cost_text(cost: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for id in cost:
+		parts.append("%d %s" % [cost[id], ITEMS[id].name.to_lower()])
+	return ", ".join(parts)
+
+
+## What's still missing for a cost from what you have, e.g. "14 lumber" ("" = you have it all).
+func missing_text(cost: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for id in cost:
+		var short := int(cost[id]) - count(id)
+		if short > 0:
+			parts.append("%d %s" % [short, ITEMS[id].name.to_lower()])
+	return ", ".join(parts)
 
 
 ## Blank-canvas farm: the animals are whoever came with the coop and barn you've built
@@ -988,6 +1015,8 @@ func sync_blank_animals() -> void:
 		var hens := 0
 		var cows := 0
 		for p in layout.get("pieces", []):
+			if not piece_done(p):
+				continue
 			var kinds: Dictionary = PIECES[p.kind].animals
 			for kind in kinds:
 				for k in int(kinds[kind]):

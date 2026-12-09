@@ -132,7 +132,18 @@ func _refresh() -> void:
 	if Game.season_seeds().is_empty():
 		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
 		_buy_rows.add_child(w)
-	for id in Game.shop_items():
+	var shop: Array = Game.shop_items()
+	if Game.is_blank():
+		shop = shop + ["-hardware", "lumber", "stone"]
+	for id in shop:
+		if id == "-hardware":
+			var hh := HBoxContainer.new()
+			hh.add_theme_constant_override("separation", 8)
+			hh.add_child(UiKit.icon("build", 30))
+			hh.add_child(UiKit.label("Hardware store", 22))
+			hh.add_child(UiKit.label("  rides home in the truck", 16, UiKit.MUTED, false))
+			_buy_rows.add_child(hh)
+			continue
 		var price: int = Game.ITEMS[id].buy
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
@@ -147,8 +158,9 @@ func _refresh() -> void:
 		var tl := UiKit.label("in truck %d" % in_truck if in_truck > 0 else "", 17, UiKit.MUTED, false)
 		tl.custom_minimum_size.x = 80
 		row.add_child(tl)
-		for qty in [1, 5]:
-			var b := UiKit.button("+%d" % qty, "green" if qty == 5 else "tan", 18)
+		var qtys := [5, 10] if id in Game.MATERIALS else [1, 5]
+		for qty in qtys:
+			var b := UiKit.button("+%d" % qty, "green" if qty == qtys[1] else "tan", 18)
 			b.disabled = Game.coins < price * qty or Game.cargo_free() < qty
 			b.pressed.connect(func(): _buy(id, qty))
 			row.add_child(b)

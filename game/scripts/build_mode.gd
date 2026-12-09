@@ -7,15 +7,15 @@ signal finished
 
 const FIELD_MAX := 16 # build tiles (= 64 crop tiles) until land upgrades come
 const CLEAR_ENERGY := 4
-const TOOLS := [
+var TOOLS: Array = [
 	["house", "cabin", "Cabin", "Place or move your cabin. Its door faces the arrow; R or Rotate turns it."],
 	["road", "road", "Road", "Paint a dirt road. The truck needs a road from your gate (where the lane comes in, south side) to its stop."],
 	["path", "path", "Path", "Paint stepping-stone paths. Just for looks (and walking)."],
 	["erase", "erase", "Erase", "Remove road and path tiles."],
 	["field", "field", "Field", "Drag to draw your field (2×2 to %d tiles). Drag a corner to resize it, or its middle to move it (crops come along)." % FIELD_MAX],
 	["pen", "pen", "Pen", "Drag to draw an animal pen (at least %d × %d, up to %d tiles): %d coins. Fence, gate, trough and feeder included. Drag a corner to resize, the middle to move (the coop and barn come along)." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
-	["coop", "coop", "Coop", "Chicken coop, %d coins: place it inside your pen. Comes with 2 hens. R or Rotate turns it; place it again to move it." % Game.PIECES.coop.price],
-	["barn", "barn", "Barn", "Barn, %d coins: place it against your pen with the door opening into it. Comes with a cow. R or Rotate turns it; place it again to move it." % Game.PIECES.barn.price],
+	["coop", "coop", "Coop", "Chicken coop blueprint: place it inside your pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; place it again to move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
+	["barn", "barn", "Barn", "Barn blueprint: place it against your pen with the door opening into it, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
 ]
@@ -1005,8 +1005,6 @@ func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) ->
 
 func _piece_problem(kind: String, at: Vector2i, rot: float) -> String:
 	var old := _existing_piece(kind)
-	if old.is_empty() and Game.coins < int(Game.PIECES[kind].price):
-		return "A %s costs %d coins (you have %d)." % [Game.PIECES[kind].name.to_lower(), Game.PIECES[kind].price, Game.coins]
 	var p := {"id": old.get("id", -1), "kind": kind, "x": at.x, "z": at.y, "rot": rot}
 	var pieces: Array = []
 	for q in Game.layout.get("pieces", []):
@@ -1038,7 +1036,7 @@ func _show_piece_ghost(t: Vector2i) -> void:
 	if not _ghost_ok:
 		_say(why)
 	elif _existing_piece(tool).is_empty():
-		_say("%s: %d coins. You have %d." % [Game.PIECES[tool].name, Game.PIECES[tool].price, Game.coins])
+		_say("%s blueprint: needs %s and %d building sessions." % [Game.PIECES[tool].name, Game.cost_text(Game.PIECES[tool].cost), Game.PIECES[tool].sessions])
 	else:
 		_say("Move your %s here." % Game.PIECES[tool].name.to_lower())
 
@@ -1052,8 +1050,7 @@ func _place_piece(t: Vector2i) -> void:
 		var next_id := 1
 		for q in pieces:
 			next_id = maxi(next_id, int(q.id) + 1)
-		Game.add_coins(-int(Game.PIECES[kind].price))
-		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot})
+		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot, "built": 0, "stocked": false})
 	else:
 		old.x = at.x
 		old.z = at.y
@@ -1068,8 +1065,7 @@ func _place_piece(t: Vector2i) -> void:
 	Sfx.play("door", -2.0)
 	main.layout_changed()
 	if old.is_empty():
-		Vfx.sparkle(world, c + Vector3(0, 0.6, 0), Color("ffe27a"), 20)
-		_say("%s built! %s" % [Game.PIECES[kind].name, "Two hens have moved in." if kind == "coop" else "A cow has moved in."])
+		_say("Blueprint placed! Bring %s, then click the site to start building (%d sessions)." % [Game.cost_text(Game.PIECES[kind].cost), Game.PIECES[kind].sessions])
 	else:
 		_say("Moved.")
 	_refresh_ui()
