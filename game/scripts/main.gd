@@ -690,6 +690,7 @@ func use_pressed() -> void:
 	if done != "":
 		player.do_action(plot.tile_center(_target))
 		_tile_fx(_target, done)
+		_copper_row(_target, Game.selected_item(), done, _row_dir(_target))
 
 
 # ---------- job queue ----------
@@ -776,6 +777,13 @@ func _process_jobs(delta: float) -> void:
 	player.do_action(c)
 	_tile_fx(t, done)
 	job_queue.pop_front()
+	# Copper tools: along the selection if the next job is next door, else straight ahead.
+	var rd := _row_dir(t)
+	if not job_queue.is_empty():
+		var nd: Vector2i = job_queue[0] - t
+		if absi(nd.x) + absi(nd.y) == 1:
+			rd = nd
+	_copper_row(t, job_item, done, rd)
 	_job_walk_tile = Vector2i(-99, -99)
 	_job_cooldown = 0.3
 	_refresh_markers()
@@ -1651,3 +1659,36 @@ func repair_piece(p: Dictionary) -> void:
 	Sfx.play("chores_done", -4.0)
 	Game.toast.emit("The %s is good as new" % nm, "build")
 	save_game()
+
+
+# ---------- copper tools ----------
+## The grid step pointing away from the farmer through tile t (snapped to an axis).
+func _row_dir(t: Vector2i) -> Vector2i:
+	var v: Vector3 = plot.tile_center(t) - player.global_position
+	if absf(v.x) < 0.05 and absf(v.z) < 0.05:
+		v = player.facing_point(1.0) - player.global_position
+	return Vector2i(signi(roundi(signf(v.x))), 0) if absf(v.x) > absf(v.z) else Vector2i(0, signi(roundi(signf(v.z))))
+
+
+## A copper hoe or can also works the next tiles in a line (same action, no extra energy).
+func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
+	if not item in ["hoe", "can"] or Game.tool_level(item) == 0 or not done in ["till", "water"] or d == Vector2i.ZERO:
+		return
+	# If there's nothing to work ahead (the edge of the field), work the other way instead.
+	var ahead := 0
+	var behind := 0
+	for k in range(1, Game.COPPER_REACH + 1):
+		if plot.has_tile(t + d * k) and plot.action_for(t + d * k, item) == done:
+			ahead += 1
+		if plot.has_tile(t - d * k) and plot.action_for(t - d * k, item) == done:
+			behind += 1
+	if behind > ahead:
+		d = -d
+	for k in range(1, Game.COPPER_REACH + 1):
+		var t2 := t + d * k
+		if not plot.has_tile(t2) or plot.action_for(t2, item) != done:
+			continue
+		if plot.use_item(t2, item, true) == done:
+			_tile_fx(t2, done)
+			job_queue.erase(t2)
+	_refresh_markers()

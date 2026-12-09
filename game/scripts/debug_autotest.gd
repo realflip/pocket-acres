@@ -484,6 +484,10 @@ func _run_build() -> void:
 		Game.add_coins(500)
 		mk.buttons["buy10:lumber"].pressed.emit()
 		await _frames(5)
+		if mk.buttons.has("upgrade:hoe"):
+			Game.add_coins(500)
+			mk.buttons["upgrade:hoe"].pressed.emit()
+			await _frames(5)
 	await _shot("b04b_hardware_store")
 	_log("hardware: lumber in truck=%d" % Game.cargo_count("lumber"))
 	main.drive_home()
@@ -492,6 +496,28 @@ func _run_build() -> void:
 		guard += 1
 		await _frames(1)
 	_log("home: truck=%s park=%s lumber %d -> %d" % [main.truck.position, main.truck.park_pos, lumber_before, Game.count("lumber")])
+	# Copper hoe: one swing tills 3 tiles in a row.
+	_log("hoe level=%d name=%s" % [Game.tool_level("hoe"), Game.item_name("hoe")])
+	Game.select_slot(0)
+	var tb := 0
+	for tt in main.plot.tiles:
+		if main.plot.tiles[tt].tilled:
+			tb += 1
+	var e0 := Game.energy
+	await _frames(30)
+	var tj: Array[Vector2i] = [Vector2i(3, 6)]
+	main.start_jobs(tj, "hoe")
+	var gj := 0
+	while not main.job_queue.is_empty() and gj < 600:
+		gj += 1
+		await _frames(1)
+	await _frames(20)
+	var ta := 0
+	for tt in main.plot.tiles:
+		if main.plot.tiles[tt].tilled:
+			ta += 1
+	_log("copper hoe: tilled %d -> %d, energy used %d" % [tb, ta, e0 - Game.energy])
+	await _shot("b14_copper_hoe")
 
 	# Re-enter Build mode with B and shrink the field from a corner.
 	var ev := InputEventKey.new()

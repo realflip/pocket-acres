@@ -130,6 +130,10 @@ const CLEARING := {
 	"weed": {"tool": "scythe", "hits": 1, "gives": {}, "verb": "Cut", "name": "weeds"},
 }
 const WEEDS_MAX := 20
+## Tool upgrades from the hardware store: a copper tool also works the next 2 tiles in a line
+## ahead of you, for no extra energy.
+const TOOL_UPGRADES := {"hoe": {"name": "Copper hoe", "price": 450}, "can": {"name": "Copper watering can", "price": 400}}
+const COPPER_REACH := 2
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
 const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk"]
@@ -206,6 +210,7 @@ var water := 6 # water units in the trough (1 per animal per night)
 var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var shed := {} # storage shed contents: item -> count
 var shed_level := 1
+var tools_up := {} # tool -> upgrade level (1 = copper)
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
@@ -548,7 +553,30 @@ func remove_item(id: String, n: int = 1) -> bool:
 
 
 func item_name(id: String) -> String:
+	if tool_level(id) > 0:
+		return "Copper " + str(ITEMS[id].name)
 	return ITEMS.get(id, {}).get("name", id)
+
+
+func tool_level(id: String) -> int:
+	return int(tools_up.get(id, 0))
+
+
+## Icon name for a hotbar item (copper tools get their own).
+func item_icon(id: String) -> String:
+	return "copper_" + id if tool_level(id) > 0 else id
+
+
+func buy_tool_upgrade(id: String) -> bool:
+	if not TOOL_UPGRADES.has(id) or tool_level(id) > 0:
+		return false
+	var price: int = TOOL_UPGRADES[id].price
+	if coins < price:
+		return false
+	add_coins(-price)
+	tools_up[id] = 1
+	hotbar_changed.emit(selected_slot)
+	return true
 
 
 # ---------- truck cargo ----------
@@ -735,7 +763,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "tools_up": tools_up,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -797,6 +825,7 @@ func load_game() -> Dictionary:
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	shed = _int_dict(data.get("shed", {}))
 	shed_level = int(data.get("shed_level", 1))
+	tools_up = _int_dict(data.get("tools_up", {}))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
@@ -843,6 +872,7 @@ func reset_all(mode: String = "starter") -> void:
 	barrow = {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 	shed = {}
 	shed_level = 1
+	tools_up = {}
 	_default_animals()
 	if mode == "blank":
 		animals = {} # you build a coop or barn first

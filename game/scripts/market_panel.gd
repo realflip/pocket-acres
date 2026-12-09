@@ -132,9 +132,12 @@ func _refresh() -> void:
 	if Game.season_seeds().is_empty():
 		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
 		_buy_rows.add_child(w)
-	var shop: Array = Game.shop_items()
+	var shop: Array = Game.shop_items() + ["-hardware"]
 	if Game.is_blank():
-		shop = shop + ["-hardware", "lumber", "stone"]
+		shop = shop + ["lumber", "stone"]
+	for t in Game.TOOL_UPGRADES:
+		if Game.tool_level(t) == 0:
+			shop.append("+" + t)
 	for id in shop:
 		if id == "-hardware":
 			var hh := HBoxContainer.new()
@@ -143,6 +146,9 @@ func _refresh() -> void:
 			hh.add_child(UiKit.label("Hardware store", 22))
 			hh.add_child(UiKit.label("  rides home in the truck", 16, UiKit.MUTED, false))
 			_buy_rows.add_child(hh)
+			continue
+		if id.begins_with("+"):
+			_upgrade_row(id.substr(1))
 			continue
 		var price: int = Game.ITEMS[id].buy
 		var row := HBoxContainer.new()
@@ -189,3 +195,32 @@ func _buy(id: String, n: int) -> void:
 	if got > 0:
 		spent += got * price
 	_refresh()
+
+
+## A tool upgrade at the hardware store (replaces your tool; no truck space needed).
+func _upgrade_row(tool: String) -> void:
+	var info: Dictionary = Game.TOOL_UPGRADES[tool]
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.icon("copper_" + tool, 38))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	var nl := UiKit.label(info.name, 21)
+	v.add_child(nl)
+	v.add_child(UiKit.label("Works 3 tiles in a row", 15, UiKit.MUTED, false))
+	v.custom_minimum_size.x = 260
+	row.add_child(v)
+	var pl := UiKit.label("%d" % info.price, 19, UiKit.MUTED, false)
+	pl.custom_minimum_size.x = 70
+	row.add_child(pl)
+	var b := UiKit.button("Buy", "green", 18)
+	b.disabled = Game.coins < int(info.price)
+	b.pressed.connect(func():
+		if Game.buy_tool_upgrade(tool):
+			spent += int(info.price)
+			Game.toast.emit("New %s! It works 3 tiles in a row" % str(info.name).to_lower(), "copper_" + tool)
+			Sfx.play("chores_done", -4.0)
+		_refresh())
+	row.add_child(b)
+	buttons["upgrade:" + tool] = b
+	_buy_rows.add_child(row)

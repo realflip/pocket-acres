@@ -298,7 +298,7 @@ func _rebuild_slots() -> void:
 		var inner := Control.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(inner)
-		var ic := _icon(_slot_ids[i], 58)
+		var ic := _icon(Game.item_icon(_slot_ids[i]), 58)
 		ic.position = Vector2(13, 11)
 		ic.size = Vector2(58, 58)
 		inner.add_child(ic)
@@ -388,8 +388,13 @@ func _update_coins() -> void:
 	coin_label.text = _fmt(Game.coins)
 
 
+var _slot_icons := []
+
+
 func _update_hotbar() -> void:
-	if _slot_ids != Game.hotbar():
+	var icons: Array = Game.hotbar().map(func(id): return Game.item_icon(id))
+	if _slot_ids != Game.hotbar() or _slot_icons != icons:
+		_slot_icons = icons
 		_rebuild_slots()
 	for i in slots.size():
 		var sel := i == Game.selected_slot

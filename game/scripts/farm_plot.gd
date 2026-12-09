@@ -133,7 +133,8 @@ func action_for(t: Vector2i, item: String) -> String:
 
 # ---------- actions ----------
 ## Returns the action performed ("" if nothing happened).
-func use_item(t: Vector2i, item: String) -> String:
+## free = true: no energy (the extra tiles a copper tool works).
+func use_item(t: Vector2i, item: String, free := false) -> String:
 	var act := action_for(t, item)
 	if act == "":
 		return ""
@@ -158,13 +159,13 @@ func use_item(t: Vector2i, item: String) -> String:
 			harvested.emit(t, item_id)
 			Game.chore_event("harvest")
 		"till":
-			if not Game.use_energy(Game.ITEMS.hoe.energy):
+			if not free and not Game.use_energy(Game.ITEMS.hoe.energy):
 				return ""
 			d.tilled = true
 			d.watered = Game.is_wet() # rain keeps fresh soil wet too
 			Game.chore_event("till")
 		"water":
-			if not Game.use_energy(Game.ITEMS.can.energy):
+			if not free and not Game.use_energy(Game.ITEMS.can.energy):
 				return ""
 			d.watered = true
 			if d.crop != "":
