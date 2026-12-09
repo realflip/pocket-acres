@@ -678,6 +678,28 @@ func _run_build() -> void:
 			gr += 1
 			await _frames(1)
 		_log("coop repaired=%s lumber=%d" % [not coop_p.repair, Game.count("lumber")])
+		# Build mode: a second barn is refused; Erase takes buildings down (two clicks).
+		main.enter_build()
+		await _frames(10)
+		b.select_tool("barn")
+		await _frames(3)
+		await _click_world(_tile(8, 8))
+		_log("second barn: '%s'" % b._status.text)
+		b.select_tool("erase")
+		await _frames(3)
+		await _click_world(_tile(10, 12))
+		_log("erase full shed: '%s'" % b._status.text)
+		Game.take_from_shed("turnip", 99)
+		await _click_world(_tile(10, 12))
+		_log("erase shed 1st click: '%s'" % b._status.text)
+		var lum0 := Game.count("lumber")
+		await _click_world(_tile(10, 12))
+		_log("erase shed 2nd click: '%s' pieces=%s lumber %d -> %d" % [b._status.text, Game.layout.pieces.map(func(q): return q.kind), lum0, Game.count("lumber")])
+		await _click_world(_tile(13, 11))
+		await _click_world(_tile(13, 11))
+		_log("erase coop: pieces=%s animals=%s" % [Game.layout.pieces.map(func(q): return q.kind), Game.animals.keys()])
+		b.exit()
+		await _frames(10)
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -756,6 +778,23 @@ func _run_build() -> void:
 	main.camera.size = 8.0
 	await _frames(30)
 	await _shot("b10_country_road")
+	# The blank farm through the year (each skip sleeps into the next season).
+	for sn in 3:
+		main.debug_next_season()
+		await _frames(20)
+		var gs2 := 0
+		while main._sleeping and gs2 < 1200:
+			gs2 += 1
+			await _frames(1)
+		await _frames(60)
+		main.hud.visible = false
+		main.camera.target = null
+		main.camera._focus = Vector3(1.5, 0, 1.0)
+		main.camera.zoom = 13.0
+		main.camera.size = 13.0
+		await _frames(40)
+		await _shot("b17_season_%s" % Game.season())
+		main.hud.visible = true
 	_finish()
 
 

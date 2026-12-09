@@ -21,6 +21,15 @@ var _parcel_nodes := {} # parcel id -> Node3D (crop cover + blocker + price labe
 var _fence: Node3D
 var _decor: Node3D
 var _decor_queued := false
+## The fields for sale share a few materials so the seasons can recolour them in one go.
+var _parcel_mats := {}
+var _rice_nodes: Array = []
+const PARCEL_LOOK := {
+	"spring": {"verge": "6aa344", "soil": "8a5f3c", "bund": "8a6a44", "water": "7fb9b8", "rice": "7cc24e"},
+	"summer": {"verge": "5f9e3c", "soil": "8a5f3c", "bund": "8a6a44", "water": "7fb9b8", "rice": "5aa83a"},
+	"autumn": {"verge": "a8a04a", "soil": "86603d", "bund": "8a6a44", "water": "8db8ae", "rice": "d8b84e"},
+	"winter": {"verge": "e3e9eb", "soil": "e8eef0", "bund": "d9e0e2", "water": "c9dde3", "rice": "c9b98a"},
+}
 signal props_added
 var pen_node: Node3D
 var _piece_nodes := {} # piece id -> Node3D
@@ -65,7 +74,10 @@ func _ready() -> void:
 	refresh_pieces()
 	refresh_fence()
 	refresh_decor()
-	Game.day_started.connect(func(_d): queue_decor())
+	Game.day_started.connect(func(_d):
+		queue_decor()
+		_season_parcels())
+	_season_parcels()
 
 
 func _build_ground() -> void:
@@ -134,7 +146,7 @@ func _add_parcel(pc: Dictionary) -> void:
 	var h := float(r.size.y)
 	if pc.kind == "wheat":
 		# Rows of wheat over bare soil (the soil shows between the rows, and all winter).
-		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), FarmPieces.mat("8a5f3c", 0.98))
+		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), _pmat("soil"))
 		var along_x: bool = pc.id % 2 == 0
 		var length := (w if along_x else h) - 0.5
 		var across := h if along_x else w
@@ -164,20 +176,16 @@ func _add_parcel(pc: Dictionary) -> void:
 			FarmPieces.hay_bale(hb, Vector3(0.85, 0, 0.3), -0.2, 0.27)
 	else:
 		# Rice paddy: shallow water with rows of green shoots, inside a low earth bund.
-		var bund := FarmPieces.mat("8a6a44", 0.95)
+		var bund := _pmat("bund")
 		for e in [[Vector3(w, 0.1, 0.16), Vector3(w * 0.5, 0.05, 0.08)], [Vector3(w, 0.1, 0.16), Vector3(w * 0.5, 0.05, h - 0.08)],
 				[Vector3(0.16, 0.1, h), Vector3(0.08, 0.05, h * 0.5)], [Vector3(0.16, 0.1, h), Vector3(w - 0.08, 0.05, h * 0.5)]]:
 			FarmPieces._box(root, e[0], e[1], bund)
-		var water := StandardMaterial3D.new()
-		water.albedo_color = Color("7fb9b8")
-		water.roughness = 0.08
-		water.metallic_specular = 0.8
-		FarmPieces._box(root, Vector3(w - 0.3, 0.03, h - 0.3), Vector3(w * 0.5, 0.03, h * 0.5), water)
+		FarmPieces._box(root, Vector3(w - 0.3, 0.03, h - 0.3), Vector3(w * 0.5, 0.03, h * 0.5), _pmat("water"))
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		var blade := BoxMesh.new()
 		blade.size = Vector3(0.05, 0.34, 0.05)
-		blade.material = FarmPieces.mat("6cbf45", 0.8, "grass")
+		blade.material = _pmat("rice")
 		mm.mesh = blade
 		var nx := int((w - 0.5) / 0.33)
 		var nz := int((h - 0.5) / 0.33)
@@ -190,6 +198,7 @@ func _add_parcel(pc: Dictionary) -> void:
 				mm.set_instance_transform(k, Transform3D(tilt, Vector3(0.4 + i * 0.33, 0.19, 0.4 + j * 0.33) + jitter))
 				k += 1
 		var mmi := MultiMeshInstance3D.new()
+		_rice_nodes.append(mmi)
 		mmi.multimesh = mm
 		root.add_child(mmi)
 	# You can't walk into land you don't own.
@@ -263,7 +272,7 @@ func _build_lane() -> void:
 	# Grass verges along the lane.
 	for z in range(Game.GATE.y + 1, ROAD_ROW):
 		for sx in [-0.46, 0.46]:
-			FarmPieces._box(lane, Vector3(0.08, 0.04, 1.0), Game.tile_world(Game.LANE_X, z) + Vector3(sx, 0.02, 0), FarmPieces.mat("6aa344"))
+			FarmPieces._box(lane, Vector3(0.08, 0.04, 1.0), Game.tile_world(Game.LANE_X, z) + Vector3(sx, 0.02, 0), _pmat("verge"))
 
 
 # ---------- props (trees, rocks) ----------
@@ -1347,8 +1356,9 @@ func find_path(a: Vector3, b: Vector3) -> Array[Vector3]:
 	var out: Array[Vector3] = []
 	if _nav == null or _nav_dirty:
 		_build_nav()
-	var ca := _free_cell_near(_cell(a))
-	var cb_raw := _cell(b)
+	var lim := size * NAV - 1
+	var ca := _free_cell_near(_cell(a).clamp(Vector2i.ZERO, Vector2i(lim, lim)))
+	var cb_raw := _cell(b).clamp(Vector2i.ZERO, Vector2i(lim, lim))
 	var cb := _free_cell_near(cb_raw)
 	var ids := _nav.get_id_path(ca, cb)
 	if ids.is_empty():
@@ -1429,7 +1439,7 @@ func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
 	blade.material = FarmPieces.mat("7cb84a", 0.9)
 	_multi(road, blade, median).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# Grass banks along both edges.
-	var bank := FarmPieces.mat("6aa344")
+	var bank := _pmat("verge")
 	for dz in [-1, 1]:
 		FarmPieces._box(road, Vector3(total, 0.05, 0.12), Vector3(0, 0.025, road_z + dz * (w * 0.5 + 0.03)), bank)
 	# Utility poles along the far side, wires sagging between them.
@@ -1545,3 +1555,24 @@ func _add_repair_sign(n: Node3D, p: Dictionary) -> void:
 	var half: float = Game.PIECES[p.kind].size * 0.5
 	var plank := FarmPieces._box(n, Vector3(0.12, 0.8, 0.04), Vector3(half - 0.35, 0.38, half - 0.25), FarmPieces.mat("d9a066"))
 	plank.rotation.z = 0.35
+
+
+func _pmat(kind: String) -> StandardMaterial3D:
+	if not _parcel_mats.has(kind):
+		var m := StandardMaterial3D.new()
+		m.roughness = 0.08 if kind == "water" else 0.95
+		if kind == "water":
+			m.metallic_specular = 0.8
+		m.albedo_color = Color(PARCEL_LOOK["spring"][kind])
+		_parcel_mats[kind] = m
+	return _parcel_mats[kind]
+
+
+## Snow on the fields for sale in winter, golden rice in autumn, icy paddies (no shoots) in winter.
+func _season_parcels() -> void:
+	var look: Dictionary = PARCEL_LOOK[Game.season()]
+	for k in look:
+		_pmat(k).albedo_color = Color(look[k])
+	for n in _rice_nodes:
+		if is_instance_valid(n):
+			n.visible = Game.season() != "winter"

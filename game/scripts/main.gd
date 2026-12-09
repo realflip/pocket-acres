@@ -1391,9 +1391,9 @@ func sleep(passed_out: bool) -> void:
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
 	if report.thirsty > 0:
-		Game.toast.emit("%d animals had no water. Refill the trough!" % report.thirsty, "water")
+		Game.toast.emit(("1 animal had no water" if report.thirsty == 1 else "%d animals had no water" % report.thirsty) + ". Refill the trough!", "water")
 	if report.hungry > 0:
-		Game.toast.emit("%d animals went hungry. Fill the hay feeder!" % report.hungry, "hay")
+		Game.toast.emit(("1 animal went hungry" if report.hungry == 1 else "%d animals went hungry" % report.hungry) + ". Fill the hay feeder!", "hay")
 	elif report.fed > 0:
 		Game.toast.emit("Your animals ate well last night", "heart")
 	Game.clock_running = true
