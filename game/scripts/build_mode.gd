@@ -1296,7 +1296,7 @@ func _place_piece(t: Vector2i) -> void:
 		for q in pieces:
 			next_id = maxi(next_id, int(q.id) + 1)
 		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot, "built": 0, "stocked": false,
-			"repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}})
+			"repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0})
 		if Game.PIECES[kind].has("price"):
 			Game.add_coins(-int(Game.PIECES[kind].price))
 	else:

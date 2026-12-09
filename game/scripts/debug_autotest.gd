@@ -954,7 +954,36 @@ func _run_build() -> void:
 	var before: String = JSON.stringify(Game.layout)
 	Game.layout = {}
 	Game.load_game()
-	_log("save/load layout same=%s mode=%s" % [JSON.stringify(Game.layout) == before, Game.farm_mode])
+	var norm := func(v): return JSON.stringify(JSON.parse_string(JSON.stringify(v)))
+	_log("save/load layout same=%s mode=%s" % [norm.call(Game.layout) == norm.call(JSON.parse_string(before)), Game.farm_mode])
+	if norm.call(Game.layout) != norm.call(JSON.parse_string(before)):
+		var lb: Dictionary = JSON.parse_string(before)
+		for k in lb:
+			if norm.call(lb[k]) != norm.call(Game.layout.get(k)):
+				if lb[k] is Array:
+					for i in lb[k].size():
+						var x = lb[k][i]
+						var y = Game.layout[k][i] if i < Game.layout[k].size() else null
+						if norm.call(x) != norm.call(y):
+							_log("  layout %s[%d]: %s  vs  %s" % [k, i, norm.call(x), norm.call(y)])
+				else:
+					_log("  layout differs at %s: %s  vs  %s" % [k, norm.call(lb[k]).left(300), norm.call(Game.layout.get(k)).left(300)])
+	# Everything else the new features keep survives a save and load too.
+	var full: Dictionary = Game.to_dict(main.plot.to_dict())
+	main.save_game()
+	Game.tractor = {}
+	Game.kitchen = false
+	Game.shipped = {}
+	Game.big_bed = false
+	Game.truck_kind = "pickup"
+	Game.animals = {}
+	var plot_back: Dictionary = Game.load_game()
+	var again: Dictionary = Game.to_dict(plot_back)
+	var diffs: Array = []
+	for k in full:
+		if norm.call(full[k]) != norm.call(again.get(k)):
+			diffs.append(k)
+	_log("save/load everything: differences=%s" % [diffs])
 	main.camera.target = null
 	main.camera._focus = Vector3(0, 0.4, 0)
 	main.camera.zoom = 16.0
