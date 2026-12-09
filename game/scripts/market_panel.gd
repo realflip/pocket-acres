@@ -154,8 +154,10 @@ func _refresh() -> void:
 	shop.append("-depot")
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
 		shop.append("*truck")
-	if Game.truck_kind == "pickup" and Game.truck_level() >= Game.TRUCK_UPGRADES.size():
+	if Game.truck_kind != "van" and (Game.truck_kind != "pickup" or Game.truck_level() >= Game.TRUCK_UPGRADES.size()):
 		shop.append("*van")
+	if Game.is_blank() and Game.truck_kind != "roadster" and Game.year() >= 2:
+		shop.append("*roadster")
 	if Game.is_blank() and not Game.has_tractor():
 		shop.append("*tractor")
 	if Game.has_tractor():
@@ -230,14 +232,18 @@ func _refresh() -> void:
 					return true
 				return false)
 			continue
-		if id == "*van":
-			var vn: Dictionary = Game.VAN
+		if id == "*van" or id == "*roadster":
+			var vk: String = id.substr(1)
+			var vn: Dictionary = Game.VEHICLES[vk]
 			var ti := Game.trade_in_value()
-			_offer_row("truck", vn.name, "%s. Your pickup's bed and trailer count %d toward it (list price %d)" % [vn.desc, ti, int(vn.price)], Game.van_price(), "van", func():
-				if Game.buy_van():
-					Game.toast.emit("Your new box van holds %d, and the trip takes %d minutes" % [Game.truck_capacity, Game.travel_minutes()], "truck")
+			var why := Game.vehicle_block(vk)
+			_offer_row("truck" if vk == "van" else "roadster", vn.name, "%s. Your %s counts %d toward it (list price %d)%s" % [vn.desc, "pickup's bed and trailer" if Game.truck_kind == "pickup" else "old " + str(Game.VEHICLES[Game.truck_kind].name).to_lower(), ti, int(vn.price), ("  · " + why) if why != "" else ""], Game.vehicle_price(vk), vk, func():
+				if Game.buy_vehicle(vk):
+					Game.toast.emit("Your new %s holds %d, and the trip takes %d minutes" % [str(vn.name).to_lower(), Game.truck_capacity, Game.travel_minutes()], "truck")
 					return true
 				return false)
+			if why != "":
+				buttons[vk].disabled = true
 			continue
 		if id.begins_with("$"):
 			var sid: String = id.substr(1)

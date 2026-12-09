@@ -932,6 +932,7 @@ func _run_build() -> void:
 	await _test_decor(b)
 	await _test_new_animals(b)
 	await _test_horse(b)
+	await _test_roadster()
 
 	# Season length setting.
 	var s0 := Game.season()
@@ -1909,6 +1910,29 @@ func _test_horse(b) -> void:
 	main.hop_off()
 	await _frames(5)
 	_log("hopped off: riding=%s horse visible=%s" % [main.player.ride != null, main.animals.critters[hid].node.visible])
+
+
+## The vintage roadster: year 2, trade the van in, 20 cargo, 30-minute trips.
+func _test_roadster() -> void:
+	var d0 := Game.day
+	_log("roadster in year 1: '%s'" % Game.vehicle_block("roadster"))
+	Game.day = 4 * Game.season_days + 1
+	Game.cargo = {}
+	Game.cargo_changed.emit()
+	Game.add_coins(8000)
+	var c0 := Game.coins
+	var ti := Game.trade_in_value()
+	_log("roadster in year 2: '%s' trade-in=%d price=%d bought=%s kind=%s cap=%d trip=%d paid=%d" % [Game.vehicle_block("roadster"), ti, Game.vehicle_price("roadster"), Game.buy_vehicle("roadster"), Game.truck_kind, Game.truck_capacity, Game.travel_minutes(), c0 - Game.coins])
+	await _frames(5)
+	# The barn hides the truck stop from the camera: show it off on open ground for a moment.
+	var tp: Vector3 = main.truck.position
+	main.truck.position = Game.tile_world(15, 9) + Vector3(0, 0.04, 0)
+	_focus(main.truck.position, 3.5)
+	await _frames(25)
+	await _shot("b40_roadster")
+	main.truck.position = tp
+	main.camera.target = main.player
+	Game.day = d0
 
 
 func _wait_walk() -> void:

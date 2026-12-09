@@ -30,6 +30,10 @@ const TRAVEL_MINUTES := 60
 const VAN := {"name": "Box van", "cap": 90, "minutes": 45, "price": 7000,
 	"desc": "90 cargo, and the trip takes 45 minutes"}
 const TRADE_BACK := 50 # percent the depot pays back
+## The vintage roadster: little room, but a quick trip and a lot of style. On sale from year 2.
+const ROADSTER := {"name": "Vintage roadster", "cap": 20, "minutes": 30, "price": 8000,
+	"desc": "Only 20 cargo, but the trip takes 30 minutes. Mostly, it's lovely"}
+const VEHICLES := {"van": VAN, "roadster": ROADSTER}
 ## The tractor: hop on and drive; the attachment behind works a 3-tile strip (1.5 units) of
 ## field as you go. Each tile worked burns 1 fuel. On sale once you own 2 fields for sale.
 const TRACTOR := {"name": "Tractor", "price": 6000, "tank": 100,
@@ -783,7 +787,7 @@ func next_tool_upgrade(id: String) -> Dictionary:
 
 ## 0 = the truck you started with, 1 = bigger bed, 2 = trailer, 3 = the box van.
 func truck_level() -> int:
-	if truck_kind == "van":
+	if truck_kind != "pickup":
 		return TRUCK_UPGRADES.size() + 1
 	var lvl := 0
 	for i in TRUCK_UPGRADES.size():
@@ -879,30 +883,54 @@ func has_trailer() -> bool:
 
 
 func travel_minutes() -> int:
-	return int(VAN.minutes) if truck_kind == "van" else TRAVEL_MINUTES
+	return int(VEHICLES[truck_kind].minutes) if VEHICLES.has(truck_kind) else TRAVEL_MINUTES
 
 
-## What the depot gives for your pickup's bed and trailer when you trade it in for the van.
+## What the depot gives for the vehicle you have when you trade it in: half of what you paid
+## (for the pickup, half of its bed and trailer).
 func trade_in_value() -> int:
 	var v := 0
 	if truck_kind == "pickup":
 		for i in truck_level():
 			v += int(TRUCK_UPGRADES[i].price) * TRADE_BACK / 100
+	elif VEHICLES.has(truck_kind):
+		v = int(VEHICLES[truck_kind].price) * TRADE_BACK / 100
 	return v
 
 
+func vehicle_price(kind: String) -> int:
+	return maxi(0, int(VEHICLES[kind].price) - trade_in_value())
+
+
 func van_price() -> int:
-	return int(VAN.price) - trade_in_value()
+	return vehicle_price("van")
+
+
+## Can the depot sell you this vehicle now? "" or why not.
+func vehicle_block(kind: String) -> String:
+	if truck_kind == kind:
+		return "You have it"
+	if kind == "van" and truck_kind == "pickup" and truck_level() < TRUCK_UPGRADES.size():
+		return "Comes after the trailer"
+	if kind == "roadster" and year() < 2:
+		return "Arrives in year 2"
+	if cargo_used() > int(VEHICLES[kind].cap):
+		return "Unload the truck first: it only holds %d" % int(VEHICLES[kind].cap)
+	return ""
+
+
+func buy_vehicle(kind: String) -> bool:
+	if vehicle_block(kind) != "" or coins < vehicle_price(kind):
+		return false
+	add_coins(-vehicle_price(kind))
+	truck_kind = kind
+	truck_capacity = int(VEHICLES[kind].cap)
+	cargo_changed.emit()
+	return true
 
 
 func buy_van() -> bool:
-	if truck_kind == "van" or truck_level() < TRUCK_UPGRADES.size() or coins < van_price():
-		return false
-	add_coins(-van_price())
-	truck_kind = "van"
-	truck_capacity = int(VAN.cap)
-	cargo_changed.emit()
-	return true
+	return buy_vehicle("van")
 
 
 ## Things the machine depot buys back at half price: [id, what you get].
