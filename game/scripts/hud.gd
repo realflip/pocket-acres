@@ -3,6 +3,7 @@ extends CanvasLayer
 signal chore_clicked(kind: String)
 signal settings_pressed
 signal build_pressed
+signal journal_pressed
 var _build_btn: TextureButton
 ## On-screen display: day/time, energy, coins, hotbar, action prompt, toasts, sleep fade.
 
@@ -244,6 +245,25 @@ func _build_gear(root: Control) -> void:
 	attach_tip(b, func(): return ["Build mode", "Lay out your farm: move the cabin, paint roads and paths, draw and resize your field, clear trees and rocks. Time stops while you build.", "B"])
 	root.add_child(b)
 	_build_btn = b
+	var j := TextureButton.new()
+	j.texture_normal = load("res://ui/icons/journal_button.png")
+	j.ignore_texture_size = true
+	j.stretch_mode = TextureButton.STRETCH_KEEP_ASPECT_CENTERED
+	j.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	j.offset_left = -468
+	j.offset_right = -400
+	j.offset_top = 30
+	j.offset_bottom = 98
+	j.pivot_offset = Vector2(34, 34)
+	j.focus_mode = Control.FOCUS_NONE
+	j.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	j.pressed.connect(func():
+		Sfx.play("click", -3.0)
+		journal_pressed.emit())
+	j.mouse_entered.connect(func(): create_tween().tween_property(j, "scale", Vector2(1.08, 1.08), 0.08))
+	j.mouse_exited.connect(func(): create_tween().tween_property(j, "scale", Vector2.ONE, 0.08))
+	attach_tip(j, func(): return ["Journal", "Hana's request, and your shipping log: everything you've sold, and milestones that pay a bonus.", "J"])
+	root.add_child(j)
 
 
 func show_build_button(on: bool) -> void:

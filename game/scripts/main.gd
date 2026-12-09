@@ -17,6 +17,7 @@ const TractorScript := preload("res://scripts/tractor.gd")
 const TractorPanelScript := preload("res://scripts/tractor_panel.gd")
 const MachinePanelScript := preload("res://scripts/machine_panel.gd")
 const KitchenPanelScript := preload("res://scripts/kitchen_panel.gd")
+const JournalPanelScript := preload("res://scripts/journal_panel.gd")
 var tractor_node: Node3D # the parked tractor (null while you ride it, or if you have none)
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
@@ -178,6 +179,7 @@ func _ready() -> void:
 
 	Game.sleep_requested.connect(func(passed_out): sleep(passed_out))
 	hud.build_pressed.connect(func(): enter_build())
+	hud.journal_pressed.connect(open_journal)
 
 	_make_animals()
 	barrow = WheelbarrowScript.new()
@@ -521,6 +523,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if build and build.active and not title_layer:
 		if not hud.is_modal_open():
 			build.handle_input(event)
+		return
+	if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_J \
+			and not title_layer and not _sleeping and not _on_trip and not hud.is_modal_open():
+		open_journal()
 		return
 	if build and event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_B \
 			and not title_layer and not _sleeping and not _on_trip and not hud.is_modal_open():
@@ -1375,6 +1381,18 @@ func _end_dialogue(conv: Dictionary) -> void:
 			Game.cargo[id] = Game.cargo_count(id) + gift[id]
 			Game.cargo_changed.emit()
 			Game.toast.emit("Hana put %d %s in your truck" % [gift[id], Game.item_name(id)], id)
+	if conv.get("expire", false):
+		h.request = {}
+	if conv.has("request"):
+		h.request = conv.request
+		Game.toast.emit("Hana's request: %s by day %d (Journal: J)" % [Game.count_text(conv.request.item, int(conv.request.n)), Game.day_of_season(int(conv.request.due))], conv.request.item)
+	if conv.get("deliver", false):
+		var item: String = h.request.item
+		var pay := Game.deliver_request()
+		if pay > 0:
+			Sfx.play("coin", -2.0)
+			Game.toast.emit("Hana paid you %d coins for the %s" % [pay, Game.item_name(item).to_lower()], "coin")
+			Game.toast.emit("Hana's hearts went up", "heart")
 	if not h.talked:
 		h.talked = true
 		h.hearts = mini(50, h.hearts + 5)
@@ -1879,6 +1897,15 @@ func _tractor_work() -> void:
 				break
 	if worked > 0:
 		_refresh_markers()
+
+
+func open_journal() -> void:
+	if title_layer or _sleeping or _on_trip or hud.is_modal_open() or (build and build.active):
+		return
+	var p := JournalPanelScript.new()
+	p.closed.connect(close_panels)
+	hud.open_modal(p)
+	player.input_enabled = false
 
 
 func open_kitchen() -> void:

@@ -100,6 +100,27 @@ func conversation() -> Dictionary:
 		lines.append("I put 12 hay in your truck! Hay is heavy, so grab the wheelbarrow by the wheat field, unload it from the truck, and fill the hay feeder by the west fence of the pen.")
 		lines.append("And keep the water trough just inside the gate topped up. Click it to refill it. More hay is at the village market!")
 		gift = {"hay": 12}
+	elif not h.get("request", {}).is_empty():
+		var r: Dictionary = h.request
+		var what := Game.count_text(r.item, int(r.n))
+		if Game.day > int(r.due):
+			lines.append("Oh, never mind about the %s. I found some at the market in the end!" % what)
+			return {"lines": lines, "gift": gift, "expire": true}
+		if Game.count(r.item) >= int(r.n):
+			lines.append("You brought the %s! Thank you so much, that's exactly what I needed." % what)
+			lines.append("Here, %d coins for your trouble. You're a good neighbour." % r.reward)
+			return {"lines": lines, "gift": gift, "deliver": true}
+		lines.append("Any luck with the %s? I'd need them by %s." % [what, _day_text(int(r.due))])
+	elif Game.is_blank() and int(h.hearts) >= Game.REQUEST_HEARTS and not h.talked and Game.day % 2 == 0:
+		var pick: Array = Game.pick_request()
+		if not pick.is_empty():
+			var item: String = pick[0]
+			var n: int = pick[1]
+			var reward := Game.request_reward(item, n)
+			lines.append("Could I ask you a favour? I'd love %s from your farm." % Game.count_text(item, n))
+			lines.append("Bring them by %s and I'll pay you %d coins. Just come and talk to me with them!" % [_day_text(Game.day + Game.REQUEST_DAYS), reward])
+			return {"lines": lines, "gift": gift, "request": {"item": item, "n": n, "due": Game.day + Game.REQUEST_DAYS, "reward": reward}}
+		lines.append(_daily_line())
 	elif h.talked:
 		lines.append(_pick([
 			"Back again? Ha! Don't let me keep you from your chores.",
@@ -130,6 +151,14 @@ func _daily_line() -> String:
 		"The market folks say turnip prices are steady this week.",
 		"Nothing beats a quiet evening on the porch after a long day, doesn't it?",
 	])
+
+
+func _day_text(d: int) -> String:
+	if d == Game.day:
+		return "today"
+	if d == Game.day + 1:
+		return "tomorrow"
+	return "day %d" % Game.day_of_season(d)
 
 
 func _pick(options: Array) -> String:

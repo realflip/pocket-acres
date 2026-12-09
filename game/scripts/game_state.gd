@@ -318,8 +318,12 @@ var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
 var barrow_tray := false
 var big_bed := false
 var kitchen := false
+## Shipping log: everything you've sold at the market, what it earned, milestones reached.
+var shipped := {} # item -> count
+var earned_total := 0
+var milestones_done: Array = []
 var eggs_waiting := 0 # eggs on the ground by the coop
-var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
+var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}
 var tutorial_step := 0 # -1 = finished/skipped
 ## "starter" = the hand-built farm; "blank" = empty land you lay out yourself in Build mode.
 var farm_mode := "starter"
@@ -957,7 +961,119 @@ func sell_cargo(id: String, n: int) -> int:
 		cargo.erase(id)
 	add_coins(price * n)
 	cargo_changed.emit()
+	_log_shipped(id, n, price * n)
 	return price * n
+
+
+# ---------- shipping log ----------
+## Milestones: [id, title, what to do, reward coins].
+const MILESTONES := [
+	["first", "First sale", "Sell anything at the market", 100],
+	["hundred", "Market regular", "Sell 100 things", 500],
+	["every_crop", "A bit of everything", "Sell each of the 8 crops at least once", 1000],
+	["maker", "Home-made", "Sell 10 jars, flour or cheese", 800],
+	["earn_10k", "Good year", "Earn 10,000 coins at the market", 2000],
+	["earn_50k", "Farm legend", "Earn 50,000 coins at the market", 5000],
+]
+const CROP_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin"]
+
+
+func shipped_total() -> int:
+	var n := 0
+	for k in shipped:
+		n += int(shipped[k])
+	return n
+
+
+## [progress, goal] toward a milestone.
+func milestone_progress(id: String) -> Array:
+	match id:
+		"first": return [mini(shipped_total(), 1), 1]
+		"hundred": return [mini(shipped_total(), 100), 100]
+		"every_crop": return [CROP_ITEMS.filter(func(c): return shipped.has(c)).size(), CROP_ITEMS.size()]
+		"maker":
+			var m := 0
+			for k in shipped:
+				if str(k).begins_with("jar_") or k in ["flour", "cheese"]:
+					m += int(shipped[k])
+			return [mini(m, 10), 10]
+		"earn_10k": return [mini(earned_total, 10000), 10000]
+		"earn_50k": return [mini(earned_total, 50000), 50000]
+	return [0, 1]
+
+
+func _log_shipped(id: String, n: int, coins_got: int) -> void:
+	shipped[id] = int(shipped.get(id, 0)) + n
+	earned_total += coins_got
+	for m in MILESTONES:
+		if m[0] in milestones_done:
+			continue
+		var pr := milestone_progress(m[0])
+		if int(pr[0]) >= int(pr[1]):
+			milestones_done.append(m[0])
+			add_coins(int(m[3]))
+			toast.emit("Shipping log: %s! +%d coins" % [m[1], m[3]], "journal")
+
+
+# ---------- Hana's requests ----------
+const REQUEST_HEARTS := 20 # she starts asking at 2 hearts
+const REQUEST_DAYS := 3
+
+
+## Something Hana would like that you could make right now: [item, how many].
+func pick_request() -> Array:
+	var pool := []
+	for sid in season_seeds():
+		var crop: String = ITEMS[sid].plants
+		pool.append([CROPS[crop].item, 3 if int(ITEMS[CROPS[crop].item].sell) < 100 else 1])
+	if not done_piece("coop").is_empty():
+		pool.append(["egg", 4])
+	if not done_piece("barn").is_empty():
+		pool.append(["milk", 2])
+	for k in MACHINES:
+		if not done_piece(k).is_empty():
+			match k:
+				"mill": pool.append(["flour", 2])
+				"press": pool.append(["cheese", 1])
+				"preserves":
+					for sid in season_seeds():
+						if ITEMS[sid].plants in MACHINES.preserves["in"]:
+							pool.append(["jar_" + str(ITEMS[sid].plants), 1])
+							break
+	if pool.is_empty():
+		return []
+	return pool[(day * 7 + int(hana.done) * 3) % pool.size()]
+
+
+## "3 turnips", "2 bottles of milk", "1 jar of melon jam" (lower case).
+func count_text(id: String, n: int) -> String:
+	var nm := item_name(id).to_lower()
+	if id.begins_with("jar_"):
+		return "%d jar%s of %s" % [n, "" if n == 1 else "s", nm]
+	var special := {"milk": ["bottle of milk", "bottles of milk"], "flour": ["bag of flour", "bags of flour"],
+		"cheese": ["round of cheese", "rounds of cheese"], "corn": ["ear of corn", "ears of corn"],
+		"wheat": ["bundle of wheat", "bundles of wheat"], "tomato": ["tomato", "tomatoes"], "potato": ["potato", "potatoes"]}
+	if special.has(id):
+		return "%d %s" % [n, special[id][0 if n == 1 else 1]]
+	return "%d %s%s" % [n, nm, "" if n == 1 else "s"]
+
+
+func request_reward(item: String, n: int) -> int:
+	return int(round(int(ITEMS[item].sell) * n * 1.5 / 10.0)) * 10 + 50
+
+
+## Hand over what she asked for (from what you carry). Returns the coins she paid (0 = can't).
+func deliver_request() -> int:
+	var r: Dictionary = hana.get("request", {})
+	if r.is_empty() or count(r.item) < int(r.n):
+		return 0
+	remove_item(r.item, int(r.n))
+	var pay := int(r.reward)
+	add_coins(pay)
+	hana.hearts = mini(50, int(hana.hearts) + 5)
+	hana.done = int(hana.get("done", 0)) + 1
+	hana.request = {}
+	return pay
 
 
 ## Market: buy n of a shop item into the truck. Returns how many were bought.
@@ -1141,7 +1257,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "kitchen": kitchen,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -1216,12 +1332,16 @@ func load_game() -> Dictionary:
 	barrow_tray = bool(data.get("barrow_tray", false))
 	big_bed = bool(data.get("big_bed", false))
 	kitchen = bool(data.get("kitchen", false))
+	shipped = _int_dict(data.get("shipped", {}))
+	earned_total = int(data.get("earned_total", 0))
+	milestones_done = data.get("milestones", [])
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
 	var h: Dictionary = data.get("hana", {})
 	hana = {"hearts": int(h.get("hearts", 0)), "talked": bool(h.get("talked", false)),
-		"gift_given": bool(h.get("gift_given", false)), "met": bool(h.get("met", false))}
+		"gift_given": bool(h.get("gift_given", false)), "met": bool(h.get("met", false)),
+		"request": h.get("request", {}), "done": int(h.get("done", 0))}
 	if chores.is_empty():
 		_new_chores()
 	_acc = 0.0
@@ -1257,7 +1377,7 @@ func reset_all(mode: String = "starter") -> void:
 	truck_kind = "pickup"
 	tractor = {}
 	selected_slot = 0
-	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
+	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}
 	tutorial_step = 0
 	weather = "sunny"
 	weather_tomorrow = roll_weather(2)
@@ -1269,6 +1389,9 @@ func reset_all(mode: String = "starter") -> void:
 	barrow_tray = false
 	big_bed = false
 	kitchen = false
+	shipped = {}
+	earned_total = 0
+	milestones_done = []
 	season_days = DAYS_PER_SEASON
 	_default_animals()
 	if mode == "blank":

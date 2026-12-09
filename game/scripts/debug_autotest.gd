@@ -881,6 +881,7 @@ func _run_build() -> void:
 	await _test_tractor()
 	await _test_machines(b)
 	await _test_kitchen()
+	await _test_journal()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1622,6 +1623,53 @@ func _test_kitchen() -> void:
 	await _frames(3)
 	_log("ate toast: energy=%d toast left=%d" % [Game.energy, Game.count("cheese_toast")])
 	Game.energy = Game.max_energy()
+
+
+## Shipping log milestones and Hana's requests, then the journal.
+func _test_journal() -> void:
+	var c0 := Game.coins
+	for id in Game.CROP_ITEMS:
+		Game.cargo[id] = Game.cargo_count(id) + 2
+	Game.cargo["jar_turnip"] = Game.cargo_count("jar_turnip") + 10
+	Game.cargo_changed.emit()
+	var got := 0
+	for id in Game.CROP_ITEMS + ["jar_turnip"]:
+		got += Game.sell_cargo(id, 99)
+	_log("shipped total=%d earned=%d milestones=%s bonus=%d" % [Game.shipped_total(), Game.earned_total, Game.milestones_done, Game.coins - c0 - got])
+	# Hana: ask, then deliver.
+	Game.hana.hearts = 25
+	Game.hana.talked = false
+	Game.hana.met = true
+	Game.hana.request = {}
+	if Game.day % 2 == 1:
+		Game.day += 1
+	var conv: Dictionary = main.hana.conversation()
+	_log("hana asks: %s %s" % [conv.get("request", {}), conv.lines])
+	main._end_dialogue(conv)
+	var r: Dictionary = Game.hana.request
+	if not r.is_empty():
+		Game.inventory.erase(r.item)
+		Game.add_item(r.item, int(r.n))
+		Game.hana.talked = true
+		var c1 := Game.coins
+		var conv2: Dictionary = main.hana.conversation()
+		main._end_dialogue(conv2)
+		_log("delivered: deliver=%s paid=%d hearts=%d done=%d request=%s" % [conv2.get("deliver", false), Game.coins - c1, Game.hana.hearts, Game.hana.done, Game.hana.request])
+	# A request you don't fill in time.
+	Game.hana.talked = false
+	Game.day += 2
+	var conv3: Dictionary = main.hana.conversation()
+	main._end_dialogue(conv3)
+	Game.day += 4
+	Game.hana.talked = true
+	var conv4: Dictionary = main.hana.conversation()
+	main._end_dialogue(conv4)
+	_log("expired: %s request now=%s" % [conv4.get("expire", false), Game.hana.request])
+	Game.day = 1
+	main.open_journal()
+	await _frames(5)
+	await _shot("b32_journal")
+	main.close_panels()
 
 
 func _wait_walk() -> void:
