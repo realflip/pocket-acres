@@ -548,10 +548,12 @@ static func field_tiles(f: Dictionary) -> Array[Vector2i]:
 
 # ---------- occupancy ----------
 ## What's on each build tile: "house", "road", "path", "stop", "field", "tree", "rock".
-func occupancy(skip := "") -> Dictionary:
+## What's on each tile. with_props = false leaves out trees, stumps, rocks and the well
+## (Build mode clears those out of the way when you place something).
+func occupancy(skip := "", with_props := true) -> Dictionary:
 	var occ := {}
 	for p in Game.layout.get("props", []):
-		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed": # weeds don't stop you building
+		if with_props and Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed": # weeds don't stop you building
 			occ[Vector2i(p.x, p.z)] = p.kind
 	var roads: Dictionary = Game.layout.get("roads", {})
 	for key in roads:

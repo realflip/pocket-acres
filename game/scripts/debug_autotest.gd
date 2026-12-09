@@ -27,6 +27,9 @@ func _ready() -> void:
 		Game.layout.props.append({"id": 998, "kind": "rock", "x": 16, "z": 9, "v": 1})
 		Game.layout.props.append({"id": 996, "kind": "weed", "x": 16, "z": 10, "v": 0})
 		Game.layout.props.append({"id": 997, "kind": "well", "x": 8, "z": 16, "v": 0})
+		# In the way of the cabin: placing it clears them for half the materials.
+		Game.layout.props.append({"id": 995, "kind": "tree", "x": 9, "z": 9, "v": 1})
+		Game.layout.props.append({"id": 994, "kind": "rock", "x": 8, "z": 10, "v": 0})
 	else:
 		Game.reset_all()
 	_run.call_deferred()
@@ -387,7 +390,7 @@ func _run_build() -> void:
 		await _click_world(_tile(spot.x, spot.y))
 		if not Game.layout.house.is_empty():
 			break
-	_log("house=%s door=%s '%s'" % [Game.layout.house, main.house_door, b._status.text])
+	_log("house=%s door=%s '%s' lumber=%d stone=%d" % [Game.layout.house, main.house_door, b._status.text, Game.count("lumber"), Game.count("stone")])
 
 	# Road from the south edge up to the cabin.
 	b.select_tool("road")

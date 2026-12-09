@@ -514,6 +514,8 @@ func _show_house_ghost(t: Vector2i) -> void:
 	if not Game.on_land(t):
 		return
 	_ghost_ok = _house_problem(t) == ""
+	if _ghost_ok:
+		_say(_clear_tiles(_house_clear_tiles(t), false))
 	_ghost = FarmPieces.cabin()
 	FarmPieces.ghostify(_ghost, _ghost_ok)
 	_ghost.position = Game.tile_world(t.x, t.y)
@@ -529,6 +531,14 @@ func _show_house_ghost(t: Vector2i) -> void:
 	_ghost.add_child(arrow)
 
 
+## The cabin's footprint plus the tile in front of its door.
+func _house_clear_tiles(t: Vector2i) -> Array:
+	var h := {"x": t.x, "z": t.y, "rot": house_rot}
+	var out: Array = world.house_tiles(h)
+	out.append(Game.world_tile(Game.tile_world(t.x, t.y) + world.house_front(h) * 2.0))
+	return out
+
+
 func _clear_ghost() -> void:
 	if _ghost:
 		_ghost.queue_free()
@@ -537,7 +547,7 @@ func _clear_ghost() -> void:
 
 func _house_problem(t: Vector2i) -> String:
 	var h := {"x": t.x, "z": t.y, "rot": house_rot}
-	var occ: Dictionary = world.occupancy("house")
+	var occ: Dictionary = world.occupancy("house", false)
 	var reserved := _truck_spot_tiles()
 	for c in world.house_tiles(h):
 		if not Game.owned(c):
@@ -554,16 +564,17 @@ func _house_problem(t: Vector2i) -> String:
 
 
 func _place_house(t: Vector2i) -> void:
+	var cleared := _clear_tiles(_house_clear_tiles(t), true)
 	Game.layout.house = {"x": t.x, "z": t.y, "rot": house_rot}
 	world.refresh_house()
 	_clear_ghost()
 	_pending = Vector2i(-1, -1)
 	Sfx.play("door", -2.0)
 	Vfx.dust(world, Game.tile_world(t.x, t.y), 16)
-	_say("")
+	_say(cleared)
 	if first_setup and not _stop_ok():
 		select_tool("road")
-		_say("Now paint a road from the edge of your land, then put a truck stop on it.")
+		_say(("%s\n" % cleared if cleared != "" else "") + "Now paint a road from the edge of your land, then put a truck stop on it.")
 	main.layout_changed()
 	_refresh_ui()
 
@@ -614,9 +625,9 @@ func _tile_action_ok(t: Vector2i) -> bool:
 	var what: String = occ.get(t, "")
 	match tool:
 		"road", "path":
-			return what in ["", "road", "path"] or (what == "stop" and tool == "road")
+			return what in ["", "road", "path"] or (what == "stop" and tool == "road") or _clearable(what)
 		"erase":
-			return what in ["road", "path"]
+			return what in ["road", "path"] or _clearable(what)
 		"stop":
 			return what == "road" and world.road_route(t).size() > 0
 		"clear":
@@ -640,14 +651,20 @@ func _paint(t: Vector2i) -> void:
 		if what == "stop":
 			_say("Move the truck stop before removing its road.")
 			return
+		if _clearable(what):
+			_say(_clear_tiles([t], true))
+			main.layout_changed()
+			_refresh_ui()
+			return
 		if roads.has(key):
 			roads.erase(key)
 			world.refresh_roads()
 			Sfx.play("plant", -8.0, 0.1, 30)
 		return
-	if what in ["house", "field", "tree", "rock", "well", "stump", "pen", "coop", "barn"]:
-		if Game.CLEARING.has(what):
-			_say("Clear the %s first: leave Build mode and use the %s." % [Game.CLEARING[what].name, Game.item_name(Game.CLEARING[what].tool).to_lower()])
+	if _clearable(what):
+		_say(_clear_tiles([t], true))
+		what = ""
+	if what in ["house", "field", "pen", "coop", "barn"]:
 		return
 	if what == "stop":
 		return
@@ -785,7 +802,7 @@ func _field_problem(r: Rect2i) -> String:
 		return "A field needs to be at least 2 × 2."
 	if r.size.x * r.size.y > FIELD_MAX:
 		return "Fields can be up to %d tiles for now (more land comes with upgrades)." % FIELD_MAX
-	var occ: Dictionary = world.occupancy("field")
+	var occ: Dictionary = world.occupancy("field", false)
 	var reserved := _truck_spot_tiles()
 	for i in r.size.x:
 		for j in r.size.y:
@@ -810,7 +827,8 @@ func _show_field_preview(r: Rect2i) -> void:
 	_field_preview.visible = true
 	_say("" if ok else _field_problem(r))
 	if ok:
-		_say("%d × %d  (%d of %d tiles)" % [r.size.x, r.size.y, r.size.x * r.size.y, Game.PEN_MAX if tool == "pen" else FIELD_MAX])
+		var cl := _clear_tiles(_rect_tiles(r), false)
+		_say("%d × %d  (%d of %d tiles)" % [r.size.x, r.size.y, r.size.x * r.size.y, Game.PEN_MAX if tool == "pen" else FIELD_MAX] + ("   " + cl if cl != "" else ""))
 
 
 func _apply_field(r: Rect2i) -> void:
@@ -827,12 +845,13 @@ func _apply_field(r: Rect2i) -> void:
 		return
 	if _drag_corner == 4:
 		main.field_move = Vector3(r.position.x - old.position.x, 0, r.position.y - old.position.y)
+	var cleared := _clear_tiles(_rect_tiles(r), true)
 	Game.layout.field = {"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y}
 	world.refresh_field()
 	var lost: int = main.layout_changed()
 	Sfx.play("till")
 	Vfx.dust(world, Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0.1, -Game.LAND_SIZE * 0.5 + r.get_center().y), 20)
-	_say("Field: %d × %d build tiles (%d crop tiles)." % [r.size.x, r.size.y, r.size.x * r.size.y * 4] + ("  %d crops didn't fit and were lost." % lost if lost > 0 else ""))
+	_say("Field: %d × %d build tiles (%d crop tiles)." % [r.size.x, r.size.y, r.size.x * r.size.y * 4] + ("  %d crops didn't fit and were lost." % lost if lost > 0 else "") + ("  " + cleared if cleared != "" else ""))
 
 
 func _update_field_handles() -> void:
@@ -907,7 +926,7 @@ func _pen_problem(r: Rect2i) -> String:
 	var delta := r.position - old.position if moving else Vector2i.ZERO
 	var pieces: Array = _moved_pieces(delta) if moving else Game.layout.get("pieces", [])
 	# What's in the way: everything except the pen itself and (when moving) its buildings.
-	var occ: Dictionary = world.occupancy("pen")
+	var occ: Dictionary = world.occupancy("pen", false)
 	var mine := {}
 	for p in Game.layout.get("pieces", []):
 		for t in world.piece_tiles(p):
@@ -939,6 +958,10 @@ func _apply_pen(r: Rect2i) -> void:
 	var is_new := old.size == Vector2i.ZERO
 	if _drag_corner == 4 and not is_new:
 		Game.layout.pieces = _moved_pieces(r.position - old.position)
+	var clear_list := _rect_tiles(r)
+	for p in Game.layout.pieces:
+		clear_list.append_array(world.piece_tiles(p))
+	var cleared := _clear_tiles(clear_list, true)
 	Game.layout.pen = {"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y}
 	if is_new:
 		Game.add_coins(-Game.PEN_PRICE)
@@ -948,9 +971,9 @@ func _apply_pen(r: Rect2i) -> void:
 	Sfx.play("hay")
 	Vfx.dust(world, Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0.1, -Game.LAND_SIZE * 0.5 + r.get_center().y), 20)
 	if is_new:
-		_say("Your pen is ready (-%d coins). Now a coop for hens, or a barn for a cow." % Game.PEN_PRICE)
+		_say("Your pen is ready (-%d coins). Now a coop for hens, or a barn for a cow." % Game.PEN_PRICE + ("  " + cleared if cleared != "" else ""))
 	else:
-		_say("Pen: %d × %d." % [r.size.x, r.size.y])
+		_say("Pen: %d × %d." % [r.size.x, r.size.y] + ("  " + cleared if cleared != "" else ""))
 
 
 # ---------- coop & barn ----------
@@ -972,7 +995,7 @@ func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) ->
 	if pen.is_empty():
 		return "Build a pen first (Pen tool): the animals need somewhere to live."
 	var r: Rect2i = world.pen_rect(pen)
-	var occ: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)))
+	var occ: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)), false)
 	var tiles: Array[Vector2i] = world.piece_tiles(p)
 	var parts: Dictionary = world.pen_parts(pen, pieces)
 	for t in tiles:
@@ -1036,7 +1059,8 @@ func _show_piece_ghost(t: Vector2i) -> void:
 	if not _ghost_ok:
 		_say(why)
 	elif _existing_piece(tool).is_empty():
-		_say("%s blueprint: needs %s and %d building sessions." % [Game.PIECES[tool].name, Game.cost_text(Game.PIECES[tool].cost), Game.PIECES[tool].sessions])
+		var cl := _clear_tiles(world.piece_tiles({"kind": tool, "x": at.x, "z": at.y}), false)
+		_say("%s blueprint: needs %s and %d building sessions." % [Game.PIECES[tool].name, Game.cost_text(Game.PIECES[tool].cost), Game.PIECES[tool].sessions] + ("  " + cl if cl != "" else ""))
 	else:
 		_say("Move your %s here." % Game.PIECES[tool].name.to_lower())
 
@@ -1044,6 +1068,7 @@ func _show_piece_ghost(t: Vector2i) -> void:
 func _place_piece(t: Vector2i) -> void:
 	var kind := tool
 	var at := _piece_origin(kind, t)
+	_clear_tiles(world.piece_tiles({"kind": kind, "x": at.x, "z": at.y}), true)
 	var old := _existing_piece(kind)
 	var pieces: Array = Game.layout.get("pieces", [])
 	if old.is_empty():
@@ -1069,3 +1094,60 @@ func _place_piece(t: Vector2i) -> void:
 	else:
 		_say("Moved.")
 	_refresh_ui()
+
+
+# ---------- clearing what's in the way ----------
+static func _clearable(kind: String) -> bool:
+	return Game.CLEARING.has(kind) and kind != "weed"
+
+
+func _rect_tiles(r: Rect2i) -> Array:
+	var out: Array = []
+	for i in r.size.x:
+		for j in r.size.y:
+			out.append(r.position + Vector2i(i, j))
+	return out
+
+
+## Trees, stumps, rocks or the old well on these tiles. Placing something in Build mode clears
+## them for half the materials you'd get with the axe / pickaxe / shovel (a tree counts its
+## stump). apply = false just describes it. Returns e.g. "Clears 2 trees: +6 lumber" ("" = none).
+func _clear_tiles(tiles: Array, apply: bool) -> String:
+	var names := {}
+	var got := {}
+	var seen := {}
+	for t in tiles:
+		if seen.has(t):
+			continue
+		seen[t] = true
+		var p: Dictionary = world.prop_at(t)
+		if p.is_empty() or not _clearable(p.kind):
+			continue
+		var full: Dictionary = (Game.CLEARING[p.kind].gives as Dictionary).duplicate()
+		if p.kind == "tree":
+			for id in Game.CLEARING.stump.gives:
+				full[id] = int(full.get(id, 0)) + int(Game.CLEARING.stump.gives[id])
+		for id in full:
+			got[id] = int(got.get(id, 0)) + ceili(int(full[id]) / 2.0)
+		var nm: String = Game.CLEARING[p.kind].name
+		names[nm] = int(names.get(nm, 0)) + 1
+		if apply:
+			var pos := Game.tile_world(t.x, t.y)
+			if p.kind == "tree":
+				Vfx.leaves(world, pos + Vector3(0, 0.6, 0))
+			Vfx.dust(world, pos, 10, Color("a9a39a") if p.kind in ["rock", "well"] else Color("c49a66"))
+			world.remove_prop(p.id)
+	if names.is_empty():
+		return ""
+	var what := PackedStringArray()
+	for nm in names:
+		var n: int = names[nm]
+		what.append("%d %s" % [n, nm + ("s" if n > 1 and not nm.ends_with("s") else "")])
+	var gains := PackedStringArray()
+	for id in got:
+		gains.append("+%d %s" % [got[id], Game.item_name(id).to_lower()])
+		if apply:
+			Game.add_item(id, got[id])
+	if apply:
+		Sfx.play("hay", -4.0)
+	return "%s %s: %s (half what the axe or pickaxe would give)." % ["Cleared" if apply else "Clears", ", ".join(what), ", ".join(gains)]
