@@ -507,6 +507,26 @@ func _run_build() -> void:
 				mk.buttons["truck_upgrade"].pressed.emit()
 				await _frames(5)
 		_log("truck upgrades: level=%d capacity=%d" % [Game.truck_level(), Game.truck_capacity])
+		_log("sell-back offers: %s; trade-in value=%d van price=%d" % [Game.sell_back_offers(), Game.trade_in_value(), Game.van_price()])
+		if mk.buttons.has("sell_back:trailer"):
+			var c0 := Game.coins
+			mk.buttons["sell_back:trailer"].pressed.emit()
+			await _frames(5)
+			_log("sold trailer: capacity=%d coins +%d has_trailer=%s" % [Game.truck_capacity, Game.coins - c0, Game.has_trailer()])
+			if mk.buttons.has("truck_upgrade"):
+				mk.buttons["truck_upgrade"].pressed.emit()
+				await _frames(5)
+		Game.add_coins(7000)
+		await _frames(2)
+		mk._refresh()
+		await _frames(2)
+		_log("van offered: %s" % mk.buttons.has("van"))
+		await _shot("b25_depot_van")
+		if mk.buttons.has("van"):
+			var c1 := Game.coins
+			mk.buttons["van"].pressed.emit()
+			await _frames(5)
+			_log("van: kind=%s capacity=%d trip=%d min paid=%d level=%d has_trailer=%s" % [Game.truck_kind, Game.truck_capacity, Game.travel_minutes(), c1 - Game.coins, Game.truck_level(), Game.has_trailer()])
 	await _shot("b04b_hardware_store")
 	_log("hardware: lumber in truck=%d" % Game.cargo_count("lumber"))
 	main.drive_home()
@@ -515,6 +535,10 @@ func _run_build() -> void:
 		guard += 1
 		await _frames(1)
 	_log("home: truck=%s park=%s lumber %d -> %d" % [main.truck.position, main.truck.park_pos, lumber_before, Game.count("lumber")])
+	_focus(main.truck.position, 5.0)
+	await _frames(20)
+	await _shot("b26_truck_parked")
+	main.camera.target = main.player
 	# Copper hoe: one swing tills 3 tiles in a row.
 	_log("hoe level=%d name=%s" % [Game.tool_level("hoe"), Game.item_name("hoe")])
 	Game.select_slot(0)

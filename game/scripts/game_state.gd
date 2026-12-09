@@ -25,6 +25,11 @@ const MAX_ENERGY := 100
 const MARKET_OPEN := 8 * 60
 const MARKET_CLOSE := 17 * 60
 const TRAVEL_MINUTES := 60
+## The box van: the depot's next truck once your pickup has its trailer. Your pickup (and what
+## you paid for its bed and trailer) is traded in at half price.
+const VAN := {"name": "Box van", "cap": 90, "minutes": 45, "price": 7000,
+	"desc": "90 cargo, and the trip takes 45 minutes"}
+const TRADE_BACK := 50 # percent the depot pays back
 
 const SEASONS := ["spring", "summer", "autumn", "winter"]
 const DAYS_PER_SEASON := 28 # the default season length
@@ -239,6 +244,7 @@ var coins := 500
 var inventory := {"seed_turnip": 15, "seed_carrot": 10}
 var cargo := {}
 var truck_capacity := 30
+var truck_kind := "pickup"
 var selected_slot := 0
 var chores: Array = [] # [{kind, target, progress}]
 var chores_rewarded := false
@@ -672,8 +678,10 @@ func next_tool_upgrade(id: String) -> Dictionary:
 	return lv[tool_level(id)] if tool_level(id) < lv.size() else {}
 
 
-## 0 = the truck you started with, 1 = bigger bed, 2 = trailer.
+## 0 = the truck you started with, 1 = bigger bed, 2 = trailer, 3 = the box van.
 func truck_level() -> int:
+	if truck_kind == "van":
+		return TRUCK_UPGRADES.size() + 1
 	var lvl := 0
 	for i in TRUCK_UPGRADES.size():
 		if truck_capacity >= int(TRUCK_UPGRADES[i].cap):
@@ -692,6 +700,67 @@ func buy_truck_upgrade() -> bool:
 	truck_capacity = int(up.cap)
 	cargo_changed.emit()
 	return true
+
+
+func has_trailer() -> bool:
+	return truck_kind == "pickup" and truck_level() >= 2
+
+
+func travel_minutes() -> int:
+	return int(VAN.minutes) if truck_kind == "van" else TRAVEL_MINUTES
+
+
+## What the depot gives for your pickup's bed and trailer when you trade it in for the van.
+func trade_in_value() -> int:
+	var v := 0
+	if truck_kind == "pickup":
+		for i in truck_level():
+			v += int(TRUCK_UPGRADES[i].price) * TRADE_BACK / 100
+	return v
+
+
+func van_price() -> int:
+	return int(VAN.price) - trade_in_value()
+
+
+func buy_van() -> bool:
+	if truck_kind == "van" or truck_level() < TRUCK_UPGRADES.size() or coins < van_price():
+		return false
+	add_coins(-van_price())
+	truck_kind = "van"
+	truck_capacity = int(VAN.cap)
+	cargo_changed.emit()
+	return true
+
+
+## Things the machine depot buys back at half price: [id, what you get].
+func sell_back_offers() -> Array:
+	var out := []
+	if has_trailer():
+		out.append(["trailer", int(TRUCK_UPGRADES[1].price) * TRADE_BACK / 100])
+	for id in PLACEABLES:
+		if count(id) > 0:
+			out.append([id, int(ITEMS[id].buy) * TRADE_BACK / 100])
+	return out
+
+
+func sell_back(id: String) -> bool:
+	if id == "trailer":
+		if not has_trailer():
+			return false
+		if cargo_used() > int(TRUCK_UPGRADES[0].cap):
+			toast.emit("Unload the truck a bit first: without the trailer it holds %d" % int(TRUCK_UPGRADES[0].cap), "truck")
+			return false
+		truck_capacity = int(TRUCK_UPGRADES[0].cap)
+		add_coins(int(TRUCK_UPGRADES[1].price) * TRADE_BACK / 100)
+		cargo_changed.emit()
+		return true
+	if id in PLACEABLES and count(id) > 0:
+		remove_item(id, 1)
+		add_coins(int(ITEMS[id].buy) * TRADE_BACK / 100)
+		hotbar_changed.emit(selected_slot)
+		return true
+	return false
 
 
 func buy_tool_upgrade(id: String) -> bool:
@@ -794,9 +863,9 @@ func unload_purchases() -> Dictionary:
 
 
 func market_open_reason() -> String:
-	if minutes < MARKET_OPEN - TRAVEL_MINUTES:
+	if minutes < MARKET_OPEN - travel_minutes():
 		return "The market opens at %s" % time_text(MARKET_OPEN)
-	if minutes + TRAVEL_MINUTES > MARKET_CLOSE:
+	if minutes + travel_minutes() > MARKET_CLOSE:
 		return "Too late, the market closes at %s" % time_text(MARKET_CLOSE)
 	return ""
 
@@ -907,7 +976,7 @@ func chore_event(kind: String, n: int = 1) -> void:
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
-		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
+		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
 		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed,
@@ -945,6 +1014,7 @@ func load_game() -> Dictionary:
 	inventory = _int_dict(data.get("inventory", {}))
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
+	truck_kind = str(data.get("truck_kind", "pickup"))
 	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
@@ -1017,6 +1087,7 @@ func reset_all(mode: String = "starter") -> void:
 	inventory = {"seed_turnip": 15, "seed_carrot": 10}
 	cargo = {}
 	truck_capacity = 30
+	truck_kind = "pickup"
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 	tutorial_step = 0

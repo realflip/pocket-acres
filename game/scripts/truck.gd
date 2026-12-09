@@ -30,11 +30,13 @@ var _top_mesh: SphereMesh
 var _top_mats := {}
 var _extras: Node3D
 var _level := -1
+var _model: Node3D
 
 
 func _ready() -> void:
 	position = park_pos
-	add_child(ModelUtil.load_model(MODEL))
+	_model = ModelUtil.load_model(MODEL)
+	add_child(_model)
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var bs := BoxShape3D.new()
@@ -61,7 +63,7 @@ func _ready() -> void:
 
 ## How far behind the truck you stand to load it (further with a trailer).
 func stand_back() -> float:
-	return 2.75 if Game.truck_level() >= 2 else 1.35
+	return 2.75 if Game.has_trailer() else (1.55 if Game.truck_kind == "van" else 1.35)
 
 
 ## Bigger bed: plank sides on the truck bed. Trailer: a little trailer hitched on behind.
@@ -77,13 +79,17 @@ func _refresh_upgrades() -> void:
 	add_child(_extras)
 	var plank := FarmPieces.mat("b27a48")
 	var dark := FarmPieces.mat("8a5a36")
-	if lvl >= 1:
+	_model.visible = Game.truck_kind != "van"
+	_crates.visible = Game.truck_kind != "van"
+	if Game.truck_kind == "van":
+		_build_van(_extras)
+	elif lvl >= 1:
 		for sz in [-0.43, 0.43]:
 			FarmPieces._box(_extras, Vector3(1.04, 0.24, 0.04), Vector3(-0.5, 0.86, sz), plank)
 			for x in [-0.98, -0.5, -0.02]:
 				FarmPieces._box(_extras, Vector3(0.05, 0.3, 0.06), Vector3(x, 0.84, sz), dark)
 		FarmPieces._box(_extras, Vector3(0.04, 0.24, 0.9), Vector3(-1.0, 0.86, 0), plank)
-	if lvl >= 2:
+	if lvl >= 2 and Game.has_trailer():
 		var t := Node3D.new()
 		t.position = Vector3(-1.95, 0, 0)
 		_extras.add_child(t)
@@ -112,10 +118,40 @@ func _refresh_upgrades() -> void:
 	stand_pos.y = 0.0
 
 
+## The box van: a rounded cab up front and a tall cream cargo box with a green stripe.
+func _build_van(root: Node3D) -> void:
+	var body_m := FarmPieces.mat("f3ead8", 0.6)
+	var cab_m := FarmPieces.mat("6aa56a", 0.55)
+	var stripe := FarmPieces.mat("3f8f2e", 0.6)
+	var dark := FarmPieces.mat("3a3330", 0.8)
+	var glass := FarmPieces.mat("9fd3e8", 0.15)
+	FarmPieces._box(root, Vector3(2.2, 0.16, 0.86), Vector3(0.0, 0.3, 0), dark) # chassis
+	FarmPieces._box(root, Vector3(1.45, 1.05, 0.9), Vector3(-0.38, 0.9, 0), body_m) # cargo box
+	FarmPieces._box(root, Vector3(1.47, 0.1, 0.92), Vector3(-0.38, 0.86, 0), stripe)
+	FarmPieces._box(root, Vector3(1.47, 0.05, 0.92), Vector3(-0.38, 1.44, 0), cab_m)
+	FarmPieces._box(root, Vector3(0.7, 0.72, 0.86), Vector3(0.7, 0.74, 0), cab_m) # cab
+	FarmPieces._box(root, Vector3(0.36, 0.3, 0.84), Vector3(0.96, 0.5, 0), cab_m) # bonnet
+	FarmPieces._box(root, Vector3(0.05, 0.3, 0.72), Vector3(1.06, 0.92, 0), glass) # windscreen
+	for sz in [-1, 1]:
+		FarmPieces._box(root, Vector3(0.4, 0.26, 0.04), Vector3(0.72, 0.92, sz * 0.44), glass)
+		FarmPieces._ball(root, 0.05, Vector3(1.14, 0.52, sz * 0.3), FarmPieces.mat("fff3c4", 0.2))
+	FarmPieces._box(root, Vector3(0.06, 0.08, 0.86), Vector3(1.15, 0.34, 0), FarmPieces.mat("d8d2c6", 0.4)) # bumper
+	# Rear doors.
+	FarmPieces._box(root, Vector3(0.03, 0.95, 0.04), Vector3(-1.11, 0.9, 0), FarmPieces.mat("c9bfa9"))
+	for sz in [-0.12, 0.12]:
+		FarmPieces._box(root, Vector3(0.04, 0.05, 0.08), Vector3(-1.12, 0.85, sz), FarmPieces.mat("8a8a8a", 0.4))
+	for x in [0.72, -0.68]:
+		for sz in [-0.43, 0.43]:
+			var w := FarmPieces._cyl(root, 0.2, 0.2, 0.12, Vector3(x, 0.2, sz), dark)
+			w.rotation.x = PI / 2.0
+			var hub := FarmPieces._cyl(root, 0.08, 0.08, 0.13, Vector3(x, 0.2, sz), FarmPieces.mat("d8d2c6", 0.5))
+			hub.rotation.x = PI / 2.0
+
+
 ## True if a ground point (from a mouse click) is on the truck.
 func hit(p: Vector3) -> bool:
 	var d := (p - position).rotated(Vector3.UP, -rotation.y)
-	var back := CLICK_HALF.x + (1.6 if Game.truck_level() >= 2 else 0.0)
+	var back := CLICK_HALF.x + (1.6 if Game.has_trailer() else 0.0)
 	return d.x < CLICK_HALF.x and d.x > -back and absf(d.z) < CLICK_HALF.y
 
 

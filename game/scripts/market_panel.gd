@@ -152,9 +152,13 @@ func _refresh() -> void:
 	shop.append("-depot")
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
 		shop.append("*truck")
+	if Game.truck_kind == "pickup" and Game.truck_level() >= Game.TRUCK_UPGRADES.size():
+		shop.append("*van")
 	if not Game.barrow_tray:
 		shop.append("*tray")
 	shop.append_array(Game.PLACEABLES)
+	for o in Game.sell_back_offers():
+		shop.append("$" + str(o[0]))
 	if Game.is_blank():
 		shop.append("-ranch")
 		for k in Game.RANCH:
@@ -188,6 +192,24 @@ func _refresh() -> void:
 					Game.toast.emit("A bigger bed! You'll wake up with %d energy" % Game.max_energy(), "bed")
 					return true
 				return false)
+			continue
+		if id == "*van":
+			var vn: Dictionary = Game.VAN
+			var ti := Game.trade_in_value()
+			_offer_row("truck", vn.name, "%s. Your pickup's bed and trailer count %d toward it (list price %d)" % [vn.desc, ti, int(vn.price)], Game.van_price(), "van", func():
+				if Game.buy_van():
+					Game.toast.emit("Your new box van holds %d, and the trip takes %d minutes" % [Game.truck_capacity, Game.travel_minutes()], "truck")
+					return true
+				return false)
+			continue
+		if id.begins_with("$"):
+			var sid: String = id.substr(1)
+			var back := 0
+			for o in Game.sell_back_offers():
+				if o[0] == sid:
+					back = o[1]
+			var sname: String = "Trailer" if sid == "trailer" else Game.item_name(sid)
+			_sell_back_row(sid, sname, back)
 			continue
 		if id == "*tray":
 			var tr: Dictionary = Game.BARROW_TRAY
@@ -336,6 +358,32 @@ func _offer_row(icon: String, title: String, desc: String, price: int, key: Stri
 		_refresh())
 	row.add_child(b)
 	buttons[key] = b
+	_buy_rows.add_child(row)
+
+
+## The depot buys a trailer or a sprinkler back at half what it cost.
+func _sell_back_row(id: String, title: String, back: int) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.icon(id, 38))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.add_child(UiKit.label("Sell back: " + title, 21))
+	v.add_child(UiKit.label("The depot pays half what it cost" + (" (you have %d)" % Game.count(id) if id != "trailer" else ""), 15, UiKit.MUTED, false))
+	v.custom_minimum_size.x = 260
+	row.add_child(v)
+	var pl := UiKit.label("+%d" % back, 19, UiKit.MUTED, false)
+	pl.custom_minimum_size.x = 70
+	row.add_child(pl)
+	var b := UiKit.button("Sell", "tan", 18)
+	b.pressed.connect(func():
+		if Game.sell_back(id):
+			spent -= back
+			Sfx.play("coin", -4.0)
+			Game.toast.emit("Sold back the %s: +%d coins" % [title.to_lower(), back], "coin")
+		_refresh())
+	row.add_child(b)
+	buttons["sell_back:" + id] = b
 	_buy_rows.add_child(row)
 
 

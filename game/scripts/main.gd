@@ -1359,7 +1359,7 @@ func drive_to_market() -> void:
 	truck.drive_away(1.6)
 	await get_tree().create_timer(0.8).timeout
 	await hud.fade_to(1.0, "Driving to the village...", 0.6)
-	Game.advance_minutes(Game.TRAVEL_MINUTES)
+	Game.advance_minutes(Game.travel_minutes())
 	await get_tree().create_timer(0.6).timeout
 	var m := MarketPanelScript.new()
 	m.home_requested.connect(drive_home)
@@ -1373,7 +1373,7 @@ func drive_home() -> void:
 	var earned: int = m.earned if m else 0
 	await hud.fade_to(1.0, "Heading home...", 0.5)
 	hud.close_modal()
-	Game.advance_minutes(Game.TRAVEL_MINUTES)
+	Game.advance_minutes(Game.travel_minutes())
 	await get_tree().create_timer(0.5).timeout
 	hud.fade_to(0.0, "", 0.6)
 	Sfx.play("truck", -2.0, 0.03)
@@ -1846,7 +1846,7 @@ func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
 ## The parked truck (and trailer) is in the way: walk around it, with room for the farmer.
 func _update_truck_blocker() -> void:
 	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
-	var trailer := Game.truck_level() >= 2
+	var trailer := Game.has_trailer()
 	var c: Vector3 = truck.park_pos - fwd * (0.8 if trailer else 0.0)
 	world.nav_blockers = [[c, Vector2(2.05 if trailer else 1.25, 0.65), truck.rotation.y]]
 	world._nav_dirty = true
