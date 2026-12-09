@@ -458,7 +458,7 @@ static func _fmt(n: int) -> String:
 
 
 func _clock_tip() -> Array:
-	var left := Game.DAYS_PER_SEASON - Game.day_of_season()
+	var left := Game.season_days - Game.day_of_season()
 	var desc := "%s. Today: %s%s. Tomorrow: %s." % [Game.date_text(), Game.WEATHER_NAMES.get(Game.weather, ""),
 		" (your crops are watered)" if Game.is_wet() and Game.season() != "winter" else "", Game.WEATHER_NAMES.get(Game.weather_tomorrow, "")]
 	var next_s: String = Game.SEASONS[(Game.season_index() + 1) % 4]
@@ -657,9 +657,9 @@ func item_tip(id: String) -> Array:
 	if info.has("plants"):
 		var crop: Dictionary = Game.CROPS[info.plants]
 		var produce: String = crop.item
-		var desc := "Grows in %s. Plant on tilled soil and water daily. Ripe in %d days." % [_season_list(crop.seasons), crop.days]
+		var desc := "Grows in %s. Plant on tilled soil and water daily. Ripe in %d day%s." % [_season_list(crop.seasons), Game.crop_days(info.plants), "" if Game.crop_days(info.plants) == 1 else "s"]
 		if crop.regrow > 0:
-			desc += " Grows back %d days after each harvest." % crop.regrow
+			desc += " Grows back %d day%s after each harvest." % [Game.crop_regrow(info.plants), "" if Game.crop_regrow(info.plants) == 1 else "s"]
 		var detail := "You have %d  ·  %s sells for %d  ·  Seeds %d at the market" % [Game.count(id), Game.item_name(produce), Game.ITEMS[produce].sell, info.buy]
 		return [title, desc, detail]
 	if Game.is_tool(id):

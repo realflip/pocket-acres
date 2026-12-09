@@ -27,7 +27,8 @@ const MARKET_CLOSE := 17 * 60
 const TRAVEL_MINUTES := 60
 
 const SEASONS := ["spring", "summer", "autumn", "winter"]
-const DAYS_PER_SEASON := 28
+const DAYS_PER_SEASON := 28 # the default season length
+const SEASON_LENGTHS := [7, 14, 28]
 ## Chance of bad weather per season (rain; summer can storm, winter snows). Day 1 of a season is always clear.
 const WEATHER_ODDS := {"spring": 0.25, "summer": 0.15, "autumn": 0.25, "winter": 0.35}
 const WEATHER_NAMES := {"sunny": "Sunny", "cloudy": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}
@@ -215,6 +216,8 @@ var water := 6 # water units in the trough (1 per animal per night)
 var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var shed := {} # storage shed contents: item -> count
 var shed_level := 1
+## Days in each season for this farm: 7, 14 or 28 (Settings). Crop growth scales with it.
+var season_days := DAYS_PER_SEASON
 var tools_up := {} # tool -> upgrade level (1 = copper)
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
@@ -453,7 +456,7 @@ func advance_minutes(n: int) -> void:
 
 # ---------- calendar & weather ----------
 func season_index(d: int = -1) -> int:
-	return ((maxi(d if d > 0 else day, 1) - 1) / DAYS_PER_SEASON) % SEASONS.size()
+	return ((maxi(d if d > 0 else day, 1) - 1) / season_days) % SEASONS.size()
 
 
 func season(d: int = -1) -> String:
@@ -461,11 +464,11 @@ func season(d: int = -1) -> String:
 
 
 func day_of_season(d: int = -1) -> int:
-	return ((maxi(d if d > 0 else day, 1) - 1) % DAYS_PER_SEASON) + 1
+	return ((maxi(d if d > 0 else day, 1) - 1) % season_days) + 1
 
 
 func year(d: int = -1) -> int:
-	return (maxi(d if d > 0 else day, 1) - 1) / (DAYS_PER_SEASON * SEASONS.size()) + 1
+	return (maxi(d if d > 0 else day, 1) - 1) / (season_days * SEASONS.size()) + 1
 
 
 func date_text(d: int = -1) -> String:
@@ -790,7 +793,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "tools_up": tools_up,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "season_days": season_days, "tools_up": tools_up,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -852,6 +855,9 @@ func load_game() -> Dictionary:
 	eggs_waiting = int(data.get("eggs_waiting", 0))
 	shed = _int_dict(data.get("shed", {}))
 	shed_level = int(data.get("shed_level", 1))
+	season_days = int(data.get("season_days", DAYS_PER_SEASON))
+	if not season_days in SEASON_LENGTHS:
+		season_days = DAYS_PER_SEASON
 	tools_up = _int_dict(data.get("tools_up", {}))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
@@ -900,6 +906,7 @@ func reset_all(mode: String = "starter") -> void:
 	shed = {}
 	shed_level = 1
 	tools_up = {}
+	season_days = DAYS_PER_SEASON
 	_default_animals()
 	if mode == "blank":
 		animals = {} # you build a coop or barn first
@@ -1212,3 +1219,31 @@ static func _int_dict(d: Dictionary) -> Dictionary:
 	for k in d:
 		out[k] = int(d[k])
 	return out
+
+
+# ---------- season length ----------
+## Days for a crop to ripen, scaled to the season length (28-day seasons use the table as is).
+func crop_days(crop: String) -> int:
+	var d: int = CROPS[crop].days
+	if d > 9999:
+		return d
+	return maxi(1, roundi(d * season_days / float(DAYS_PER_SEASON)))
+
+
+func crop_regrow(crop: String) -> int:
+	var r: int = CROPS[crop].regrow
+	if r <= 0:
+		return 0
+	return clampi(roundi(r * season_days / float(DAYS_PER_SEASON)), 1, crop_days(crop) - 1) if crop_days(crop) > 1 else 1
+
+
+## Change the season length mid-game: you stay in the same season and year, on the same day
+## of it (or the last day, if the new seasons are shorter).
+func set_season_length(n: int) -> void:
+	if not n in SEASON_LENGTHS or n == season_days:
+		return
+	var s := season_index() + (year() - 1) * SEASONS.size()
+	var dos := mini(day_of_season(), n)
+	season_days = n
+	day = s * n + dos
+	time_changed.emit(day, minutes)

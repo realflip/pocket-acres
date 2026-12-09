@@ -723,6 +723,22 @@ func _run_build() -> void:
 			await _frames(30)
 			await _shot("b09_stump")
 
+	# Season length setting.
+	var s0 := Game.season()
+	var d0 := Game.day_of_season()
+	main.open_settings()
+	await _frames(20)
+	await _shot("b16_settings_season_length")
+	var setp = main.hud.modal
+	if setp and setp.buttons.has("season_7"):
+		setp.buttons["season_7"].pressed.emit()
+		await _frames(5)
+	_log("season length %d: %s day %d (was %s day %d); melon %d days, turnip %d, corn regrow %d" % [Game.season_days, Game.season(), Game.day_of_season(), s0, d0, Game.crop_days("melon"), Game.crop_days("turnip"), Game.crop_regrow("corn")])
+	main.close_settings()
+	await _frames(5)
+	Game.set_season_length(28)
+	_log("back to %d: %s day %d, melon %d days" % [Game.season_days, Game.season(), Game.day_of_season(), Game.crop_days("melon")])
+
 	# Save / load keeps the layout.
 	main.save_game()
 	var before: String = JSON.stringify(Game.layout)

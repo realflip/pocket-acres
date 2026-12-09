@@ -107,7 +107,7 @@ func tile_center(t: Vector2i) -> Vector3:
 # ---------- queries ----------
 func is_ripe(t: Vector2i) -> bool:
 	var d: Dictionary = tiles.get(t, {})
-	return d.get("crop", "") != "" and d.age >= Game.CROPS[d.crop].days
+	return d.get("crop", "") != "" and d.age >= Game.crop_days(d.crop)
 
 
 ## What pressing "use" would do here with this item ("" = nothing). Used for prompts too.
@@ -151,7 +151,7 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			var item_id: String = info.item
 			_pop_crop(d)
 			if info.regrow > 0:
-				d.age = info.days - info.regrow
+				d.age = Game.crop_days(crop) - Game.crop_regrow(crop)
 			else:
 				d.crop = ""
 				d.age = 0
@@ -237,11 +237,12 @@ func _refresh(t: Vector2i) -> void:
 		model.position.y = 0.03
 	else:
 		var path: String
-		if d.age >= info.days:
+		var days := Game.crop_days(d.crop)
+		if d.age >= days:
 			path = info.ripe
 		else:
 			var stages: Array = info.stages
-			var idx := mini(stages.size() - 1, int(float(d.age - 1) * stages.size() / maxf(1.0, info.days - 1)))
+			var idx := mini(stages.size() - 1, int(float(d.age - 1) * stages.size() / maxf(1.0, days - 1)))
 			path = stages[idx]
 		model = ModelUtil.load_model(path, info.get("recolor", {}))
 		model.scale = Vector3.ONE * 0.85
@@ -249,7 +250,7 @@ func _refresh(t: Vector2i) -> void:
 		model.position.y = 0.03
 		if info.has("tint"):
 			_tint(model, info.tint)
-		if info.has("fruit") and d.age >= info.days:
+		if info.has("fruit") and d.age >= Game.crop_days(d.crop):
 			_add_fruit(model, info.fruit, hash(t))
 	root.add_child(model)
 	d["model"] = model

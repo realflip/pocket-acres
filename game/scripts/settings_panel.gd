@@ -47,6 +47,28 @@ func _ready() -> void:
 	tr.add_child(tb)
 	buttons["touch"] = tb
 
+	if in_game:
+		body.add_child(_section("Farm"))
+		var sr := _row(body, "sun", "Season length")
+		var sh := HBoxContainer.new()
+		sh.add_theme_constant_override("separation", 6)
+		sr.add_child(sh)
+		var opts := {}
+		for n in Game.SEASON_LENGTHS:
+			var b := UiKit.button("%d days" % n, "green" if Game.season_days == n else "tan", 19)
+			b.custom_minimum_size = Vector2(96, 46)
+			opts[n] = b
+			b.pressed.connect(func():
+				Game.set_season_length(n)
+				for k in opts:
+					opts[k].queue_free()
+				_season_buttons_refresh(sh, opts)
+				Sfx.play("select", -4.0))
+			sh.add_child(b)
+			buttons["season_%d" % n] = b
+		var note := UiKit.label("Crops grow faster in shorter seasons.", 16, UiKit.MUTED, false)
+		body.add_child(note)
+
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
 	body.add_child(gap)
@@ -127,3 +149,20 @@ func _slider(body: VBoxContainer, key: String, text: String, icon: String) -> vo
 	h.add_child(s)
 	h.add_child(pct)
 	sliders[key] = s
+
+
+## Rebuild the season-length buttons so the chosen one is green.
+func _season_buttons_refresh(sh: HBoxContainer, opts: Dictionary) -> void:
+	opts.clear()
+	for n in Game.SEASON_LENGTHS:
+		var b := UiKit.button("%d days" % n, "green" if Game.season_days == n else "tan", 19)
+		b.custom_minimum_size = Vector2(96, 46)
+		opts[n] = b
+		b.pressed.connect(func():
+			Game.set_season_length(n)
+			for k in opts:
+				opts[k].queue_free()
+			_season_buttons_refresh(sh, opts)
+			Sfx.play("select", -4.0))
+		sh.add_child(b)
+		buttons["season_%d" % n] = b

@@ -267,7 +267,7 @@ func _start_playing(loaded: bool) -> void:
 func debug_next_season() -> void:
 	if _sleeping or _on_trip or hud.is_modal_open():
 		return
-	Game.day += Game.DAYS_PER_SEASON - Game.day_of_season()
+	Game.day += Game.season_days - Game.day_of_season()
 	Game.time_changed.emit(Game.day, Game.minutes)
 	Game.toast.emit("Debug: skipping to %s" % Game.SEASONS[(Game.season_index() + 1) % 4], "moon")
 	sleep(false)
@@ -1386,7 +1386,7 @@ func sleep(passed_out: bool) -> void:
 		Game.toast.emit("It's raining: your crops are watered today", "rain")
 	elif Game.weather == "snow":
 		Game.toast.emit("It snowed overnight", "snow")
-	if Game.day_of_season() == Game.DAYS_PER_SEASON:
+	if Game.day_of_season() == Game.season_days:
 		Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
