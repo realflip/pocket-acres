@@ -1545,6 +1545,8 @@ func sleep(passed_out: bool) -> void:
 				Game.toast.emit("Summer is here! Tomatoes, corn and melons at the market", "sunny")
 			"autumn":
 				Game.toast.emit("Autumn is here! Pumpkin season at the market", "leaf")
+				if Game.is_blank() and Game.year() == 1 and Game.done_piece("greenhouse").is_empty():
+					Game.toast.emit("New in Build mode: the greenhouse. Anything grows inside, even in winter", "greenhouse")
 		if morning.withered > 0:
 			Game.toast.emit("%d crop%s withered: they can't grow in %s. Clear them with the sickle" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
 	if Game.is_wet() and morning.watered > 0:

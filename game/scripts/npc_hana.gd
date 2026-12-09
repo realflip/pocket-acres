@@ -144,6 +144,9 @@ func _daily_line() -> String:
 			return "%s looks ready to be milked. Just click on her!" % Game.animals[id].name
 	if Game.cargo_used() > 0 and Game.market_open_reason() == "":
 		return "Taking the truck to market today? Go before four so you make it back before they close."
+	var tip := _farm_tip()
+	if tip != "" and Game.day % 2 == 1:
+		return tip
 	return _pick([
 		"Pumpkins take a while, but the market pays very well for them.",
 		"Wheat grows back after you cut it. And your cows can eat it too!",
@@ -151,6 +154,30 @@ func _daily_line() -> String:
 		"The market folks say turnip prices are steady this week.",
 		"Nothing beats a quiet evening on the porch after a long day, doesn't it?",
 	])
+
+
+## Something new she's heard of that you haven't tried yet (blank farms), or "".
+func _farm_tip() -> String:
+	if not Game.is_blank():
+		return ""
+	var tips: Array[String] = []
+	if Game.greenhouse_unlocked() and Game.done_piece("greenhouse").is_empty():
+		tips.append("With winter coming, have you thought about a greenhouse? Anything grows in one, all year. It's in Build mode now, and the hardware store sells glass.")
+	if Game.tractor_unlocked() and not Game.has_tractor():
+		tips.append("The machine depot has a little red tractor in! With all your fields, it'd save you so much work.")
+	if Game.house_level() >= 3 and not Game.kitchen:
+		tips.append("A farmhouse like yours needs a proper kitchen. The hardware store can fit one, and a hot meal gives you energy for the whole afternoon.")
+	if Game.house_level() == 2 and not Game.big_bed:
+		tips.append("They're selling bigger beds at the hardware store. You'd wake up with so much more energy!")
+	if not Game.done_piece("barn").is_empty() and Game.done_piece("press").is_empty() and Game.done_piece("preserves").is_empty():
+		tips.append("Did you know you can turn milk into cheese, and crops into jam? Look under Machines in Build mode. It sells for far more.")
+	if Game.done_piece("stable").is_empty() and Game.coins > 4000 and not Game.layout.get("pen", {}).is_empty():
+		tips.append("I rode a horse all the way here once. You could build a stable and get one from the animal ranch!")
+	if Game.layout.get("decor", {}).is_empty() and Game.day > 7:
+		tips.append("Your farm would look lovely with a few flower beds. Look under Decor in Build mode.")
+	if tips.is_empty():
+		return ""
+	return tips[(Game.day / 2) % tips.size()]
 
 
 func _day_text(d: int) -> String:
