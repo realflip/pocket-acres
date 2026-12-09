@@ -377,7 +377,7 @@ func _update_clock() -> void:
 
 
 func _update_energy() -> void:
-	energy_bar.max_value = Game.MAX_ENERGY
+	energy_bar.max_value = Game.max_energy()
 	energy_bar.value = Game.energy
 	energy_label.text = str(Game.energy)
 	var fill := energy_bar.get_theme_stylebox("fill") as StyleBoxFlat

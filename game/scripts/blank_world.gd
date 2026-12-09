@@ -422,11 +422,30 @@ func refresh_house() -> void:
 	var h: Dictionary = Game.layout.get("house", {})
 	if h.is_empty():
 		return
-	house_node = FarmPieces.cabin()
+	house_node = FarmPieces.house(int(h.get("level", 1)))
+	if int(h.get("up", -1)) >= 0:
+		_house_scaffold(house_node, int(h.up))
 	house_node.position = Game.tile_world(h.x, h.z)
 	house_node.rotation.y = h.rot
 	add_child(house_node)
 	queue_decor()
+
+
+## Scaffolding around the house while it's being upgraded, with a stack of planks.
+func _house_scaffold(root: Node3D, done: int) -> void:
+	var pole := FarmPieces.mat("b08a5a")
+	var h := 2.4 + done * 0.15
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			FarmPieces._box(root, Vector3(0.05, h, 0.05), Vector3(sx * 1.42, h * 0.5, sz * 1.15 - 0.1), pole)
+	var y := 0.6
+	while y < h - 0.1:
+		for sx in [-1, 1]:
+			FarmPieces._box(root, Vector3(0.14, 0.03, 2.3), Vector3(sx * 1.4, y, -0.1), pole)
+		y += 0.7
+	var plank := FarmPieces.mat("c9a06a")
+	for k in 4:
+		FarmPieces._box(root, Vector3(0.9, 0.06, 0.16), Vector3(-1.0, 0.04 + k * 0.065, 1.42 - (k % 2) * 0.05), plank)
 
 
 static func house_tiles(h: Dictionary) -> Array[Vector2i]:

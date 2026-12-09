@@ -203,6 +203,17 @@ const ROOM := {"coop": [4, 8], "barn": [2, 4]}
 const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
+## The house: cabin -> cottage -> farmhouse, built in sessions like the other buildings
+## (same 3 x 3 footprint). The cottage has room for a bigger bed; the farmhouse adds a bedroom.
+const HOUSES := [
+	{"name": "Cabin"},
+	{"name": "Cottage", "cost": {"lumber": 100, "stone": 50, "glass": 8}, "sessions": 5,
+		"desc": "A porch, a bay window and room for a bigger bed"},
+	{"name": "Farmhouse", "cost": {"lumber": 200, "stone": 120, "glass": 16}, "sessions": 8,
+		"desc": "Two storeys and a proper bedroom: +20 max energy"},
+]
+const BIG_BED := {"name": "Bigger bed", "price": 1200, "energy": 20, "desc": "+20 max energy every morning"}
+const FARMHOUSE_ENERGY := 20
 ## Machine depot: a bigger wheelbarrow tray.
 const BARROW_TRAY := {"name": "Bigger wheelbarrow tray", "cap": 60, "price": 600, "desc": "A deeper steel tray: carry 60"}
 
@@ -244,6 +255,7 @@ var silo_hay := 0
 var season_days := DAYS_PER_SEASON
 var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
 var barrow_tray := false
+var big_bed := false
 var eggs_waiting := 0 # eggs on the ground by the coop
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false}
 var tutorial_step := 0 # -1 = finished/skipped
@@ -323,6 +335,35 @@ func carried_count() -> int:
 
 func carry_capacity() -> int:
 	return barrow_capacity() if barrow.held else HAND_CAPACITY
+
+
+func max_energy() -> int:
+	return MAX_ENERGY + (int(BIG_BED.energy) if big_bed else 0) + (FARMHOUSE_ENERGY if house_level() >= 3 else 0)
+
+
+## 1 cabin, 2 cottage, 3 farmhouse (starter farms count as a cabin).
+func house_level() -> int:
+	return int(layout.get("house", {}).get("level", 1)) if is_blank() else 1
+
+
+## The next house level's info, or {} at the top.
+func next_house() -> Dictionary:
+	var lv := house_level()
+	return HOUSES[lv] if lv < HOUSES.size() and not layout.get("house", {}).is_empty() else {}
+
+
+## Sessions done on the house upgrade, or -1 when none is under way.
+func house_work() -> int:
+	return int(layout.get("house", {}).get("up", -1)) if is_blank() else -1
+
+
+func buy_big_bed() -> bool:
+	if big_bed or house_level() < 2 or coins < int(BIG_BED.price):
+		return false
+	add_coins(-int(BIG_BED.price))
+	big_bed = true
+	energy_changed.emit(energy, max_energy())
+	return true
 
 
 func barrow_capacity() -> int:
@@ -557,11 +598,11 @@ func start_next_day() -> void:
 	weather_tomorrow = roll_weather(day + 1)
 	minutes = DAY_START
 	_acc = 0.0
-	energy = MAX_ENERGY
+	energy = max_energy()
 	clock_running = true
 	hana.talked = false
 	_new_chores()
-	energy_changed.emit(energy, MAX_ENERGY)
+	energy_changed.emit(energy, max_energy())
 	time_changed.emit(day, minutes)
 	weather_changed.emit(weather)
 	day_started.emit(day)
@@ -575,7 +616,7 @@ func use_energy(amount: int) -> bool:
 		toast.emit("Too tired... time for bed!", "bolt")
 		return false
 	energy -= amount
-	energy_changed.emit(energy, MAX_ENERGY)
+	energy_changed.emit(energy, max_energy())
 	return true
 
 
@@ -869,7 +910,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -937,6 +978,7 @@ func load_game() -> Dictionary:
 		season_days = DAYS_PER_SEASON
 	tools_up = _int_dict(data.get("tools_up", {}))
 	barrow_tray = bool(data.get("barrow_tray", false))
+	big_bed = bool(data.get("big_bed", false))
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
@@ -949,7 +991,7 @@ func load_game() -> Dictionary:
 	inventory_changed.emit()
 	cargo_changed.emit()
 	coins_changed.emit(coins)
-	energy_changed.emit(energy, MAX_ENERGY)
+	energy_changed.emit(energy, max_energy())
 	time_changed.emit(day, minutes)
 	hotbar_changed.emit(selected_slot)
 	chores_changed.emit()
@@ -986,6 +1028,7 @@ func reset_all(mode: String = "starter") -> void:
 	silo_hay = 0
 	tools_up = {}
 	barrow_tray = false
+	big_bed = false
 	season_days = DAYS_PER_SEASON
 	_default_animals()
 	if mode == "blank":

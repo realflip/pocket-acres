@@ -12,6 +12,7 @@ const CursorScript := preload("res://scripts/tile_cursor.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const TruckScript := preload("res://scripts/truck.gd")
 const ShedPanelScript := preload("res://scripts/shed_panel.gd")
+const HousePanelScript := preload("res://scripts/house_panel.gd")
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
@@ -978,6 +979,11 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "silo", "id": pc.id}
 		if not pc.is_empty() and pc.get("repair", false):
 			return {"kind": "repair", "id": pc.id}
+		# The house itself (not its doorstep, which means "go to bed").
+		var hs: Dictionary = Game.layout.get("house", {})
+		if Game.is_blank() and not hs.is_empty() and Game.world_tile(p) in world.house_tiles(hs) \
+				and _flat(p - house_door) >= DOOR_CLICK_RANGE:
+			return {"kind": "house", "id": ""}
 	return {}
 
 
@@ -1013,6 +1019,12 @@ func _thing_prompt(t: Dictionary) -> String:
 				var miss := Game.missing_text(info.cost)
 				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
 			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+		"house":
+			var nh := Game.next_house()
+			var hn: String = Game.HOUSES[Game.house_level() - 1].name
+			if Game.house_work() >= 0 and not nh.is_empty():
+				return "%s  · building the %s (%d/%d)" % [hn, str(nh.name).to_lower(), Game.house_work(), nh.sessions]
+			return hn + ("  · grow it into a %s" % str(nh.name).to_lower() if not nh.is_empty() else "")
 		"silo":
 			var pcsi := _piece_by_id(t.id)
 			if pcsi.get("repair", false):
@@ -1077,6 +1089,8 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"prop":
 			var pr := _prop_by_id(t.id)
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
+		"house":
+			return house_door
 		"site", "shed", "repair", "home", "silo":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
@@ -1092,6 +1106,8 @@ func _interact_range(t: Dictionary) -> float:
 		"feeder": return 0.75
 		"eggs": return 0.75
 		"prop": return 0.95
+		"house":
+			return SLEEP_RANGE
 		"site", "shed", "repair", "home", "silo":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
@@ -1137,6 +1153,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "shed":
 		open_shed()
+		return
+	if t.kind == "house":
+		open_house()
 		return
 	if t.kind == "home":
 		open_home(_piece_by_id(t.id))
@@ -1649,6 +1668,66 @@ func main_season_adopt() -> void:
 
 
 # ---------- storage shed & upkeep ----------
+func open_house() -> void:
+	var p := HousePanelScript.new()
+	p.closed.connect(close_panels)
+	p.sleep_requested.connect(func():
+		close_panels()
+		sleep(false))
+	p.work_requested.connect(func():
+		close_panels()
+		house_session())
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
+## One session on the house upgrade (the first one lays out the materials).
+func house_session() -> void:
+	var nxt := Game.next_house()
+	if nxt.is_empty():
+		return
+	var h: Dictionary = Game.layout.house
+	var nm := str(nxt.name).to_lower()
+	if Game.house_work() < 0:
+		var miss := Game.missing_text(nxt.cost)
+		if miss != "":
+			Sfx.play("error", -6.0)
+			Game.toast.emit("The %s needs %s more" % [nm, miss], "lumber")
+			return
+		for id in nxt.cost:
+			Game.remove_item(id, int(nxt.cost[id]))
+		h["up"] = 0
+		world.refresh_house()
+		Game.toast.emit("Materials laid out for the %s" % nm, "lumber")
+	if Game.hour() >= 22.0:
+		Game.toast.emit("Too late to start building. It'll keep till morning", "moon")
+		save_game()
+		return
+	if not Game.use_energy(Game.BUILD_ENERGY):
+		Game.toast.emit("Too tired to build. Time for bed?", "bed")
+		save_game()
+		return
+	var c: Vector3 = Game.tile_world(h.x, h.z)
+	await _hammer_at(c, 3)
+	Game.advance_minutes(Game.BUILD_MINUTES)
+	h["up"] = int(h.up) + 1
+	if int(h.up) >= int(nxt.sessions):
+		h["level"] = Game.house_level() + 1
+		h.erase("up")
+		world.refresh_house()
+		main_season_adopt()
+		Vfx.sparkle(self, c + Vector3(0, 1.2, 0), Color("ffe27a"), 34)
+		Sfx.play("chores_done", -2.0)
+		var extra: String = "The hardware store has a bigger bed for it now." if Game.house_level() == 2 else "Your new bedroom: +%d max energy." % Game.FARMHOUSE_ENERGY
+		Game.toast.emit("Your %s is finished! %s" % [nm, extra], "cabin")
+		Game.energy_changed.emit(Game.energy, Game.max_energy())
+	else:
+		world.refresh_house()
+		main_season_adopt()
+		Game.toast.emit("Building the %s: %d of %d done" % [nm, h.up, nxt.sessions], "build")
+	save_game()
+
+
 func open_shed() -> void:
 	var p := ShedPanelScript.new()
 	p.closed.connect(close_panels)

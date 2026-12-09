@@ -93,6 +93,169 @@ static func cabin() -> Node3D:
 	return root
 
 
+## The house at a level: 1 cabin, 2 cottage, 3 farmhouse. All fit the same 3 x 3 footprint,
+## door at the front (+Z).
+static func house(level: int) -> Node3D:
+	match level:
+		2: return cottage_house()
+		3: return farmhouse()
+	return cabin()
+
+
+static func _gable_roof(root: Node3D, w: float, depth: float, h: float, y: float, roof_m: Material, wall_m: Material) -> void:
+	var roof := MeshInstance3D.new()
+	var pm := PrismMesh.new()
+	pm.size = Vector3(depth + 0.4, h + 0.1, w + 0.25)
+	roof.mesh = pm
+	roof.material_override = roof_m
+	roof.rotation.y = PI / 2.0
+	roof.position = Vector3(0, y + h * 0.5, 0)
+	root.add_child(roof)
+	var gable := MeshInstance3D.new()
+	var gm := PrismMesh.new()
+	gm.size = Vector3(depth - 0.04, h - 0.1, w + 0.02)
+	gable.mesh = gm
+	gable.material_override = wall_m
+	gable.rotation.y = PI / 2.0
+	gable.position = Vector3(0, y + (h - 0.1) * 0.5, 0)
+	root.add_child(gable)
+
+
+static func _window(root: Node3D, pos: Vector3, w: float, h: float, trim: Material, shutters: Material = null, side := false, yaw := 0.0) -> void:
+	if side:
+		yaw = PI / 2.0
+	var glass := mat("9fd3e8", 0.15)
+	var a := _box(root, Vector3(w + 0.1, h + 0.1, 0.05), pos, trim)
+	var b := _box(root, Vector3(w, h, 0.06), pos + Vector3(0, 0, 0.01), glass)
+	var c := _box(root, Vector3(0.03, h, 0.07), pos + Vector3(0, 0, 0.015), trim)
+	var nodes: Array = [a, b, c]
+	if shutters:
+		for sx in [-1, 1]:
+			nodes.append(_box(root, Vector3(w * 0.45, h + 0.06, 0.04), pos + Vector3(sx * (w * 0.5 + w * 0.28), 0, 0.0), shutters))
+	if yaw != 0.0: # turn a front window to face another wall (PI / 2 = +X, PI = back)
+		for n in nodes:
+			var o: Vector3 = n.position - pos
+			n.position = pos + o.rotated(Vector3.UP, yaw)
+			n.rotation.y = yaw
+
+
+## A cottage: cream walls, a front porch with a little roof, a bay window, window boxes
+## and a stone chimney.
+static func cottage_house() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Cottage"
+	var wall := mat("f1e2c2")
+	var roof_m := mat("6d4c3d")
+	var trim := mat("fbf6ec")
+	var stone := mat("9c958c", 0.95)
+	var shut := mat("5f8a6a")
+	_box(root, Vector3(2.7, 0.18, 2.05), Vector3(0, 0.09, -0.1), stone)
+	_box(root, Vector3(2.5, 1.3, 1.85), Vector3(0, 0.83, -0.1), wall)
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(root, Vector3(0.1, 1.34, 0.1), Vector3(sx * 1.25, 0.85, -0.1 + sz * 0.92), trim)
+	_gable_roof(root, 2.5, 1.85, 1.0, 1.48, roof_m, wall)
+	# Dormer on the front slope.
+	_box(root, Vector3(0.6, 0.45, 0.5), Vector3(0.45, 1.95, 0.25), wall)
+	var dr := MeshInstance3D.new()
+	var dm := PrismMesh.new()
+	dm.size = Vector3(0.78, 0.3, 0.62)
+	dr.mesh = dm
+	dr.material_override = roof_m
+	dr.position = Vector3(0.45, 2.32, 0.27)
+	root.add_child(dr)
+	_window(root, Vector3(0.45, 1.97, 0.51), 0.3, 0.26, trim)
+	# Door and porch.
+	_box(root, Vector3(0.48, 0.84, 0.06), Vector3(-0.35, 0.6, 0.83), mat("3f6f8f"))
+	_ball(root, 0.03, Vector3(-0.17, 0.6, 0.87), mat("e3c26a", 0.3))
+	_box(root, Vector3(2.5, 0.1, 0.55), Vector3(0, 0.12, 1.07), mat("b58a5e"))
+	_box(root, Vector3(0.7, 0.06, 0.3), Vector3(-0.35, 0.03, 1.45), mat("b58a5e"))
+	for px in [-1.18, 1.18]:
+		_box(root, Vector3(0.08, 0.95, 0.08), Vector3(px, 0.62, 1.3), trim)
+	var pr := _box(root, Vector3(2.62, 0.06, 0.66), Vector3(0, 1.14, 1.1), roof_m)
+	pr.rotation.x = 0.22
+	# Bay window on the right of the door, with a flower box.
+	_box(root, Vector3(0.8, 0.62, 0.22), Vector3(0.55, 0.8, 0.86), wall)
+	_box(root, Vector3(0.9, 0.06, 0.3), Vector3(0.55, 1.14, 0.87), roof_m)
+	_window(root, Vector3(0.55, 0.82, 0.98), 0.6, 0.42, trim)
+	_box(root, Vector3(0.74, 0.12, 0.14), Vector3(0.55, 0.46, 1.04), mat("8a5a36"))
+	for k in 5:
+		_ball(root, 0.055, Vector3(0.27 + k * 0.14, 0.55, 1.05), mat(["e86a8a", "f2c94c", "f6f1e7", "e86a8a", "b78ad6"][k], 0.7))
+	# Side windows with shutters, chimney.
+	_window(root, Vector3(1.26, 0.85, -0.1), 0.42, 0.42, trim, shut, true)
+	_box(root, Vector3(0.36, 1.1, 0.36), Vector3(-0.85, 2.1, -0.45), stone)
+	_box(root, Vector3(0.42, 0.08, 0.42), Vector3(-0.85, 2.66, -0.45), mat("7d766e"))
+	for wx in [-0.6, 0.6]:
+		_window(root, Vector3(wx, 0.85, -1.04), 0.42, 0.42, trim, shut, false, PI)
+	_window(root, Vector3(-1.26, 0.85, -0.1), 0.42, 0.42, trim, shut, false, -PI / 2.0)
+	_body(root, Vector3(2.6, 1.8, 2.0), Vector3(0, 0.9, -0.1))
+	# Barrels and a woodpile out back.
+	barrel(root, Vector3(1.1, 0, -1.3), 0.16)
+	crate(root, Vector3(-1.05, 0.12, -1.3), 0.24, 0.3)
+	return root
+
+
+## A farmhouse: two storeys, white clapboard, a long front porch with a railing, rows of
+## windows, a red roof and two chimneys.
+static func farmhouse() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Farmhouse"
+	var wall := mat("f4efe6")
+	var roof_m := mat("a2483a")
+	var trim := mat("ffffff")
+	var stone := mat("9c958c", 0.95)
+	var shut := mat("3d5a73")
+	_box(root, Vector3(2.75, 0.2, 2.0), Vector3(0, 0.1, -0.2), stone)
+	_box(root, Vector3(2.55, 2.2, 1.8), Vector3(0, 1.3, -0.2), wall)
+	# Clapboard lines.
+	var line_m := mat("e2dccf")
+	for k in 9:
+		_box(root, Vector3(2.57, 0.02, 1.82), Vector3(0, 0.38 + k * 0.24, -0.2), line_m)
+	_box(root, Vector3(2.6, 0.08, 1.85), Vector3(0, 1.32, -0.2), trim) # between floors
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			_box(root, Vector3(0.1, 2.24, 0.1), Vector3(sx * 1.27, 1.32, -0.2 + sz * 0.9), trim)
+	_gable_roof(root, 2.55, 1.8, 0.95, 2.4, roof_m, wall)
+	# Front: door with a transom, windows on both floors.
+	_box(root, Vector3(0.5, 0.9, 0.06), Vector3(0, 0.66, 0.71), mat("6b3a2e"))
+	_box(root, Vector3(0.5, 0.16, 0.06), Vector3(0, 1.18, 0.71), mat("9fd3e8", 0.15))
+	_ball(root, 0.03, Vector3(0.17, 0.66, 0.75), mat("e3c26a", 0.3))
+	for wx in [-0.8, 0.8]:
+		_window(root, Vector3(wx, 0.8, 0.71), 0.4, 0.55, trim, shut)
+	for wx in [-0.8, 0.0, 0.8]:
+		_window(root, Vector3(wx, 1.85, 0.71), 0.36, 0.5, trim, shut)
+	_window(root, Vector3(1.28, 0.8, -0.2), 0.4, 0.55, trim, null, true)
+	_window(root, Vector3(1.28, 1.85, -0.2), 0.36, 0.5, trim, null, true)
+	# Porch: deck, posts, railing, roof.
+	_box(root, Vector3(2.7, 0.12, 0.72), Vector3(0, 0.14, 1.06), mat("b58a5e"))
+	_box(root, Vector3(0.7, 0.07, 0.3), Vector3(0, 0.04, 1.55), mat("b58a5e"))
+	for px in [-1.3, -0.4, 0.4, 1.3]:
+		_box(root, Vector3(0.08, 1.0, 0.08), Vector3(px, 0.68, 1.36), trim)
+	for seg in [[-0.85, 0.9], [0.85, 0.9]]:
+		_box(root, Vector3(seg[1], 0.05, 0.05), Vector3(seg[0], 0.55, 1.36), trim)
+		for k in 6:
+			_box(root, Vector3(0.025, 0.32, 0.025), Vector3(seg[0] - seg[1] * 0.5 + 0.08 + k * 0.15, 0.37, 1.36), trim)
+	var pr := _box(root, Vector3(2.82, 0.06, 0.86), Vector3(0, 1.22, 1.12), roof_m)
+	pr.rotation.x = 0.2
+	# A rocking chair and a pot on the porch.
+	_box(root, Vector3(0.24, 0.04, 0.24), Vector3(-0.85, 0.36, 1.05), mat("8a5a36"))
+	_box(root, Vector3(0.24, 0.3, 0.04), Vector3(-0.85, 0.52, 0.94), mat("8a5a36"))
+	_cyl(root, 0.1, 0.08, 0.16, Vector3(0.85, 0.28, 1.1), mat("b8643c"))
+	_ball(root, 0.12, Vector3(0.85, 0.42, 1.1), mat("6cbd45", 0.9))
+	for cx in [-0.8, 0.8]:
+		_box(root, Vector3(0.32, 0.9, 0.32), Vector3(cx, 3.05, -0.55), mat("a0503a"))
+	for wx in [-0.8, 0.8]:
+		for wy in [0.8, 1.85]:
+			_window(root, Vector3(wx, wy, -1.11), 0.38, 0.5, trim, shut, false, PI)
+	_box(root, Vector3(0.48, 0.86, 0.06), Vector3(0, 0.64, -1.12), mat("6b3a2e"))
+	_box(root, Vector3(0.7, 0.07, 0.3), Vector3(0, 0.04, -1.3), mat("b58a5e"))
+	for wy in [0.8, 1.85]:
+		_window(root, Vector3(-1.28, wy, -0.2), 0.38, 0.5, trim, null, false, -PI / 2.0)
+	_body(root, Vector3(2.7, 2.6, 1.95), Vector3(0, 1.3, -0.2))
+	barrel(root, Vector3(1.15, 0, -1.3), 0.16)
+	return root
+
+
 ## Lived-in bits around the cabin, inside its 3 x 3 footprint: flower pots by the step,
 ## barrels and crates out back, a woodpile on one side.
 static func _yard(root: Node3D) -> void:

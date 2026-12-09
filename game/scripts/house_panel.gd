@@ -1,0 +1,70 @@
+extends Control
+## Your house: go to bed, or grow it (cabin -> cottage -> farmhouse). An upgrade takes the
+## materials up front, then a few build sessions; you keep living in it meanwhile.
+
+signal sleep_requested
+signal work_requested
+signal closed
+
+var buttons := {} # for autotest: "sleep", "work", "close"
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var lv := Game.house_level()
+	var parts := UiKit.modal("Your " + str(Game.HOUSES[lv - 1].name).to_lower(), 640)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	add_child(root)
+
+	var info := VBoxContainer.new()
+	info.add_theme_constant_override("separation", 6)
+	var bed := "a bigger bed" if Game.big_bed else "a small bed"
+	var lines := ["Max energy %d (%s%s)." % [Game.max_energy(), bed, ", a proper bedroom" if lv >= 3 else ""]]
+	var nxt := Game.next_house()
+	var work := Game.house_work()
+	var work_btn: Button = null
+	if not nxt.is_empty():
+		var nm := str(nxt.name).to_lower()
+		if work >= 0:
+			lines.append("Building the %s: %d of %d sessions done. Each session takes an hour and %d energy." % [nm, work, int(nxt.sessions), Game.BUILD_ENERGY])
+			work_btn = UiKit.button("Work on the %s" % nm, "green", 22, "build")
+		else:
+			lines.append("Next: the %s. %s." % [nm, nxt.desc])
+			lines.append("Needs %s (you have %s), then %d build sessions." % [Game.cost_text(nxt.cost), _have_text(nxt.cost), int(nxt.sessions)])
+			work_btn = UiKit.button("Start the %s" % nm, "green", 22, "build")
+			work_btn.disabled = Game.missing_text(nxt.cost) != ""
+	else:
+		lines.append("It's the finest house in the valley.")
+	if lv >= 2 and not Game.big_bed:
+		lines.append("The hardware store sells a bigger bed now (+%d max energy)." % int(Game.BIG_BED.energy))
+	for t in lines:
+		var l := UiKit.label(t, 20, UiKit.DARK if t == lines[0] else UiKit.MUTED, false)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 580
+		info.add_child(l)
+	body.add_child(info)
+
+	var foot := HBoxContainer.new()
+	foot.alignment = BoxContainer.ALIGNMENT_CENTER
+	foot.add_theme_constant_override("separation", 16)
+	var sleep := UiKit.button("Go to bed", "gold", 22, "bed")
+	sleep.pressed.connect(func(): sleep_requested.emit())
+	foot.add_child(sleep)
+	buttons["sleep"] = sleep
+	if work_btn:
+		work_btn.pressed.connect(func(): work_requested.emit())
+		foot.add_child(work_btn)
+		buttons["work"] = work_btn
+	var close := UiKit.button("Close", "tan", 24)
+	close.pressed.connect(func(): closed.emit())
+	foot.add_child(close)
+	buttons["close"] = close
+	body.add_child(foot)
+
+
+func _have_text(cost: Dictionary) -> String:
+	var parts: Array[String] = []
+	for id in cost:
+		parts.append("%d %s" % [Game.count(id), id])
+	return ", ".join(parts)

@@ -147,6 +147,8 @@ func _refresh() -> void:
 	for t in Game.TOOL_UPGRADES:
 		if not Game.next_tool_upgrade(t).is_empty():
 			shop.append("+" + t)
+	if Game.is_blank() and Game.house_level() >= 2 and not Game.big_bed:
+		shop.append("*bed")
 	shop.append("-depot")
 	if Game.truck_level() < Game.TRUCK_UPGRADES.size():
 		shop.append("*truck")
@@ -178,6 +180,14 @@ func _refresh() -> void:
 			continue
 		if id == "*truck":
 			_truck_row()
+			continue
+		if id == "*bed":
+			var bd: Dictionary = Game.BIG_BED
+			_offer_row("bed", bd.name, bd.desc, int(bd.price), "bed", func():
+				if Game.buy_big_bed():
+					Game.toast.emit("A bigger bed! You'll wake up with %d energy" % Game.max_energy(), "bed")
+					return true
+				return false)
 			continue
 		if id == "*tray":
 			var tr: Dictionary = Game.BARROW_TRAY

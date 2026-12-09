@@ -853,6 +853,7 @@ func _run_build() -> void:
 		else:
 			b.exit()
 	await _test_greenhouse(b)
+	await _test_house()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1379,6 +1380,58 @@ func _button(world: Vector3, pressed: bool, shift: bool) -> void:
 	ev.global_position = ev.position
 	ev.shift_pressed = shift
 	Input.parse_input_event(ev)
+
+
+## House upgrades: cabin -> cottage (bigger bed for sale) -> farmhouse.
+func _test_house() -> void:
+	var hs: Dictionary = Game.layout.house
+	var hit: Dictionary = main._thing_at(Game.tile_world(hs.x, hs.z))
+	_log("click on house: %s prompt='%s'" % [hit, main._thing_prompt(hit) if not hit.is_empty() else ""])
+	main.open_house()
+	await _frames(5)
+	var hp = main.hud.modal
+	_log("house panel open: %s buttons=%s work disabled=%s" % [hp != null and hp.get_script() == main.HousePanelScript, hp.buttons.keys() if hp else [], hp.buttons.work.disabled if hp and hp.buttons.has("work") else "n/a"])
+	await _shot("b22_house_panel")
+	main.close_panels()
+	await _frames(5)
+	for lvl in [2, 3]:
+		var nx := Game.next_house()
+		for id in nx.cost:
+			Game.add_item(id, int(nx.cost[id]))
+		for k in int(nx.sessions):
+			Game.energy = Game.max_energy()
+			Game.minutes = 9 * 60
+			await main.house_session()
+			await _frames(3)
+			if k == 1:
+				_log("house mid-build: level=%d work=%d" % [Game.house_level(), Game.house_work()])
+				_focus(Game.tile_world(hs.x, hs.z), 5.5)
+				await _frames(20)
+				await _shot("b23_house_building_%d" % lvl)
+		_log("house now level=%d (%s) work=%d max energy=%d" % [Game.house_level(), Game.HOUSES[Game.house_level() - 1].name, Game.house_work(), Game.max_energy()])
+		_focus(Game.tile_world(hs.x, hs.z), 5.5)
+		await _frames(20)
+		await _shot("b24_house_level_%d" % lvl)
+		# And from the front (turn it to face the camera for a moment).
+		var r0: float = hs.rot
+		hs.rot = 0.0
+		main.world.refresh_house()
+		await _frames(10)
+		await _shot("b24_house_level_%d_front" % lvl)
+		hs.rot = r0
+		main.world.refresh_house()
+		if lvl == 2:
+			Game.add_coins(1200)
+			_log("big bed: bought=%s max energy=%d" % [Game.buy_big_bed(), Game.max_energy()])
+	_log("hud energy bar max=%d" % main.hud.energy_bar.max_value)
+	main.camera.target = main.player
+
+
+func _focus(at: Vector3, z: float) -> void:
+	main.camera.target = null
+	main.camera._focus = at
+	main.camera.zoom = z
+	main.camera.size = z
 
 
 ## Greenhouse: locked until autumn; blueprint, build, then a summer crop grows inside in winter.
