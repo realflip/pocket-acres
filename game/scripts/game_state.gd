@@ -83,6 +83,8 @@ const ITEMS := {
 	"jar_tomato": {"name": "Tomato Sauce", "sell": 90, "desc": "From the preserves jar: worth about twice the fresh tomato."},
 	"jar_melon": {"name": "Melon Jam", "sell": 520, "desc": "From the preserves jar: worth about twice the fresh melon."},
 	"jar_pumpkin": {"name": "Pumpkin Butter", "sell": 260, "desc": "From the preserves jar: worth about twice the fresh pumpkin."},
+	"wool": {"name": "Wool", "sell": 220, "desc": "Soft fleece from your sheep, ready every 3 days when they're fed."},
+	"duck_egg": {"name": "Duck Egg", "sell": 45, "desc": "Big and rich. Fed ducks lay one each morning: click a duck to collect it."},
 	"flour": {"name": "Flour", "sell": 80, "desc": "Milled from wheat. Bakers pay well for it."},
 	"cheese": {"name": "Cheese", "sell": 130, "desc": "Pressed from milk. Worth far more than the milk."},
 	"soup": {"name": "Veggie Soup", "desc": "A home-cooked meal: +40 energy. Pick it on the hotbar and press E (or Use) to eat it."},
@@ -185,7 +187,7 @@ const TRUCK_UPGRADES := [
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
 const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk",
-	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese"]
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
 const MATERIALS := ["lumber", "stone", "glass", "fuel"] # don't count toward what you carry
@@ -258,13 +260,19 @@ const REPAIR_MINUTES := 30
 const SHED_CAPS := [50, 100, 200]
 const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
 const SHED_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay",
-	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese"]
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
 const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel", "Peaches", "Sunny", "Ginger", "Biscuit", "Pebble", "Honey"]
 const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo", "Buttercup", "Mabel", "Rosie", "Willow"]
 ## Animal ranch: what a new animal costs, and how many each building holds per level.
-const RANCH := {"chicken": {"name": "Hen", "price": 400, "home": "coop"}, "cow": {"name": "Cow", "price": 1500, "home": "barn"}}
+const RANCH := {"chicken": {"name": "Hen", "price": 400, "home": "coop"}, "cow": {"name": "Cow", "price": 1500, "home": "barn"},
+	"duck": {"name": "Duck", "price": 600, "home": "coop", "level": 2}, "sheep": {"name": "Sheep", "price": 2000, "home": "barn", "level": 2}}
+## The animal each building comes with (others you add from the ranch live alongside).
+const HOME_BASE := {"coop": "chicken", "barn": "cow"}
+const DUCK_NAMES := ["Puddle", "Waddles", "Bean", "Quackers", "Dumpling", "Lulu"]
+const SHEEP_NAMES := ["Cotton", "Fluffy", "Woolly", "Cloud", "Marsh", "Bramble"]
+const WOOL_DAYS := 3
 const ROOM := {"coop": [4, 8], "barn": [2, 4]}
 ## Making a coop or barn bigger (one session of work).
 const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
@@ -512,17 +520,25 @@ func pet_animal(id: String) -> bool:
 	return true
 
 
+## What an animal gives when you click it with its product ready ("" = nothing to collect).
+static func product_of(kind: String) -> String:
+	return {"cow": "milk", "duck": "duck_egg", "sheep": "wool"}.get(kind, "")
+
+
+## Milk a cow, take a duck's egg, shear a sheep. True if you got something.
 func milk_cow(id: String) -> bool:
 	var a: Dictionary = animals[id]
-	if a.kind != "cow" or not a.product_ready:
+	var item := product_of(a.kind)
+	if item == "" or not a.product_ready:
 		return false
-	var why := can_carry("milk")
+	var why := can_carry(item)
 	if why != "":
 		toast.emit(why, "wheelbarrow")
 		return false
 	a.product_ready = false
-	add_item("milk")
-	chore_event("milk")
+	add_item(item)
+	if item == "milk":
+		chore_event("milk")
 	return true
 
 
@@ -567,6 +583,11 @@ func animals_overnight() -> Dictionary:
 			if a.kind == "chicken":
 				if not lazy:
 					eggs_waiting += 1
+			elif a.kind == "sheep":
+				a["grow"] = int(a.get("grow", 0)) + (0 if lazy else 1)
+				if int(a.grow) >= WOOL_DAYS:
+					a.grow = 0
+					a.product_ready = true
 			elif not lazy:
 				a.product_ready = true
 		else:
@@ -1004,7 +1025,7 @@ func milestone_progress(id: String) -> Array:
 		"maker":
 			var m := 0
 			for k in shipped:
-				if str(k).begins_with("jar_") or k in ["flour", "cheese"]:
+				if str(k).begins_with("jar_") or k in ["flour", "cheese", "wool", "duck_egg"]:
 					m += int(shipped[k])
 			return [mini(m, 10), 10]
 		"earn_10k": return [mini(earned_total, 10000), 10000]
@@ -1591,7 +1612,8 @@ static func _clean_layout(d) -> Dictionary:
 			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0)),
 				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true)),
 				"repair": bool(p.get("repair", false)), "level": int(p.get("level", 1)),
-				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {})})
+				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {}),
+				"others": _int_dict(p.get("others", {})), "inc_others": _int_dict(p.get("inc_others", {}))})
 	return out
 
 
@@ -1617,14 +1639,19 @@ static func piece_residents(p: Dictionary, with_incoming := true) -> int:
 	var base := 0
 	for kind in PIECES[p.kind].animals:
 		base += int(PIECES[p.kind].animals[kind])
-	return mini(base + int(p.get("extra", 0)), piece_room(p)) + (int(p.get("incoming", 0)) if with_incoming else 0)
+	for kind in p.get("others", {}):
+		base += int(p.others[kind])
+	var coming := int(p.get("incoming", 0))
+	for kind in p.get("inc_others", {}):
+		coming += int(p.inc_others[kind])
+	return mini(base + int(p.get("extra", 0)), piece_room(p)) + (coming if with_incoming else 0)
 
 
 ## The first finished building of this kind with room for one more.
 func home_with_room(kind: String) -> Dictionary:
 	var home: String = RANCH[kind].home
 	for p in layout.get("pieces", []):
-		if p.kind == home and piece_done(p) and piece_residents(p) < piece_room(p):
+		if p.kind == home and piece_done(p) and piece_residents(p) < piece_room(p) and int(p.get("level", 1)) >= int(RANCH[kind].get("level", 1)):
 			return p
 	return {}
 
@@ -1638,11 +1665,18 @@ func buy_animal(kind: String) -> String:
 		for p in layout.get("pieces", []):
 			if p.kind == info.home and piece_done(p):
 				any = true
+		if any and int(info.get("level", 1)) > 1:
+			return "%s need a bigger %s: make room in it first" % [info.name, info.home]
 		return ("Your %s is full" % info.home) if any else ("Build a %s first" % info.home)
 	if coins < int(info.price):
 		return "Not enough coins"
 	add_coins(-int(info.price))
-	home.incoming = int(home.get("incoming", 0)) + 1
+	if HOME_BASE.get(home.kind, "") == kind:
+		home.incoming = int(home.get("incoming", 0)) + 1
+	else:
+		if not home.has("inc_others"):
+			home["inc_others"] = {}
+		home.inc_others[kind] = int(home.inc_others.get(kind, 0)) + 1
 	return ""
 
 
@@ -1655,6 +1689,13 @@ func deliver_animals() -> int:
 			p.extra = int(p.get("extra", 0)) + inc
 			p.incoming = 0
 			n += inc
+		var io: Dictionary = p.get("inc_others", {})
+		for kind in io:
+			if not p.has("others"):
+				p["others"] = {}
+			p.others[kind] = int(p.others.get(kind, 0)) + int(io[kind])
+			n += int(io[kind])
+		p["inc_others"] = {}
 	if n > 0:
 		sync_blank_animals()
 	return n
@@ -1818,6 +1859,11 @@ func sync_blank_animals() -> void:
 					else:
 						cows += 1
 					want[id] = {"kind": kind, "name": nm}
+			var others: Dictionary = p.get("others", {})
+			for kind in others:
+				for k in int(others[kind]):
+					var nm2: String = (DUCK_NAMES if kind == "duck" else SHEEP_NAMES)[(int(p.id) * 3 + k) % 6]
+					want["%s_%d_%d" % [kind, int(p.id), k]] = {"kind": kind, "name": nm2}
 	var out := {}
 	for id in want:
 		if animals.has(id):

@@ -883,6 +883,7 @@ func _run_build() -> void:
 	await _test_kitchen()
 	await _test_journal()
 	await _test_decor(b)
+	await _test_new_animals()
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1718,6 +1719,65 @@ func _test_decor(b) -> void:
 	await _shot("b35_decor_evening")
 	main.camera.target = main.player
 	Game.minutes = 9 * 60
+
+
+## Sheep and ducks: need the bigger barn / coop; wool every 3 fed days, a duck egg daily.
+func _test_new_animals() -> void:
+	var barn: Dictionary = Game.done_piece("barn")
+	var coop: Dictionary = Game.done_piece("coop")
+	_log("homes: barn=%s coop=%s" % [not barn.is_empty(), not coop.is_empty()])
+	Game.add_coins(6000)
+	if not barn.is_empty():
+		barn.level = 1
+		_log("sheep in a small barn: '%s'" % Game.buy_animal("sheep"))
+		barn.level = 2
+		_log("sheep in a bigger barn: '%s' residents=%d/%d" % [Game.buy_animal("sheep"), Game.piece_residents(barn), Game.piece_room(barn)])
+	if coop.is_empty():
+		# Put the coop back where the erase test took it from.
+		var nid := 1
+		for q in Game.layout.pieces:
+			nid = maxi(nid, int(q.id) + 1)
+		Game.layout.pieces.append({"id": nid, "kind": "coop", "x": 13, "z": 11, "rot": 0.0, "built": Game.PIECES.coop.sessions,
+			"stocked": true, "repair": false, "level": 2, "extra": 0, "incoming": 0, "job": {}})
+		main.world.refresh_pieces()
+		coop = Game.done_piece("coop")
+	if not coop.is_empty():
+		coop.level = 2
+		_log("duck: '%s'" % Game.buy_animal("duck"))
+		_log("duck 2: '%s'" % Game.buy_animal("duck"))
+	_log("arrived=%d" % Game.deliver_animals())
+	main._sync_animals()
+	var kinds := {}
+	for id in Game.animals:
+		kinds[Game.animals[id].kind] = int(kinds.get(Game.animals[id].kind, 0)) + 1
+	_log("animals now: %s" % [kinds])
+	for q in Game.layout.pieces:
+		q.repair = false
+	for d in 3:
+		Game.feeder = Game.animals.size()
+		Game.water = Game.animals.size()
+		Game.animals_overnight()
+	for id in Game.animals:
+		var a: Dictionary = Game.animals[id]
+		if a.kind in ["sheep", "duck"]:
+			var prod := Game.product_of(a.kind)
+			var n0 := Game.count(prod)
+			var th: Dictionary = {"kind": "animal", "id": id}
+			_log("%s %s ready=%s prompt='%s'" % [a.kind, a.name, a.product_ready, main._thing_prompt(th)])
+			Game.inventory.erase("wool")
+			main._do_interact(th)
+			await _frames(3)
+			_log("  -> %s %d" % [prod, Game.count(prod)])
+	main.animals.refresh()
+	_focus(main.animals.FEEDER, 5.5)
+	await _frames(40)
+	await _shot("b36_sheep_ducks")
+	main.camera.target = main.player
+	if not barn.is_empty():
+		main.open_home(barn)
+		await _frames(5)
+		await _shot("b37_barn_panel")
+		main.close_panels()
 
 
 func _wait_walk() -> void:

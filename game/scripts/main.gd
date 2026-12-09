@@ -1029,8 +1029,8 @@ func _thing_prompt(t: Dictionary) -> String:
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
 			var hearts := "%d/5 hearts" % Game.hearts_of(t.id)
-			if a.kind == "cow" and a.product_ready:
-				return "Milk %s  (%s)" % [a.name, hearts]
+			if a.product_ready and Game.product_of(a.kind) != "":
+				return "%s %s  (%s)" % [{"cow": "Milk", "sheep": "Shear", "duck": "Take the egg from"}[a.kind], a.name, hearts]
 			if not a.petted:
 				return "Pet %s  (%s)" % [a.name, hearts]
 			return "%s  (%s, %s)" % [a.name, hearts, "fed" if a.fed else "hungry"]
@@ -1150,7 +1150,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return hana.TALK_RANGE
-		"animal": return 0.85 if Game.animals[t.id].kind == "cow" else 0.6
+		"animal": return {"cow": 0.85, "sheep": 0.75}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85
 		"water": return 0.7
 		"feeder": return 0.75
@@ -1248,12 +1248,13 @@ func _do_interact(t: Dictionary) -> void:
 			var a: Dictionary = Game.animals[t.id]
 			var apos: Vector3 = animals.position_of(t.id)
 			player.do_action(apos)
-			Sfx.play("moo" if a.kind == "cow" else "cluck", -4.0, 0.1)
+			Sfx.play({"cow": "moo", "sheep": "pet"}.get(a.kind, "cluck"), -4.0, 0.1)
 			var did := false
+			var prod := Game.product_of(a.kind)
 			if Game.milk_cow(t.id):
-				Game.toast.emit("+1 Milk from %s" % a.name, "milk")
-				Sfx.play("milk")
-				Vfx.float_text(self, apos, "+1 Milk")
+				Game.toast.emit("+1 %s from %s" % [Game.item_name(prod), a.name], prod)
+				Sfx.play("milk" if prod == "milk" else "harvest")
+				Vfx.float_text(self, apos, "+1 " + Game.item_name(prod))
 				did = true
 			if Game.pet_animal(t.id):
 				Sfx.play("pet", -3.0)

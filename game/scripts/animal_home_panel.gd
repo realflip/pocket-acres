@@ -19,10 +19,10 @@ func _ready() -> void:
 	add_child(root)
 
 	var kind: String = "chicken" if piece.kind == "coop" else "cow"
-	var word: String = "hens" if kind == "chicken" else "cows"
+	var word: String = "animals"
 	var room := Game.piece_room(piece)
 	var living := Game.piece_residents(piece, false)
-	var coming := int(piece.get("incoming", 0))
+	var coming := Game.piece_residents(piece) - living
 
 	var cap := HBoxContainer.new()
 	cap.add_theme_constant_override("separation", 12)
@@ -40,14 +40,14 @@ func _ready() -> void:
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 4)
 	body.add_child(rows)
-	var prefix := "%s_%d_" % ["hen" if kind == "chicken" else "cow", int(piece.id)]
 	for id in Game.animals:
-		if not str(id).begins_with(prefix):
+		var bits := str(id).split("_")
+		if bits.size() < 3 or bits[1] != str(int(piece.id)):
 			continue
 		var a: Dictionary = Game.animals[id]
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		row.add_child(UiKit.icon(kind, 34))
+		row.add_child(UiKit.icon(a.kind, 34))
 		var nl := UiKit.label(str(a.name), 22)
 		nl.custom_minimum_size.x = 180
 		row.add_child(nl)

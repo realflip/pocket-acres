@@ -98,6 +98,12 @@ func _ready() -> void:
 						c.anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
 				c.anim.play("Idle")
 			c.speed = 0.45
+		elif kind == "sheep":
+			c.model = _build_sheep(id.hash() % 4 == 0)
+			c.speed = 0.4
+		elif kind == "duck":
+			c.model = _build_duck()
+			c.speed = 0.55
 		else:
 			c.model = _build_chicken(id.hash() % 3 == 0)
 			c.speed = 0.7
@@ -105,7 +111,7 @@ func _ready() -> void:
 		c.node.position = _random_spot()
 		c.wait = _rng.randf_range(0.0, 2.0)
 		c.bubble = _make_bubble()
-		c.bubble.position.y = 1.25 if kind == "cow" else 0.55
+		c.bubble.position.y = {"cow": 1.25, "sheep": 0.95}.get(kind, 0.55)
 		c.node.add_child(c.bubble)
 		critters[id] = c
 
@@ -175,6 +181,99 @@ func _ready() -> void:
 
 
 # ---------- building ----------
+## A round, fluffy sheep: a cloud of wool balls, a dark face and little legs.
+func _build_sheep(black: bool) -> Node3D:
+	var root := Node3D.new()
+	var wool := _mat(Color("3a3533") if black else Color("f4efe6"))
+	var face := _mat(Color("2e2a28") if not black else Color("f4efe6"))
+	var body := Node3D.new()
+	body.position.y = 0.34
+	root.add_child(body)
+	for p in [Vector3(0, 0, 0), Vector3(0.1, 0.05, 0.12), Vector3(-0.1, 0.05, 0.12), Vector3(0.1, 0.05, -0.12),
+			Vector3(-0.1, 0.05, -0.12), Vector3(0, 0.1, 0), Vector3(0, 0.02, 0.2), Vector3(0, 0.02, -0.2)]:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.15
+		sm.height = 0.3
+		sm.radial_segments = 10
+		sm.rings = 5
+		mi.mesh = sm
+		mi.position = p
+		mi.material_override = wool
+		body.add_child(mi)
+	var head := MeshInstance3D.new()
+	var hm := SphereMesh.new()
+	hm.radius = 0.09
+	hm.height = 0.2
+	head.mesh = hm
+	head.scale = Vector3(0.9, 1.0, 1.2)
+	head.position = Vector3(0, 0.42, 0.32)
+	head.material_override = face
+	root.add_child(head)
+	for sx in [-0.08, 0.08]:
+		var ear := MeshInstance3D.new()
+		var em := SphereMesh.new()
+		em.radius = 0.04
+		em.height = 0.05
+		ear.mesh = em
+		ear.position = Vector3(sx * 1.3, 0.46, 0.28)
+		ear.material_override = face
+		root.add_child(ear)
+		for sz in [-0.13, 0.13]:
+			var leg := MeshInstance3D.new()
+			var cm := CylinderMesh.new()
+			cm.top_radius = 0.025
+			cm.bottom_radius = 0.025
+			cm.height = 0.22
+			leg.mesh = cm
+			leg.position = Vector3(sx, 0.11, sz)
+			leg.material_override = _mat(Color("2e2a28"))
+			root.add_child(leg)
+	return root
+
+
+## A white duck with an orange bill and feet.
+func _build_duck() -> Node3D:
+	var root := Node3D.new()
+	var white := _mat(Color("fbfaf4"))
+	var orange := _mat(Color("f39b2b"))
+	var parts := [
+		[0.11, Vector3(1.0, 0.85, 1.4), Vector3(0, 0.13, 0), white],
+		[0.065, Vector3.ONE, Vector3(0, 0.29, 0.1), white],
+		[0.035, Vector3(1.2, 0.5, 1.6), Vector3(0, 0.27, 0.18), orange],
+		[0.05, Vector3(0.8, 0.6, 1.0), Vector3(0, 0.18, -0.16), white],
+	]
+	for p in parts:
+		var mi := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = p[0]
+		sm.height = p[0] * 2.0
+		sm.radial_segments = 12
+		sm.rings = 6
+		mi.mesh = sm
+		mi.scale = p[1]
+		mi.position = p[2]
+		mi.material_override = p[3]
+		root.add_child(mi)
+	for sx in [-0.035, 0.035]:
+		var eye := MeshInstance3D.new()
+		var es := SphereMesh.new()
+		es.radius = 0.012
+		es.height = 0.024
+		eye.mesh = es
+		eye.position = Vector3(sx, 0.31, 0.15)
+		eye.material_override = _mat(Color("222222"))
+		root.add_child(eye)
+		var foot := MeshInstance3D.new()
+		var fb := BoxMesh.new()
+		fb.size = Vector3(0.05, 0.015, 0.06)
+		foot.mesh = fb
+		foot.position = Vector3(sx, 0.008, 0.03)
+		foot.material_override = orange
+		root.add_child(foot)
+	return root
+
+
 func _build_chicken(brown: bool) -> Node3D:
 	var root := Node3D.new()
 	var body_col := Color("c9773c") if brown else Color("fdfbf6")
@@ -292,7 +391,7 @@ func _process(delta: float) -> void:
 				# peck
 				c.model.rotation.x = maxf(0.0, sin(c.t * 9.0)) * 0.5 if fmod(c.t, 3.0) < 1.0 else 0.0
 			if c.wait <= 0.0:
-				c.target = _random_spot() if c.kind == "cow" else _near_spot(c.node.position, 1.2)
+				c.target = _random_spot() if c.kind in ["cow", "sheep"] else _near_spot(c.node.position, 1.2)
 				_play(c, "Walk")
 			continue
 		if c.target == Vector3.INF:
@@ -303,7 +402,7 @@ func _process(delta: float) -> void:
 		var d := to.length()
 		if d < 0.05:
 			c.target = Vector3.INF
-			c.wait = _rng.randf_range(2.0, 6.0) if c.kind == "cow" else _rng.randf_range(0.6, 2.5)
+			c.wait = _rng.randf_range(2.0, 6.0) if c.kind in ["cow", "sheep"] else _rng.randf_range(0.6, 2.5)
 			_play(c, "Eating" if _rng.randf() < 0.5 else "Idle")
 			c.model.position.y = 0.0
 			continue
@@ -313,6 +412,10 @@ func _process(delta: float) -> void:
 		if c.kind == "chicken":
 			c.model.position.y = absf(sin(c.t * 14.0)) * 0.04 # little hops
 			c.model.rotation.x = 0.0
+		elif c.kind == "duck":
+			c.model.rotation.z = sin(c.t * 10.0) * 0.12 # waddle
+		elif c.kind == "sheep":
+			c.model.position.y = absf(sin(c.t * 8.0)) * 0.02
 
 
 func _near_spot(from: Vector3, r: float) -> Vector3:
@@ -366,8 +469,8 @@ func refresh() -> void:
 		var c: Critter = critters[id]
 		var a: Dictionary = Game.animals[id]
 		var icon := ""
-		if c.kind == "cow" and a.product_ready:
-			icon = "milk"
+		if a.product_ready and Game.product_of(c.kind) != "":
+			icon = Game.product_of(c.kind)
 		elif Game.feeder == 0:
 			icon = "hay"
 		elif Game.water == 0:
@@ -416,7 +519,7 @@ func animal_at(p: Vector3) -> String:
 	var best_d := INF
 	for id in critters:
 		var c: Critter = critters[id]
-		var r := 0.5 if c.kind == "cow" else 0.28
+		var r: float = {"cow": 0.5, "sheep": 0.4}.get(c.kind, 0.28)
 		var d := Vector2(p.x - c.node.position.x, p.z - c.node.position.z).length()
 		if d < r and d < best_d:
 			best = id
