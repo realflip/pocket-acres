@@ -549,6 +549,97 @@ static func press() -> Node3D:
 	return root
 
 
+## A decoration on one tile (centred, front = +Z).
+static func ornament(kind: String, seed_v: int) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Ornament"
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_v
+	match kind:
+		"flowers":
+			_box(root, Vector3(0.86, 0.08, 0.86), Vector3(0, 0.04, 0), mat("6e4a30", 0.98))
+			var cols := ["e86a8a", "f2c94c", "f6f1e7", "b78ad6", "f28b2c"]
+			for k in 14:
+				var p := Vector3(rng.randf_range(-0.34, 0.34), 0.0, rng.randf_range(-0.34, 0.34))
+				_cyl(root, 0.012, 0.012, 0.18, p + Vector3(0, 0.15, 0), mat("4f8a3f"))
+				_ball(root, 0.055, p + Vector3(0, 0.26, 0), mat(cols[k % cols.size()], 0.7))
+			for k in 5:
+				_ball(root, 0.09, Vector3(rng.randf_range(-0.3, 0.3), 0.1, rng.randf_range(-0.3, 0.3)), mat("5fae3d", 0.9))
+		"hedge":
+			var hm := mat("4f9a3a", 0.95)
+			_box(root, Vector3(0.9, 0.5, 0.5), Vector3(0, 0.27, 0), hm)
+			for k in 4:
+				_ball(root, 0.2, Vector3(-0.33 + k * 0.22, 0.48, rng.randf_range(-0.05, 0.05)), hm)
+		"bench":
+			var wood := mat("b07a48")
+			var iron := mat("3a3a3a", 0.5)
+			for k in 3:
+				_box(root, Vector3(0.84, 0.04, 0.09), Vector3(0, 0.36, -0.1 + k * 0.1), wood)
+			for k in 2:
+				var bk := _box(root, Vector3(0.84, 0.07, 0.03), Vector3(0, 0.52 + k * 0.12, -0.2), wood)
+				bk.rotation.x = -0.15
+			for sx in [-0.38, 0.38]:
+				_box(root, Vector3(0.04, 0.36, 0.3), Vector3(sx, 0.18, 0.0), iron)
+				_box(root, Vector3(0.04, 0.34, 0.04), Vector3(sx, 0.55, -0.21), iron)
+		"lamp":
+			var iron2 := mat("2f3a33", 0.5)
+			_cyl(root, 0.07, 0.1, 0.12, Vector3(0, 0.06, 0), iron2)
+			_cyl(root, 0.035, 0.035, 1.5, Vector3(0, 0.8, 0), iron2)
+			_box(root, Vector3(0.22, 0.03, 0.22), Vector3(0, 1.55, 0), iron2)
+			var glow := StandardMaterial3D.new()
+			glow.albedo_color = Color("fff1c1")
+			glow.emission_enabled = true
+			glow.emission = Color("ffd37a")
+			glow.emission_energy_multiplier = 1.6
+			_box(root, Vector3(0.16, 0.2, 0.16), Vector3(0, 1.67, 0), glow)
+			var cap := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.26, 0.12, 0.26)
+			cap.mesh = pm
+			cap.material_override = iron2
+			cap.position = Vector3(0, 1.83, 0)
+			root.add_child(cap)
+			var light := OmniLight3D.new()
+			light.name = "LampLight"
+			light.light_color = Color("ffcf7a")
+			light.omni_range = 3.2
+			light.light_energy = 0.0
+			light.position = Vector3(0, 1.6, 0)
+			root.add_child(light)
+		"scarecrow":
+			var straw := mat("e8c45a", 0.9)
+			_cyl(root, 0.03, 0.03, 1.3, Vector3(0, 0.65, 0), mat("8a5a36"))
+			_box(root, Vector3(0.9, 0.05, 0.05), Vector3(0, 1.0, 0), mat("8a5a36"))
+			_box(root, Vector3(0.36, 0.42, 0.2), Vector3(0, 0.92, 0), mat("c8423a", 0.8)) # shirt
+			_box(root, Vector3(0.3, 0.1, 0.18), Vector3(0, 0.66, 0), mat("4f6fa8", 0.8))
+			for sx in [-0.42, 0.42]:
+				_ball(root, 0.06, Vector3(sx, 1.0, 0), straw)
+			_ball(root, 0.15, Vector3(0, 1.28, 0), mat("efe2c0", 0.9)) # sack head
+			_cyl(root, 0.24, 0.24, 0.03, Vector3(0, 1.39, 0), straw) # hat brim
+			_cyl(root, 0.12, 0.14, 0.14, Vector3(0, 1.46, 0), straw)
+			for sx in [-0.05, 0.05]:
+				_ball(root, 0.018, Vector3(sx, 1.3, 0.14), mat("3a3330"))
+		"birdbath":
+			var st := mat("cfc8bc", 0.95)
+			_cyl(root, 0.16, 0.2, 0.08, Vector3(0, 0.04, 0), st)
+			_cyl(root, 0.07, 0.09, 0.5, Vector3(0, 0.33, 0), st)
+			_cyl(root, 0.32, 0.22, 0.1, Vector3(0, 0.62, 0), st)
+			var water := mat("7fc4d8", 0.1)
+			_cyl(root, 0.27, 0.27, 0.02, Vector3(0, 0.67, 0), water)
+			_ball(root, 0.05, Vector3(0.18, 0.72, 0.04), mat("8a6a4a"))
+			_ball(root, 0.03, Vector3(0.22, 0.76, 0.04), mat("8a6a4a"))
+		"sapling":
+			_cyl(root, 0.06, 0.09, 0.9, Vector3(0, 0.45, 0), mat("7a5236"))
+			var blossom := mat("f4b6c8", 0.9)
+			for k in 6:
+				var a := k * TAU / 6.0
+				_ball(root, 0.26, Vector3(cos(a) * 0.22, 1.05 + (k % 2) * 0.12, sin(a) * 0.22), blossom)
+			_ball(root, 0.3, Vector3(0, 1.25, 0), mat("f8c9d6", 0.9))
+			for k in 4:
+				_ball(root, 0.04, Vector3(rng.randf_range(-0.4, 0.4), 0.02, rng.randf_range(-0.4, 0.4)), blossom)
+	return root
+
+
 ## A field sprinkler on a short pipe (quality: a bigger head with four nozzles). Fits a crop tile.
 static func sprinkler(quality: bool) -> Node3D:
 	var root := Node3D.new()

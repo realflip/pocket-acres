@@ -22,12 +22,35 @@ var TOOLS: Array = [
 	["mill", "mill", "Mill", "Mill (%d coins, paid when you place it): %s" % [Game.PIECES.mill.price, Game.PIECES.mill.rule]],
 	["press", "press", "Cheese press", "Cheese press (%d coins, paid when you place it): %s" % [Game.PIECES.press.price, Game.PIECES.press.rule]],
 	["barn", "barn", "Barn", "Barn blueprint: place it against your pen with the door opening into it, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
+	["deco_flowers", "flowers", "Flowers", "Flower bed: %d coins a tile. Click or drag to plant; Erase takes it up (half back)." % Game.DECOR.flowers.price],
+	["deco_hedge", "hedge", "Hedge", "A little clipped hedge: %d coins a tile. Click or drag." % Game.DECOR.hedge.price],
+	["deco_bench", "bench", "Bench", "A garden bench: %d coins. R or Rotate turns it." % Game.DECOR.bench.price],
+	["deco_lamp", "lamp", "Lamp post", "A lamp post that lights up at night: %d coins." % Game.DECOR.lamp.price],
+	["deco_scarecrow", "scarecrow", "Scarecrow", "A friendly scarecrow: %d coins." % Game.DECOR.scarecrow.price],
+	["deco_birdbath", "birdbath", "Birdbath", "A stone birdbath: %d coins." % Game.DECOR.birdbath.price],
+	["deco_sapling", "sapling", "Tree", "An ornamental cherry tree: %d coins." % Game.DECOR.sapling.price],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
 ]
 
+## The toolbar shows these groups; a group with several tools opens a row of them above it.
+const GROUPS := [
+	["house", "Cabin", "cabin", ["house"]],
+	["roads", "Roads", "road", ["road", "path", "erase"]],
+	["field", "Field", "field", ["field"]],
+	["pen", "Pen", "pen", ["pen"]],
+	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse"]],
+	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
+	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "erase"]],
+	["stop", "Truck stop", "truck_stop", ["stop"]],
+	["land", "Land", "land", ["land"]],
+]
+
 var main: Node
 var world: Node3D
+var _group_buttons := {}
+var _sub_bar: PanelContainer
+var _sub_row: HBoxContainer
 var active := false
 var first_setup := false
 var tool := "house"
@@ -241,23 +264,35 @@ func _build_ui() -> void:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
 	bar.add_child(h)
+	for g in GROUPS:
+		var gid: String = g[0]
+		var tools_in: Array = g[3]
+		var b := _tool_button(g[2], g[1])
+		b.pressed.connect(func():
+			select_tool(tool if tool in tools_in else tools_in[0])
+			Sfx.play("select", -4.0))
+		h.add_child(b)
+		_group_buttons[gid] = b
+	# The row of tools for the open group (Roads, Buildings, Machines, Decor).
+	_sub_bar = UiKit.panel(20, 10)
+	_sub_bar.mouse_filter = Control.MOUSE_FILTER_STOP
+	_sub_bar.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_sub_bar.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_sub_bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	_sub_bar.offset_top = -168
+	_sub_bar.offset_bottom = -168
+	root.add_child(_sub_bar)
+	_sub_row = HBoxContainer.new()
+	_sub_row.add_theme_constant_override("separation", 8)
+	_sub_bar.add_child(_sub_row)
 	for t in TOOLS:
 		var id: String = t[0]
-		var b := Button.new()
-		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(92, 98)
-		b.icon = load("res://ui/icons/%s.png" % t[1]) if ResourceLoader.exists("res://ui/icons/%s.png" % t[1]) else null
-		b.expand_icon = true
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.text = t[2]
-		b.add_theme_font_override("font", UiKit.font(true))
-		b.add_theme_font_size_override("font_size", 17)
-		b.add_theme_constant_override("icon_max_width", 54)
+		var b := _tool_button(t[1], t[2])
+		b.custom_minimum_size = Vector2(88, 92)
 		b.pressed.connect(func():
 			select_tool(id)
 			Sfx.play("select", -4.0))
-		h.add_child(b)
+		_sub_row.add_child(b)
 		_tool_buttons[id] = b
 	var sep := Control.new()
 	sep.custom_minimum_size.x = 10
@@ -273,7 +308,7 @@ func _build_ui() -> void:
 	_actions.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	_actions.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	_actions.offset_right = -36
-	_actions.offset_bottom = -170
+	_actions.offset_bottom = -290
 	root.add_child(_actions)
 	_rotate_btn = UiKit.button("Rotate", "tan", 22, "rotate")
 	_rotate_btn.pressed.connect(rotate_house)
@@ -284,6 +319,28 @@ func _build_ui() -> void:
 	_ok_btn = UiKit.button("Place", "green", 24, "check")
 	_ok_btn.pressed.connect(_confirm_pending)
 	_actions.add_child(_ok_btn)
+
+
+func _tool_button(icon: String, text: String) -> Button:
+	var b := Button.new()
+	b.focus_mode = Control.FOCUS_NONE
+	b.custom_minimum_size = Vector2(92, 98)
+	b.icon = load("res://ui/icons/%s.png" % icon) if ResourceLoader.exists("res://ui/icons/%s.png" % icon) else null
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.text = text
+	b.add_theme_font_override("font", UiKit.font(true))
+	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_constant_override("icon_max_width", 54)
+	return b
+
+
+func _group_of(id: String) -> Array:
+	for g in GROUPS:
+		if id in g[3]:
+			return g
+	return GROUPS[0]
 
 
 func _style_tool_button(b: Button, sel: bool) -> void:
@@ -307,7 +364,17 @@ func select_tool(id: String) -> void:
 
 
 func _refresh_ui() -> void:
+	var grp := _group_of(tool)
+	# Erase lives in two groups: keep whichever one is open.
+	if tool == "erase" and _sub_bar.visible and _sub_row.get_meta("group", "") == "decor":
+		grp = GROUPS.filter(func(x): return x[0] == "decor")[0]
+	for gid in _group_buttons:
+		_style_tool_button(_group_buttons[gid], gid == grp[0])
+	var tools_in: Array = grp[3]
+	_sub_bar.visible = tools_in.size() > 1
+	_sub_row.set_meta("group", grp[0])
 	for id in _tool_buttons:
+		_tool_buttons[id].visible = id in tools_in
 		_style_tool_button(_tool_buttons[id], id == tool)
 	for t in TOOLS:
 		if t[0] == tool:
@@ -339,7 +406,7 @@ func _refresh_ui() -> void:
 	else:
 		_ok_btn.text = "Place"
 		_ok_btn.disabled = false
-	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"]
+	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"] or tool.begins_with("deco_")
 	_update_field_handles()
 
 
@@ -436,6 +503,9 @@ func _press(t: Vector2i) -> void:
 	_painted.clear()
 	_press_n += 1
 	_drag_start = t
+	if tool.begins_with("deco_"):
+		_paint(t)
+		return
 	match tool:
 		"house":
 			if not Game.on_land(t):
@@ -487,6 +557,9 @@ func _press(t: Vector2i) -> void:
 
 
 func _drag_to(t: Vector2i) -> void:
+	if tool.begins_with("deco_"):
+		_paint(t)
+		return
 	match tool:
 		"road", "path", "erase":
 			_paint(t)
@@ -516,6 +589,11 @@ func _release(t: Vector2i) -> void:
 
 # ---------- cabin ----------
 func rotate_house() -> void:
+	if tool.begins_with("deco_"):
+		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
+		_say("Decorations now face %s." % ["south", "east", "north", "west"][posmod(roundi(piece_rot / (PI / 2.0)), 4)])
+		Sfx.play("select", -6.0)
+		return
 	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"]:
 		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
 		_show_piece_ghost(_pending if _pending != Vector2i(-1, -1) else _hover)
@@ -649,11 +727,13 @@ func _tile_action_ok(t: Vector2i) -> bool:
 		"road", "path":
 			return what in ["", "road", "path"] or (what == "stop" and tool == "road") or _clearable(what)
 		"erase":
-			return what in ["road", "path", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"] or _clearable(what)
+			return what in ["road", "path", "decor", "coop", "barn", "shed", "silo", "greenhouse", "preserves", "mill", "press"] or _clearable(what)
 		"stop":
 			return what == "road" and world.road_route(t).size() > 0
 		"clear":
 			return what in ["tree", "rock", "well"]
+	if tool.begins_with("deco_"):
+		return what == ""
 	return true
 
 
@@ -669,6 +749,34 @@ func _paint(t: Vector2i) -> void:
 	var roads: Dictionary = Game.layout.roads
 	var occ: Dictionary = world.occupancy()
 	var what: String = occ.get(t, "")
+	var decor: Dictionary = Game.layout.decor
+	if tool == "erase" and decor.has(key):
+		var dk: String = decor[key].kind
+		var back: int = int(Game.DECOR[dk].price) / 2
+		decor.erase(key)
+		Game.add_coins(back)
+		world.refresh_ornaments()
+		_say("Took up the %s: +%d coins." % [str(Game.DECOR[dk].name).to_lower(), back])
+		Sfx.play("plant", -8.0, 0.1, 30)
+		main.layout_changed()
+		return
+	if tool.begins_with("deco_"):
+		var kind := tool.substr(5)
+		var price: int = Game.DECOR[kind].price
+		if what != "" or decor.has(key):
+			if what != "decor":
+				_say("Decorations go on open ground (not on roads, fields or buildings).")
+			return
+		if Game.coins < price:
+			_say("A %s costs %d coins." % [str(Game.DECOR[kind].name).to_lower(), price])
+			Sfx.play("error", -6.0)
+			return
+		Game.add_coins(-price)
+		decor[key] = {"kind": kind, "rot": piece_rot}
+		world.refresh_ornaments()
+		Sfx.play("plant", -6.0, 0.15, 30)
+		main.layout_changed()
+		return
 	if tool == "erase":
 		if what == "stop":
 			_say("Move the truck stop before removing its road.")

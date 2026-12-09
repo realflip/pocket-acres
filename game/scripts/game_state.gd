@@ -233,6 +233,16 @@ const MEALS := {
 	"cheese_toast": {"needs": {"flour": 1, "cheese": 1}, "energy": 80},
 	"pumpkin_pie": {"needs": {"pumpkin": 1, "flour": 1, "egg": 1}, "energy": 100},
 }
+## Decorations: painted onto single tiles in Build mode for coins; Erase gives half back.
+const DECOR := {
+	"flowers": {"name": "Flower bed", "price": 40, "solid": false},
+	"hedge": {"name": "Hedge", "price": 30, "solid": true},
+	"bench": {"name": "Bench", "price": 150, "solid": true},
+	"lamp": {"name": "Lamp post", "price": 200, "solid": true},
+	"scarecrow": {"name": "Scarecrow", "price": 120, "solid": true},
+	"birdbath": {"name": "Birdbath", "price": 180, "solid": true},
+	"sapling": {"name": "Cherry tree", "price": 100, "solid": true},
+}
 ## What each machine takes, makes, and how many at a time.
 const MACHINES := {
 	"preserves": {"in": ["turnip", "carrot", "potato", "corn", "tomato", "melon", "pumpkin"], "batch": 5},
@@ -1553,7 +1563,7 @@ func new_layout() -> Dictionary:
 		props.append({"id": n, "kind": "well", "x": wt.x, "z": wt.y, "v": 0})
 		break
 	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "owned": [], "setup_done": false,
-		"pen": {}, "pieces": []}
+		"pen": {}, "pieces": [], "decor": {}}
 
 
 static func _clean_layout(d) -> Dictionary:
@@ -1562,7 +1572,11 @@ static func _clean_layout(d) -> Dictionary:
 	var out := {"house": d.get("house", {}), "stop": d.get("stop", {}), "roads": d.get("roads", {}),
 		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false)),
 		"owned": (d.get("owned", []) as Array).map(func(x): return int(x)),
-		"pen": d.get("pen", {}), "pieces": []}
+		"pen": d.get("pen", {}), "pieces": [], "decor": {}}
+	var dec: Dictionary = d.get("decor", {})
+	for k in dec:
+		if DECOR.has(str(dec[k].get("kind", ""))):
+			out.decor[str(k)] = {"kind": str(dec[k].kind), "rot": float(dec[k].get("rot", 0.0))}
 	for k in ["house", "stop", "field", "pen"]:
 		var src: Dictionary = out[k]
 		var clean := {}
@@ -1577,7 +1591,7 @@ static func _clean_layout(d) -> Dictionary:
 			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0)),
 				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true)),
 				"repair": bool(p.get("repair", false)), "level": int(p.get("level", 1)),
-				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0))})
+				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {})})
 	return out
 
 

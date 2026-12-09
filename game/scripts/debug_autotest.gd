@@ -882,6 +882,7 @@ func _run_build() -> void:
 	await _test_machines(b)
 	await _test_kitchen()
 	await _test_journal()
+	await _test_decor(b)
 	Game.energy = Game.MAX_ENERGY
 	# Walk around things: from the west of the cabin to the trough stand, inside the pen.
 	main.player.global_position = Game.tile_world(7, 8) + Vector3(0, 0.05, 0)
@@ -1670,6 +1671,53 @@ func _test_journal() -> void:
 	await _frames(5)
 	await _shot("b32_journal")
 	main.close_panels()
+
+
+## Decorations: paint a few from the Decor group, erase one, see the lamp at night.
+func _test_decor(b) -> void:
+	Game.add_coins(2000)
+	if not b.active:
+		b.enter()
+	await _frames(3)
+	var occ: Dictionary = main.world.occupancy()
+	var free: Array = []
+	for j in range(8, 17):
+		for i in range(7, 17):
+			var t := Vector2i(i, j)
+			if Game.owned(t) and not occ.has(t):
+				free.append(t)
+	_log("decor: %d free tiles" % free.size())
+	var kinds := ["flowers", "flowers", "hedge", "bench", "lamp", "scarecrow", "birdbath", "sapling"]
+	var c0 := Game.coins
+	for k in mini(kinds.size(), free.size()):
+		b.select_tool("deco_" + kinds[k])
+		b._painted.clear()
+		b._paint(free[k])
+	_log("decor placed: %d coins -%d sub-bar visible=%s" % [Game.layout.decor.size(), c0 - Game.coins, b._sub_bar.visible])
+	await _frames(5)
+	await _shot("b33_build_decor")
+	b.select_tool("erase")
+	b._painted.clear()
+	if not free.is_empty():
+		b._paint(free[0])
+	_log("after erase: %d '%s'" % [Game.layout.decor.size(), b._status.text])
+	b.select_tool("deco_flowers")
+	b._painted.clear()
+	if not free.is_empty():
+		b._paint(free[0])
+	b.select_tool("coop")
+	await _frames(3)
+	await _shot("b34_build_buildings_group")
+	b.exit()
+	await _frames(5)
+	Game.minutes = 20 * 60 + 30
+	await _frames(80)
+	if free.size() > 4:
+		_focus(Game.tile_world(free[4].x, free[4].y), 6.0)
+	await _frames(30)
+	await _shot("b35_decor_evening")
+	main.camera.target = main.player
+	Game.minutes = 9 * 60
 
 
 func _wait_walk() -> void:

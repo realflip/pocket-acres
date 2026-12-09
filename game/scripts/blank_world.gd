@@ -11,6 +11,8 @@ var ROAD_ROW: int = Game.LAND_SIZE + 2
 var size := Game.LAND_SIZE
 var _ground: Node3D
 var _roads: Node3D
+var _ornaments: Node3D
+var _lamp_t := 0.0
 var _props: Node3D
 var _prop_nodes := {} # id -> Node3D
 var house_node: Node3D
@@ -67,6 +69,7 @@ func _ready() -> void:
 	_build_lane()
 	_build_countryside()
 	refresh_roads()
+	refresh_ornaments()
 	refresh_house()
 	refresh_stop()
 	refresh_field()
@@ -404,6 +407,38 @@ func refresh_roads() -> void:
 	queue_decor()
 
 
+## Flower beds, hedges, benches, lamps and friends (Build mode's Decor tools).
+func refresh_ornaments() -> void:
+	_nav_dirty = true
+	if _ornaments == null:
+		_ornaments = Node3D.new()
+		_ornaments.name = "Ornaments"
+		add_child(_ornaments)
+	for c in _ornaments.get_children():
+		c.queue_free()
+	var dec: Dictionary = Game.layout.get("decor", {})
+	for key in dec:
+		var t := key_tile(key)
+		var n := FarmPieces.ornament(dec[key].kind, t.x * 97 + t.y * 13)
+		n.position = Game.tile_world(t.x, t.y)
+		n.rotation.y = float(dec[key].get("rot", 0.0))
+		_ornaments.add_child(n)
+	_lamp_t = 0.0
+	queue_decor()
+
+
+## Lamp posts light up in the evening.
+func _process(delta: float) -> void:
+	_lamp_t -= delta
+	if _lamp_t > 0.0 or _ornaments == null:
+		return
+	_lamp_t = 1.0
+	var h := Game.hour()
+	var on := 1.4 if (h >= 18.5 or h < 6.0) else 0.0
+	for l in _ornaments.find_children("LampLight", "OmniLight3D", true, false):
+		(l as OmniLight3D).light_energy = on
+
+
 static func key_tile(key: String) -> Vector2i:
 	var parts := key.split(",")
 	return Vector2i(int(parts[0]), int(parts[1]))
@@ -603,6 +638,8 @@ func occupancy(skip := "", with_props := true) -> Dictionary:
 			continue
 		for t in piece_tiles(p):
 			occ[t] = p.kind
+	for key in Game.layout.get("decor", {}):
+		occ[key_tile(key)] = "decor"
 	return occ
 
 
@@ -1298,6 +1335,11 @@ func _build_nav() -> void:
 	for p in Game.layout.get("props", []):
 		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
 			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
+	var dec: Dictionary = Game.layout.get("decor", {})
+	for key in dec:
+		if Game.DECOR.get(dec[key].kind, {}).get("solid", false):
+			var dt := key_tile(key)
+			_solid_box(Game.tile_world(dt.x, dt.y), Vector2(0.42, 0.42) if dec[key].kind in ["hedge", "bench"] else Vector2(0.2, 0.2), float(dec[key].get("rot", 0.0)))
 	for p in Game.layout.get("pieces", []):
 		if p.kind == "greenhouse" and not Game.piece_done(p):
 			_solid_box(piece_center(p), Vector2(1.8, 1.8), p.rot) # the building site
