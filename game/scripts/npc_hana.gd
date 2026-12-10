@@ -133,9 +133,9 @@ func conversation() -> Dictionary:
 
 
 func _daily_line() -> String:
-	if not Game.animals.is_empty() and Game.feeder == 0 and Game.minutes < 15 * 60:
+	if not Game.animals.is_empty() and Game.any_pen_empty("hay") and Game.minutes < 15 * 60:
 		return "Morning! The hay feeder by the west fence looks empty. Bring hay in the wheelbarrow and click the feeder, or they'll go hungry tonight."
-	if not Game.animals.is_empty() and Game.water == 0 and Game.minutes < 15 * 60:
+	if not Game.animals.is_empty() and Game.any_pen_empty("water") and Game.minutes < 15 * 60:
 		return "The water trough just inside the gate is running low. Click it to refill it before tonight!"
 	if Game.eggs_waiting > 0:
 		return "I heard your hens clucking. There are fresh eggs waiting by the coop!"
@@ -171,7 +171,7 @@ func _farm_tip() -> String:
 		tips.append("They're selling bigger beds at the hardware store. You'd wake up with so much more energy!")
 	if not Game.done_piece("barn").is_empty() and Game.done_piece("press").is_empty() and Game.done_piece("preserves").is_empty():
 		tips.append("Did you know you can turn milk into cheese, and crops into jam? Look under Machines in Build mode. It sells for far more.")
-	if Game.done_piece("stable").is_empty() and Game.coins > 4000 and not Game.layout.get("pen", {}).is_empty():
+	if Game.done_piece("stable").is_empty() and Game.coins > 4000 and not Game.pens().is_empty():
 		tips.append("I rode a horse all the way here once. You could build a stable and get one from the animal ranch!")
 	if Game.layout.get("decor", {}).is_empty() and Game.day > 7:
 		tips.append("Your farm would look lovely with a few flower beds. Look under Decor in Build mode.")

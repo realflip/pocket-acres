@@ -92,6 +92,10 @@ func _ready() -> void:
 		buttons["upgrade"] = ub
 		notes.append("Bigger takes an hour of work and %d energy" % Game.BUILD_ENERGY)
 	notes.append("More %s at the animal ranch (market)" % word)
+	var pk := Game.piece_pen_key(piece)
+	if Game.is_blank() and pk != "":
+		var q: Dictionary = Game.pen_by_id(int(pk))
+		notes.append("Its pen: %d of %d tiles used (hens and ducks take 1, sheep 2, cows 3, horses 4). Draw the pen bigger for more" % [Game.pen_used(pk), Game.pen_area(q)])
 	note.text = "  ·  ".join(notes)
 	var close := UiKit.button("Close", "tan", 22)
 	close.pressed.connect(func(): closed.emit())

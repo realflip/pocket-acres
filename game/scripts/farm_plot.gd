@@ -21,6 +21,9 @@ const GH := 1000
 var gh_origin := Vector3.ZERO
 var gh_cols := 0
 var gh_rows := 0
+## More fields (blank farms): field k ≥ 1 is laid out from extra[k - 1].origin and its
+## tiles' x starts at (k + 1) * GH. Field 0 uses origin / cols / rows with x from 0.
+var extra: Array = [] # [{origin, cols, rows}]
 var _mat_tilled: StandardMaterial3D
 var _mat_wet: StandardMaterial3D
 var _soil_mesh: BoxMesh
@@ -47,6 +50,12 @@ func _ready() -> void:
 ## Move/resize the field (blank-canvas farms). Tiles that stay inside keep their crops;
 ## anything now outside is dropped. Returns how many planted tiles were lost.
 func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector3.ZERO) -> int:
+	return configure_fields([{"origin": new_origin, "cols": new_cols, "rows": new_rows}], move, 0)
+
+
+## Lay out every field (blank farms). Crops keep their spot in the world, so a field can
+## be reshaped, removed or re-ordered; `move` shifts field `moved`'s crops with it.
+func configure_fields(list: Array, move := Vector3.ZERO, moved := -1) -> int:
 	var keep := {} # world-space key -> data
 	var gh_tiles := {}
 	for t in tiles:
@@ -58,28 +67,62 @@ func configure(new_origin: Vector3, new_cols: int, new_rows: int, move := Vector
 			d.node.queue_free()
 			d.node = null
 		if d.tilled or d.get("spr", 0) > 0:
-			var w := tile_center(t) + move # a moved field takes its crops (and sprinklers) along
+			var w := tile_center(t) + (move if field_of(t) == moved else Vector3.ZERO) # a moved field takes its crops (and sprinklers) along
 			keep[Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))] = d
-	origin = new_origin
-	cols = new_cols
-	rows = new_rows
+	if list.is_empty():
+		list = [{"origin": Vector3.ZERO, "cols": 0, "rows": 0}]
+	origin = list[0].origin
+	cols = list[0].cols
+	rows = list[0].rows
+	extra = list.slice(1)
 	tiles = gh_tiles
 	var lost := 0
-	for c in cols:
-		for r in rows:
-			var t := Vector2i(c, r)
-			var w := tile_center(t)
-			var k := Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))
-			if keep.has(k):
-				tiles[t] = keep[k]
-				keep.erase(k)
-			else:
-				tiles[t] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null, "spr": 0}
-			_refresh(t)
-	for k in keep:
-		if keep[k].crop != "":
+	for k in list.size():
+		var b := field_base(k)
+		for c in int(list[k].cols):
+			for r in int(list[k].rows):
+				var t := Vector2i(b + c, r)
+				var w := tile_center(t)
+				var key := Vector2i(roundi(w.x * 4.0), roundi(w.z * 4.0))
+				if keep.has(key):
+					tiles[t] = keep[key]
+					keep.erase(key)
+				else:
+					tiles[t] = {"tilled": false, "watered": false, "crop": "", "age": 0, "node": null, "spr": 0}
+				_refresh(t)
+	for key in keep:
+		if keep[key].crop != "":
 			lost += 1
 	return lost
+
+
+## First tile x of field k.
+static func field_base(k: int) -> int:
+	return 0 if k == 0 else (k + 1) * GH
+
+
+## Which field a tile belongs to (-1 = the greenhouse).
+static func field_of(t: Vector2i) -> int:
+	var b := floori(t.x / float(GH))
+	if b <= 0:
+		return 0
+	return -1 if b == 1 else b - 1
+
+
+## [origin, cols, rows, first x] of field k (k = -1: the greenhouse).
+func _region(k: int) -> Array:
+	if k == -1:
+		return [gh_origin, gh_cols, gh_rows, GH]
+	if k == 0:
+		return [origin, cols, rows, 0]
+	if k - 1 < extra.size():
+		var e: Dictionary = extra[k - 1]
+		return [e.origin, int(e.cols), int(e.rows), field_base(k)]
+	return [Vector3.ZERO, 0, 0, field_base(k)]
+
+
+func field_count() -> int:
+	return 1 + extra.size()
 
 
 func _mat(c: Color) -> StandardMaterial3D:
@@ -95,30 +138,48 @@ func world_to_tile(p: Vector3) -> Vector2i:
 	return t if tiles.has(t) else Vector2i(-1, -1)
 
 
-func _in_gh_area(p: Vector3) -> bool:
-	return gh_cols > 0 and p.x >= gh_origin.x and p.z >= gh_origin.z \
-		and p.x < gh_origin.x + gh_cols * TILE and p.z < gh_origin.z + gh_rows * TILE
+func _in_region(k: int, p: Vector3) -> bool:
+	var g := _region(k)
+	var o: Vector3 = g[0]
+	return g[1] > 0 and p.x >= o.x and p.z >= o.z and p.x < o.x + g[1] * TILE and p.z < o.z + g[2] * TILE
 
 
 ## Tile index even outside the grid (for drag rectangles that start/end off the field).
-func world_to_tile_raw(p: Vector3) -> Vector2i:
-	if _in_gh_area(p):
-		return Vector2i(GH + floori((p.x - gh_origin.x) / TILE), floori((p.z - gh_origin.z) / TILE))
-	return Vector2i(floori((p.x - origin.x) / TILE), floori((p.z - origin.z) / TILE))
+## `near`: a tile whose field (or greenhouse) to measure from, for drags that leave it.
+func world_to_tile_raw(p: Vector3, near := Vector2i(-99999, 0)) -> Vector2i:
+	var k := 0
+	if near.x != -99999:
+		k = field_of(near)
+	elif _in_region(-1, p):
+		k = -1
+	else:
+		for e in extra.size():
+			if _in_region(e + 1, p):
+				k = e + 1
+				break
+	var g := _region(k)
+	var o: Vector3 = g[0]
+	var x: int = g[3] + floori((p.x - o.x) / TILE)
+	if k != 0: # stay inside this field's index range so a drag off its edge still counts
+		x = clampi(x, g[3], g[3] + GH - 1)
+	return Vector2i(x, floori((p.z - o.z) / TILE))
 
 
 static func in_greenhouse(t: Vector2i) -> bool:
-	return t.x >= GH
+	return field_of(t) == -1
 
 
 func tiles_in_rect(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
 	var out: Array[Vector2i] = []
-	var gh := in_greenhouse(a) and in_greenhouse(b)
-	var x0 := GH if gh else 0
-	var nc := gh_cols if gh else cols
-	var nr := gh_rows if gh else rows
-	if in_greenhouse(a) != in_greenhouse(b):
-		return out # a drag from the field into the greenhouse: nothing
+	var k := field_of(a)
+	if field_of(b) != k:
+		return out # a drag from one field into another: nothing
+	var g := _region(k)
+	var x0: int = g[3]
+	var nc: int = g[1]
+	var nr: int = g[2]
+	if nc <= 0 or nr <= 0:
+		return out
 	for c in range(clampi(mini(a.x, b.x) - x0, 0, nc - 1), clampi(maxi(a.x, b.x) - x0, 0, nc - 1) + 1):
 		for r in range(clampi(mini(a.y, b.y), 0, nr - 1), clampi(maxi(a.y, b.y), 0, nr - 1) + 1):
 			out.append(Vector2i(c + x0, r))
@@ -153,9 +214,8 @@ func has_tile(t: Vector2i) -> bool:
 
 
 func tile_center(t: Vector2i) -> Vector3:
-	if in_greenhouse(t):
-		return gh_origin + Vector3((t.x - GH + 0.5) * TILE, 0.0, (t.y + 0.5) * TILE)
-	return origin + Vector3((t.x + 0.5) * TILE, 0.0, (t.y + 0.5) * TILE)
+	var g := _region(field_of(t))
+	return (g[0] as Vector3) + Vector3((t.x - int(g[3]) + 0.5) * TILE, 0.0, (t.y + 0.5) * TILE)
 
 
 # ---------- queries ----------

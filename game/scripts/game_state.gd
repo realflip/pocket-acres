@@ -203,8 +203,13 @@ const START_OWNED := Rect2i(7, 7, 10, 10)
 ## Where the country lane meets your land. Your road must reach this tile.
 const GATE := Vector2i(12, 16)
 const LANE_X := 12
-## Animal pen (one per farm for now): a fenced zone you draw, with a gate, trough and feeder.
+## Animal pens: fenced zones you draw, each with a gate, trough and feeder, and room for one
+## animal building: a coop (hens and ducks), a barn (cows and sheep) or a stable (horses).
 const PEN_PRICE := 300
+const PENS_MAX := 6
+## Room each animal needs in its pen (build tiles): a pen of w × h tiles holds w * h worth.
+const SPACE := {"chicken": 1, "duck": 1, "sheep": 2, "cow": 3, "horse": 4}
+const HOMES := ["coop", "barn", "stable"]
 const PEN_MIN := 3 # build tiles per side
 const PEN_MAX := 42 # build tiles in all
 ## Buildings you can place (square footprints, in build tiles). You place a blueprint, bring
@@ -212,13 +217,13 @@ const PEN_MAX := 42 # build tiles in all
 ## move in when it's finished.
 const PIECES := {
 	"coop": {"name": "Chicken coop", "size": 2, "cost": {"lumber": 20, "stone": 5}, "sessions": 2,
-		"animals": {"chicken": 2}, "rule": "Goes inside your pen. Comes with 2 hens."},
+		"animals": {"chicken": 2}, "rule": "Goes inside a pen of its own. Comes with 2 hens; ducks can join them."},
 	"barn": {"name": "Barn", "size": 3, "cost": {"lumber": 60, "stone": 25}, "sessions": 4,
-		"animals": {"cow": 1}, "rule": "Goes against your pen, door opening into it. Comes with a cow."},
+		"animals": {"cow": 1}, "rule": "Goes against a pen of its own, door opening into it. Comes with a cow; sheep can join."},
 	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
 	"stable": {"name": "Stable", "size": 2, "cost": {"lumber": 50, "stone": 10}, "sessions": 3,
-		"animals": {}, "rule": "Anywhere on your land. Room for 2 horses (from the animal ranch); they graze in your pen and you can ride them."},
+		"animals": {}, "rule": "Against a pen of its own, door opening into it. Room for 2 horses (from the animal ranch); click one to ride it."},
 	"well": {"name": "Well", "size": 1, "cost": {"stone": 20}, "sessions": 1, "animals": {},
 		"rule": "Anywhere on your land: fill your watering can at it. Build one near your fields."},
 	"greenhouse": {"name": "Greenhouse", "size": 4, "cost": {"lumber": 60, "stone": 40, "glass": 20}, "sessions": 6,
@@ -344,8 +349,17 @@ var chores: Array = [] # [{kind, target, progress}]
 var chores_rewarded := false
 ## Animals: id -> {"kind", "name", "hearts" (0-50, 10 per heart), "fed", "petted", "product_ready"}
 var animals := {}
-var feeder := 0 # hay units in the feeder (1 per animal per night)
-var water := 6 # water units in the trough (1 per animal per night)
+## Each pen's feeder, trough and eggs: pen key -> {"hay", "water", "eggs"} (1 hay and 1 water
+## per animal per night). The starter farm has one pen, key "0"; on a blank farm the key is
+## the pen's id.
+var pen_state := {}
+## All pens together (setting one fills every pen up to that, as far as its animals need).
+var feeder: int:
+	get: return _pen_sum("hay")
+	set(v): _pen_set_all("hay", v)
+var water: int:
+	get: return _pen_sum("water")
+	set(v): _pen_set_all("water", v)
 ## Wheelbarrow: held by the farmer, or parked at (x, z) with rotation.
 var barrow := {"held": false, "x": -2.9, "z": 0.15, "rot": -0.5236, "load": {}}
 var shed := {} # storage shed contents: item -> count
@@ -362,7 +376,15 @@ var kitchen := false
 var shipped := {} # item -> count
 var earned_total := 0
 var milestones_done: Array = []
-var eggs_waiting := 0 # eggs on the ground by the coop
+## Eggs on the ground by the coops (setting it puts them all by the first pen).
+var eggs_waiting: int:
+	get: return _pen_sum("eggs")
+	set(v):
+		var keys := pen_keys()
+		for k in keys:
+			pen(k).eggs = 0
+		if not keys.is_empty():
+			pen(keys[0]).eggs = maxi(0, v)
 var hana := {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}
 var tutorial_step := 0 # -1 = finished/skipped
 ## "starter" = the hand-built farm; "blank" = empty land you lay out yourself in Build mode.
@@ -395,6 +417,7 @@ func _default_animals() -> void:
 	}
 	for id in animals:
 		animals[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
+	pen_state = {}
 	feeder = animals.size() # a new farm starts with the feeder full
 	water = animals.size()
 	eggs_waiting = 0
@@ -404,30 +427,160 @@ func hearts_of(id: String) -> int:
 	return int(animals[id].hearts) / 10
 
 
-## Fill the hay feeder from what you're carrying (hay first, then wheat). Returns units added.
-func fill_feeder() -> int:
-	var need := animals.size() - feeder
+# ---------- pens: feeders, troughs, eggs ----------
+## Every pen's key (see pen_state).
+func pen_keys() -> Array:
+	if farm_mode != "blank":
+		return ["0"]
+	return pens().map(func(q): return str(int(q.id)))
+
+
+## Your pens (blank farms): [{id, x, z, w, h, gate}] in build tiles.
+func pens() -> Array:
+	return layout.get("pens", [])
+
+
+func pen_by_id(id: int) -> Dictionary:
+	for q in pens():
+		if int(q.id) == id:
+			return q
+	return {}
+
+
+## The state of one pen's feeder, trough and eggs.
+func pen(key: String) -> Dictionary:
+	if not pen_state.has(key):
+		pen_state[key] = {"hay": 0, "water": 0, "eggs": 0}
+	return pen_state[key]
+
+
+func _pen_sum(f: String) -> int:
+	var n := 0
+	for k in pen_keys():
+		n += int(pen(k)[f])
+	return n
+
+
+func _pen_set_all(f: String, v: int) -> void:
+	for k in pen_keys():
+		pen(k)[f] = clampi(v, 0, herd(k).size())
+
+
+## The building an animal lives in (blank farms; ids look like hen_<piece>_<n>).
+func home_piece(animal_id: String) -> Dictionary:
+	var parts := animal_id.split("_")
+	if parts.size() < 3 or not parts[1].is_valid_int():
+		return {}
+	for p in layout.get("pieces", []):
+		if int(p.id) == int(parts[1]):
+			return p
+	return {}
+
+
+## Which pen a building's animals live in ("" = none yet).
+func piece_pen_key(p: Dictionary) -> String:
+	var id := int(p.get("pen", -1))
+	if id >= 0 and not pen_by_id(id).is_empty():
+		return str(id)
+	return ""
+
+
+## Which pen an animal lives in.
+func animal_pen(animal_id: String) -> String:
+	if farm_mode != "blank":
+		return "0"
+	return piece_pen_key(home_piece(animal_id))
+
+
+## The animals living in a pen.
+func herd(key: String) -> Array:
+	return animals.keys().filter(func(id): return animal_pen(id) == key)
+
+
+## The animal buildings that belong to a pen.
+func pen_homes(key: String) -> Array:
+	return layout.get("pieces", []).filter(func(q): return q.kind in HOMES and piece_pen_key(q) == key)
+
+
+## How many build tiles of a pen its animals (and those on their way) take up.
+func pen_used(key: String, with_incoming := true) -> int:
+	var n := 0
+	for p in pen_homes(key):
+		var h := piece_herd(p, with_incoming)
+		for kind in h:
+			n += int(SPACE.get(kind, 1)) * int(h[kind])
+	return n
+
+
+static func pen_area(q: Dictionary) -> int:
+	return 0 if q.is_empty() else int(q.w) * int(q.h)
+
+
+## A building's animals by kind (kind -> n), as sync_blank_animals counts them.
+static func piece_herd(p: Dictionary, with_incoming := true) -> Dictionary:
+	var out := {}
+	if not piece_done(p):
+		return out
+	var kinds: Dictionary = PIECES[p.kind].animals
+	for kind in kinds:
+		out[kind] = mini(int(kinds[kind]) + int(p.get("extra", 0)), piece_room(p))
+	for kind in p.get("others", {}):
+		out[kind] = int(out.get(kind, 0)) + int(p.others[kind])
+	if with_incoming:
+		var base: String = HOME_BASE.get(p.kind, "")
+		if base != "" and int(p.get("incoming", 0)) > 0:
+			out[base] = int(out.get(base, 0)) + int(p.incoming)
+		for kind in p.get("inc_others", {}):
+			out[kind] = int(out.get(kind, 0)) + int(p.inc_others[kind])
+	return out
+
+
+## Fill a pen's hay feeder from what you're carrying (hay first, then wheat). Returns units added.
+func fill_feeder(key := "") -> int:
+	if key == "":
+		key = pen_keys()[0] if not pen_keys().is_empty() else "0"
+	var st := pen(key)
+	var need: int = herd(key).size() - int(st.hay)
 	var added := 0
 	for f in FEED:
 		var n := mini(need - added, count(f))
 		if n > 0:
 			remove_item(f, n)
 			added += n
-	feeder += added
-	if feeder >= animals.size():
+	st.hay = int(st.hay) + added
+	if added > 0 and _all_full("hay"):
 		chore_event("feed")
 	return added
 
 
-## Top up the water trough. Returns false if it was already full or you're too tired.
-func refill_water() -> bool:
-	if water >= animals.size():
+## Top up a pen's water trough. Returns false if it was already full or you're too tired.
+func refill_water(key := "") -> bool:
+	if key == "":
+		key = pen_keys()[0] if not pen_keys().is_empty() else "0"
+	var st := pen(key)
+	if int(st.water) >= herd(key).size():
 		return false
 	if not use_energy(2):
 		return false
-	water = animals.size()
-	chore_event("water_trough")
+	st.water = herd(key).size()
+	if _all_full("water"):
+		chore_event("water_trough")
 	return true
+
+
+func _all_full(f: String) -> bool:
+	for k in pen_keys():
+		if int(pen(k)[f]) < herd(k).size():
+			return false
+	return true
+
+
+## Is some pen with animals out of hay (or water)?
+func any_pen_empty(f: String) -> bool:
+	for k in pen_keys():
+		if not herd(k).is_empty() and int(pen(k)[f]) == 0:
+			return true
+	return false
 
 
 # ---------- carrying ----------
@@ -587,13 +740,21 @@ func milk_cow(id: String) -> bool:
 	return true
 
 
-func collect_eggs() -> int:
-	var n := mini(eggs_waiting, carry_room())
-	if eggs_waiting > 0 and n == 0:
+func collect_eggs(key := "") -> int:
+	if key == "":
+		for k in pen_keys():
+			if int(pen(k).eggs) > 0:
+				key = k
+				break
+	if key == "":
+		return 0
+	var st := pen(key)
+	var n := mini(int(st.eggs), carry_room())
+	if int(st.eggs) > 0 and n == 0:
 		toast.emit(can_carry("egg"), "wheelbarrow")
 	if n <= 0:
 		return 0
-	eggs_waiting -= n
+	st.eggs = int(st.eggs) - n
 	add_item("egg", n)
 	chore_event("eggs", n)
 	return n
@@ -603,20 +764,25 @@ func collect_eggs() -> int:
 ## trough. Fed + watered animals produce tomorrow and grow fonder.
 func animals_overnight() -> Dictionary:
 	var report := {"fed": 0, "hungry": 0, "thirsty": 0, "silo": 0}
+	# The silo tops up every pen's feeder.
 	if not done_piece("silo").is_empty() and silo_hay > 0:
-		var take := mini(animals.size() - feeder, silo_hay)
-		if take > 0:
-			feeder += take
-			silo_hay -= take
-			report.silo = take
+		for k in pen_keys():
+			var st := pen(k)
+			var take := mini(herd(k).size() - int(st.hay), silo_hay)
+			if take > 0:
+				st.hay = int(st.hay) + take
+				silo_hay -= take
+				report.silo += take
 	for id in animals:
 		var a: Dictionary = animals[id]
-		var ate := feeder > 0
-		var drank := water > 0
+		var key := animal_pen(id)
+		var st := pen(key) if key != "" else {"hay": 0, "water": 0, "eggs": 0}
+		var ate := int(st.hay) > 0
+		var drank := int(st.water) > 0
 		if ate:
-			feeder -= 1
+			st.hay = int(st.hay) - 1
 		if drank:
-			water -= 1
+			st.water = int(st.water) - 1
 		if not drank:
 			report.thirsty += 1
 		if ate and drank:
@@ -627,7 +793,7 @@ func animals_overnight() -> Dictionary:
 			var lazy := _home_needs_repair(id) and day % 2 == 1
 			if a.kind == "chicken":
 				if not lazy:
-					eggs_waiting += 1
+					st.eggs = int(st.eggs) + 1
 			elif a.kind == "sheep":
 				a["grow"] = int(a.get("grow", 0)) + (0 if lazy else 1)
 				if int(a.grow) >= WOOL_DAYS:
@@ -1374,13 +1540,21 @@ func chore_event(kind: String, n: int = 1) -> void:
 
 
 # ---------- save / load ----------
+func _pen_state_out() -> Dictionary:
+	var out := {}
+	for k in pen_keys():
+		var st := pen(k)
+		out[k] = {"hay": int(st.hay), "water": int(st.water), "eggs": int(st.eggs)}
+	return out
+
+
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
-		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
+		"hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -1439,12 +1613,22 @@ func load_game() -> Dictionary:
 			animals[id].fed = bool(a.get("fed", false))
 			animals[id].petted = bool(a.get("petted", false))
 			animals[id].product_ready = bool(a.get("product_ready", false))
-	feeder = int(data.get("feeder", data.get("trough", 0)))
-	water = int(data.get("water", animals.size()))
+	pen_state = {}
+	var ps: Dictionary = data.get("pen_state", {})
+	if ps.is_empty():
+		# Older saves: one feeder, trough and egg pile, in the first pen.
+		var keys := pen_keys()
+		if not keys.is_empty():
+			pen(keys[0]).hay = int(data.get("feeder", data.get("trough", 0)))
+			pen(keys[0]).water = int(data.get("water", animals.size()))
+			pen(keys[0]).eggs = int(data.get("eggs_waiting", 0))
+	for k in ps:
+		pen(str(k)).hay = int(ps[k].get("hay", 0))
+		pen(str(k)).water = int(ps[k].get("water", 0))
+		pen(str(k)).eggs = int(ps[k].get("eggs", 0))
 	var b: Dictionary = data.get("barrow", {})
 	barrow = {"held": bool(b.get("held", false)), "x": float(b.get("x", -2.9)), "z": float(b.get("z", 0.15)), "rot": float(b.get("rot", -0.5236)),
 		"load": _int_dict(b.get("load", {}))}
-	eggs_waiting = int(data.get("eggs_waiting", 0))
 	shed = _int_dict(data.get("shed", {}))
 	shed_level = int(data.get("shed_level", 1))
 	silo_hay = int(data.get("silo_hay", 0))
@@ -1677,17 +1861,17 @@ func new_layout() -> Dictionary:
 			continue
 		props.append({"id": n, "kind": "well", "x": wt.x, "z": wt.y, "v": 0})
 		break
-	return {"house": {}, "stop": {}, "roads": {}, "field": {}, "props": props, "owned": [], "setup_done": false,
-		"pen": {}, "pieces": [], "decor": {}}
+	return {"house": {}, "stop": {}, "roads": {}, "fields": [], "props": props, "owned": [], "setup_done": false,
+		"pens": [], "pieces": [], "decor": {}}
 
 
 static func _clean_layout(d) -> Dictionary:
 	if typeof(d) != TYPE_DICTIONARY or d.is_empty():
 		return {}
 	var out := {"house": d.get("house", {}), "stop": d.get("stop", {}), "roads": d.get("roads", {}),
-		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false)),
+		"fields": [], "props": [], "setup_done": bool(d.get("setup_done", false)),
 		"owned": (d.get("owned", []) as Array).map(func(x): return int(x)),
-		"pen": d.get("pen", {}), "pieces": [], "decor": {}}
+		"pens": [], "pieces": [], "decor": {}}
 	var hsite: Dictionary = d.get("house_site", {})
 	if not hsite.is_empty():
 		out["house_site"] = {"delivered": _int_dict(hsite.get("delivered", {})), "stocked": bool(hsite.get("stocked", false))}
@@ -1695,7 +1879,23 @@ static func _clean_layout(d) -> Dictionary:
 	for k in dec:
 		if DECOR.has(str(dec[k].get("kind", ""))):
 			out.decor[str(k)] = {"kind": str(dec[k].kind), "rot": float(dec[k].get("rot", 0.0))}
-	for k in ["house", "stop", "field", "pen"]:
+	# Fields: a list (older saves had one "field").
+	var fl: Array = d.get("fields", [])
+	if fl.is_empty() and not (d.get("field", {}) as Dictionary).is_empty():
+		fl = [d.field]
+	for f in fl:
+		out.fields.append({"x": int(f.x), "z": int(f.z), "w": int(f.w), "h": int(f.h)})
+	# Pens: a list with ids (older saves had one "pen").
+	var pl: Array = d.get("pens", [])
+	if pl.is_empty() and not (d.get("pen", {}) as Dictionary).is_empty():
+		pl = [(d.pen as Dictionary).merged({"id": 0})]
+	for q in pl:
+		var cq := {"id": int(q.get("id", 0)), "x": int(q.x), "z": int(q.z), "w": int(q.w), "h": int(q.h)}
+		if q.has("gate"):
+			cq["gate"] = int(q.gate)
+		out.pens.append(cq)
+	var single_pen: bool = pl.size() == 1 and not d.has("pens")
+	for k in ["house", "stop"]:
 		var src: Dictionary = out[k]
 		var clean := {}
 		for f in src:
@@ -1713,7 +1913,15 @@ static func _clean_layout(d) -> Dictionary:
 				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {}),
 				"others": _int_dict(p.get("others", {})), "inc_others": _int_dict(p.get("inc_others", {})),
 				"paint": int(p.get("paint", 0))})
+			if str(p.kind) in HOMES:
+				# Older saves (one pen): its animal buildings belong to it.
+				out.pieces[-1]["pen"] = int(p.get("pen", 0 if single_pen else -1))
 	return out
+
+
+## Your fields (blank farms): [{x, z, w, h}] in build tiles.
+func fields() -> Array:
+	return layout.get("fields", [])
 
 
 ## The finished building of this kind, or {}.
@@ -1746,13 +1954,44 @@ static func piece_residents(p: Dictionary, with_incoming := true) -> int:
 	return mini(base + int(p.get("extra", 0)), piece_room(p)) + (coming if with_incoming else 0)
 
 
-## The first finished building of this kind with room for one more.
+## The first finished building of this kind with room for one more (in the building and
+## in its pen).
 func home_with_room(kind: String) -> Dictionary:
 	var home: String = RANCH[kind].home
 	for p in layout.get("pieces", []):
-		if p.kind == home and piece_done(p) and piece_residents(p) < piece_room(p) and int(p.get("level", 1)) >= int(RANCH[kind].get("level", 1)):
+		if p.kind == home and piece_done(p) and piece_residents(p) < piece_room(p) and int(p.get("level", 1)) >= int(RANCH[kind].get("level", 1)) \
+				and pen_space_for(p, kind):
 			return p
 	return {}
+
+
+## Is there room in this building's pen for one more of `kind`? (Always on the starter farm.)
+func pen_space_for(p: Dictionary, kind: String) -> bool:
+	if farm_mode != "blank":
+		return true
+	var key := piece_pen_key(p)
+	if key == "":
+		return false
+	return pen_used(key) + int(SPACE.get(kind, 1)) <= pen_area(pen_by_id(int(key)))
+
+
+## Why there's no home for one more of `kind` ("" = there is one).
+func ranch_no_room(kind: String) -> String:
+	var info: Dictionary = RANCH[kind]
+	if not home_with_room(kind).is_empty():
+		return ""
+	var any := false
+	var room_inside := false
+	for p in layout.get("pieces", []):
+		if p.kind == info.home and piece_done(p):
+			any = true
+			if piece_residents(p) < piece_room(p) and int(p.get("level", 1)) >= int(info.get("level", 1)):
+				room_inside = true
+	if room_inside:
+		return "Your %s pen is full: draw it bigger (a %s needs %d tile%s)" % [info.home, str(info.name).to_lower(), int(SPACE.get(kind, 1)), "" if int(SPACE.get(kind, 1)) == 1 else "s"]
+	if any and int(info.get("level", 1)) > 1:
+		return "%s need a bigger %s: make room in it first" % [info.name, info.home]
+	return ("Your %s is full" % info.home) if any else ("Build a %s first" % info.home)
 
 
 ## Buy an animal at the ranch: it arrives tomorrow morning. Returns "" or why not.
@@ -1760,13 +1999,7 @@ func buy_animal(kind: String) -> String:
 	var info: Dictionary = RANCH[kind]
 	var home := home_with_room(kind)
 	if home.is_empty():
-		var any := false
-		for p in layout.get("pieces", []):
-			if p.kind == info.home and piece_done(p):
-				any = true
-		if any and int(info.get("level", 1)) > 1:
-			return "%s need a bigger %s: make room in it first" % [info.name, info.home]
-		return ("Your %s is full" % info.home) if any else ("Build a %s first" % info.home)
+		return ranch_no_room(kind)
 	if coins < int(info.price):
 		return "Not enough coins"
 	add_coins(-int(info.price))
@@ -1988,12 +2221,12 @@ func missing_text(cost: Dictionary) -> String:
 ## (and only once there's a pen for them). Keeps the hearts etc. of animals you already have.
 func sync_blank_animals() -> void:
 	var want := {}
-	if not layout.get("pen", {}).is_empty():
+	if not layout.is_empty():
 		var hens := 0
 		var cows := 0
 		for p in layout.get("pieces", []):
-			if not piece_done(p):
-				continue
+			if not piece_done(p) or piece_pen_key(p) == "":
+				continue # animals move in once their building is finished and has a pen
 			var kinds: Dictionary = PIECES[p.kind].animals
 			for kind in kinds:
 				var n := mini(int(kinds[kind]) + int(p.get("extra", 0)), piece_room(p))
@@ -2018,13 +2251,17 @@ func sync_blank_animals() -> void:
 		else:
 			out[id] = want[id]
 			out[id].merge({"hearts": 10, "fed": false, "petted": false, "product_ready": false})
-	var added := maxi(0, out.size() - animals.size())
+	var newcomers: Array = out.keys().filter(func(id): return not animals.has(id))
 	animals = out
 	# Newcomers bring their own share of hay and water.
-	feeder = mini(feeder + added, animals.size())
-	water = mini(water + added, animals.size())
-	if animals.is_empty():
-		eggs_waiting = 0
+	for id in newcomers:
+		var k := animal_pen(id)
+		var st := pen(k)
+		st.hay = mini(int(st.hay) + 1, herd(k).size())
+		st.water = mini(int(st.water) + 1, herd(k).size())
+	for k in pen_state.keys():
+		if not k in pen_keys():
+			pen_state.erase(k)
 
 
 func delete_save() -> void:

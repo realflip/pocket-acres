@@ -59,7 +59,9 @@ var cursor: Node3D
 var markers: Node3D
 var hud: CanvasLayer
 var truck: Node3D
-var animals: Node3D
+var animals: Node3D # the first pen's animals (see herds)
+## One Animals node per pen (the starter farm has one).
+var herds: Array = []
 var barrow: Node3D
 var touch: CanvasLayer
 var tutorial: Node
@@ -67,6 +69,7 @@ var season_fx: Node3D
 var farm: Node3D
 var world: Node3D # blank-canvas land (null on the hand-built farm)
 var build: Node # Build mode (blank-canvas farms only)
+var field_move_index := -1 # which field field_move belongs to
 var field_move := Vector3.ZERO # set by Build mode when the field is dragged to a new spot
 var _clock_before_pause := true
 ## Touch: a tap acts on release; holding still starts a drag-select.
@@ -312,6 +315,7 @@ func _on_build_finished() -> void:
 func layout_changed() -> int:
 	if world:
 		world.purge_weeds()
+		world.assign_pens()
 	var lost := apply_layout()
 	_sync_animals()
 	save_game()
@@ -322,16 +326,57 @@ var _animal_sig := ""
 
 
 func _make_animals() -> void:
-	animals = AnimalsScript.new()
-	animals.name = "Animals"
+	herds = []
 	if Game.is_blank():
-		animals.configure(world.pen_spec())
+		world.assign_pens()
+		for q in Game.pens():
+			var h := AnimalsScript.new()
+			h.name = "Animals%d" % int(q.id)
+			h.configure(world.pen_spec(q))
+			add_child(h)
+			herds.append(h)
 		_animal_sig = _pen_signature()
-	add_child(animals)
+	if herds.is_empty():
+		var h := AnimalsScript.new()
+		h.name = "Animals"
+		if Game.is_blank():
+			h.pen_key = "none"
+		add_child(h)
+		herds.append(h)
+	animals = herds[0]
 
 
 func _pen_signature() -> String:
-	return JSON.stringify([Game.layout.get("pen", {}), Game.layout.get("pieces", []), Game.layout.get("house", {})])
+	return JSON.stringify([Game.pens(), Game.layout.get("pieces", []), Game.layout.get("house", {})])
+
+
+## The Animals node an animal lives in (the first one if it isn't anywhere).
+func herd_of(animal_id: String) -> Node3D:
+	for h in herds:
+		if h.critters.has(animal_id):
+			return h
+	return animals
+
+
+## The Animals node of a pen (by Game.pen_state key).
+func herd_by_key(key: String) -> Node3D:
+	for h in herds:
+		if h.pen_key == key:
+			return h
+	return animals
+
+
+func refresh_herds() -> void:
+	for h in herds:
+		h.refresh()
+
+
+func _herd_animal_at(p: Vector3) -> String:
+	for h in herds:
+		var a: String = h.animal_at(p)
+		if a != "":
+			return a
+	return ""
 
 
 ## Blank farm: after the pen, coop or barn change, update who lives here and rebuild the
@@ -341,9 +386,9 @@ func _sync_animals() -> void:
 		return
 	var before := Game.animals.size()
 	Game.sync_blank_animals()
-	var old := animals
-	remove_child(old)
-	old.queue_free()
+	for old in herds:
+		remove_child(old)
+		old.queue_free()
 	_make_animals()
 	if Game.animals.size() > before:
 		Game.toast.emit("New arrivals! %d animal%s on the farm now." % [Game.animals.size(), "" if Game.animals.size() == 1 else "s"], "chicken")
@@ -356,12 +401,14 @@ func _configure_plot() -> int:
 		plot.set_greenhouse(Vector3.ZERO, 0, 0)
 	else:
 		plot.set_greenhouse(world.piece_center(gh) + Vector3(-1.5, 0.1, -1.5), 6, 6)
-	var f: Dictionary = Game.layout.get("field", {})
-	if f.is_empty():
-		return plot.configure(Vector3(0, 0.1, 0), 0, 0)
+	var list: Array = []
+	for f in Game.fields():
+		list.append({"origin": world.field_origin(f), "cols": int(f.w) * 2, "rows": int(f.h) * 2})
 	var mv := field_move
+	var mi := field_move_index
 	field_move = Vector3.ZERO
-	return plot.configure(world.field_origin(f), f.w * 2, f.h * 2, mv)
+	field_move_index = -1
+	return plot.configure_fields(list, mv, mi)
 
 
 ## Push Game.layout into everything that depends on it: field, door, truck, Hana, camera.
@@ -519,7 +566,7 @@ func _input(event: InputEvent) -> void:
 		if _selecting:
 			_update_mouse_ground()
 			if _mouse_ground != Vector3.INF:
-				_sel_b = plot.world_to_tile_raw(_mouse_ground)
+				_sel_b = plot.world_to_tile_raw(_mouse_ground, _sel_a)
 			_refresh_markers()
 
 
@@ -700,19 +747,20 @@ func use_pressed() -> void:
 	if hana.near(here):
 		_begin_interact({"kind": "hana", "id": ""})
 		return
-	var a: String = animals.animal_at(player.facing_point(0.6))
+	var a: String = _herd_animal_at(player.facing_point(0.6))
 	if a != "":
 		_begin_interact({"kind": "animal", "id": a})
 		return
-	if animals.active and _flat(here - animals.TROUGH_STAND) < 0.8:
-		_begin_interact({"kind": "water", "id": ""})
-		return
-	if animals.active and _flat(here - animals.FEEDER_STAND) < 0.8:
-		_begin_interact({"kind": "feeder", "id": ""})
-		return
-	if animals.active and Game.eggs_waiting > 0 and _flat(here - animals.COOP_EGGS) < 1.0:
-		_begin_interact({"kind": "eggs", "id": ""})
-		return
+	for h in herds:
+		if h.active and _flat(here - h.TROUGH_STAND) < 0.8:
+			_begin_interact({"kind": "water", "id": "", "pen": h.pen_key})
+			return
+		if h.active and _flat(here - h.FEEDER_STAND) < 0.8:
+			_begin_interact({"kind": "feeder", "id": "", "pen": h.pen_key})
+			return
+		if h.active and int(Game.pen(h.pen_key).eggs) > 0 and _flat(here - h.COOP_EGGS) < 1.0:
+			_begin_interact({"kind": "eggs", "id": "", "pen": h.pen_key})
+			return
 	if world:
 		var pr: Dictionary = world.prop_at(Game.world_tile(player.facing_point(0.7)))
 		if pr.is_empty():
@@ -1000,7 +1048,27 @@ func go_to(p: Vector3, stop: float) -> void:
 			stop = maxf(0.1, stop - _flat(pts[-1] - p))
 		player.walk_path(pts, stop)
 		return
-	player.walk_path(animals.route(player.global_position, p), stop)
+	player.walk_path(_animal_route(player.global_position, p), stop)
+
+
+## Path from a to b through the pen gates: out of the pen a is in, into the pen b is in.
+func _animal_route(a: Vector3, b: Vector3) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var ha: Node3D = null
+	var hb: Node3D = null
+	for h in herds:
+		if h.active and h.in_pen(a) and ha == null:
+			ha = h
+		if h.active and h.in_pen(b) and hb == null:
+			hb = h
+	if ha != null and ha != hb:
+		out.append(ha.GATE_IN)
+		out.append(ha.GATE_OUT)
+	if hb != null and hb != ha:
+		out.append(hb.GATE_OUT)
+		out.append(hb.GATE_IN)
+	out.append(b)
+	return out
 
 
 # ---------- animals, trough, eggs, Hana ----------
@@ -1011,15 +1079,16 @@ func _thing_at(p: Vector3) -> Dictionary:
 		return {"kind": "barrow", "id": ""}
 	if hana.hit(p):
 		return {"kind": "hana", "id": ""}
-	var a: String = animals.animal_at(p)
+	var a: String = _herd_animal_at(p)
 	if a != "":
 		return {"kind": "animal", "id": a}
-	if animals.water_hit(p):
-		return {"kind": "water", "id": ""}
-	if animals.feeder_hit(p):
-		return {"kind": "feeder", "id": ""}
-	if animals.eggs_hit(p):
-		return {"kind": "eggs", "id": ""}
+	for h in herds:
+		if h.water_hit(p):
+			return {"kind": "water", "id": "", "pen": h.pen_key}
+		if h.feeder_hit(p):
+			return {"kind": "feeder", "id": "", "pen": h.pen_key}
+		if h.eggs_hit(p):
+			return {"kind": "eggs", "id": "", "pen": h.pen_key}
 	if world:
 		var pr: Dictionary = world.prop_at(Game.world_tile(p))
 		if not pr.is_empty() and Game.CLEARING.has(pr.kind):
@@ -1069,11 +1138,14 @@ func _thing_prompt(t: Dictionary) -> String:
 			var n := Game.barrow_load_count()
 			return "Grab wheelbarrow" + ("  (%d inside)" % n if n > 0 else "")
 		"water":
-			return "Refill water trough  (%d/%d)" % [Game.water, Game.animals.size()]
+			var pk: String = t.get("pen", "0")
+			return "Refill water trough  (%d/%d)" % [int(Game.pen(pk).water), Game.herd(pk).size()]
 		"feeder":
-			return "Fill hay feeder  (%d/%d)" % [Game.feeder, Game.animals.size()]
+			var pk: String = t.get("pen", "0")
+			return "Fill hay feeder  (%d/%d)" % [int(Game.pen(pk).hay), Game.herd(pk).size()]
 		"eggs":
-			return "Collect %d egg%s" % [Game.eggs_waiting, "" if Game.eggs_waiting == 1 else "s"]
+			var ne := int(Game.pen(t.get("pen", "0")).eggs)
+			return "Collect %d egg%s" % [ne, "" if ne == 1 else "s"]
 		"site":
 			var pc := _piece_by_id(t.id)
 			if pc.is_empty():
@@ -1171,11 +1243,11 @@ func _slot_key(item: String) -> String:
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
 		"hana": return hana.position
-		"animal": return animals.position_of(t.id)
+		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
-		"water": return animals.TROUGH_STAND
-		"feeder": return animals.FEEDER_STAND
-		"eggs": return animals.COOP_EGGS
+		"water": return herd_by_key(t.get("pen", "0")).TROUGH_STAND
+		"feeder": return herd_by_key(t.get("pen", "0")).FEEDER_STAND
+		"eggs": return herd_by_key(t.get("pen", "0")).COOP_EGGS
 		"prop":
 			var pr := _prop_by_id(t.id)
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
@@ -1225,7 +1297,7 @@ func _process_interact() -> void:
 	var pos := _interact_pos(t)
 	var d := _flat(player.global_position - pos)
 	if t.kind == "animal" and d < 2.5:
-		animals.hold(t.id, player.global_position, 1.0)
+		herd_of(t.id).hold(t.id, player.global_position, 1.0)
 	if d <= _interact_range(t):
 		player.stop_walking()
 		_interact = {}
@@ -1291,10 +1363,10 @@ func _do_interact(t: Dictionary) -> void:
 			return
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
-			var apos: Vector3 = animals.position_of(t.id)
+			var apos: Vector3 = herd_of(t.id).position_of(t.id)
 			if a.kind == "horse":
 				if Game.pet_animal(t.id):
-					animals.heart_pop(t.id)
+					herd_of(t.id).heart_pop(t.id)
 				ride_horse(t.id)
 				return
 			player.do_action(apos)
@@ -1309,7 +1381,7 @@ func _do_interact(t: Dictionary) -> void:
 			if Game.pet_animal(t.id):
 				Sfx.play("pet", -3.0)
 				Vfx.sparkle(self, apos, Color("ff9db5"), 10)
-				animals.heart_pop(t.id)
+				herd_of(t.id).heart_pop(t.id)
 				Game.toast.emit("%s loves the attention!" % a.name, "heart")
 				did = true
 			if not did:
@@ -1325,23 +1397,27 @@ func _do_interact(t: Dictionary) -> void:
 				Game.toast.emit(("Pushing the wheelbarrow with %d thing%s in it" % [n, "" if n == 1 else "s"]) if n > 0 else ("Pushing the wheelbarrow: carry up to %d, and heavy things" % Game.barrow_capacity()), "wheelbarrow")
 			return
 		"water":
-			player.do_action(animals.TROUGH)
-			if Game.water >= Game.animals.size():
+			var pk: String = t.get("pen", "0")
+			var hd := herd_by_key(pk)
+			player.do_action(hd.TROUGH)
+			if int(Game.pen(pk).water) >= Game.herd(pk).size():
 				Game.toast.emit("The water trough is already full", "water")
-			elif Game.refill_water():
+			elif Game.refill_water(pk):
 				Sfx.play("trough")
-				Vfx.splash(self, animals.TROUGH)
+				Vfx.splash(self, hd.TROUGH)
 				Game.toast.emit("Refilled the water trough", "water")
 		"feeder":
-			player.do_action(animals.FEEDER)
-			if Game.feeder >= Game.animals.size():
+			var pk: String = t.get("pen", "0")
+			var hd := herd_by_key(pk)
+			player.do_action(hd.FEEDER)
+			if int(Game.pen(pk).hay) >= Game.herd(pk).size():
 				Game.toast.emit("The hay feeder is already full", "feeder")
 			else:
-				var added := Game.fill_feeder()
+				var added := Game.fill_feeder(pk)
 				if added > 0:
 					Sfx.play("hay")
-					Vfx.dust(self, animals.FEEDER + Vector3(0, 0.3, 0), 10, Color("e8c45a"))
-					Game.toast.emit("Added %d feed  (%d/%d)" % [added, Game.feeder, Game.animals.size()], "hay")
+					Vfx.dust(self, hd.FEEDER + Vector3(0, 0.3, 0), 10, Color("e8c45a"))
+					Game.toast.emit("Added %d feed  (%d/%d)" % [added, int(Game.pen(pk).hay), Game.herd(pk).size()], "hay")
 				elif int(Game.barrow.get("load", {}).get("hay", 0)) > 0:
 					Game.toast.emit("Your hay is in the parked wheelbarrow. Grab it (Q) and come back", "wheelbarrow")
 				elif Game.cargo_count("hay") > 0:
@@ -1349,14 +1425,27 @@ func _do_interact(t: Dictionary) -> void:
 				else:
 					Game.toast.emit("No feed! Buy hay at the market, or use wheat", "hay")
 		"eggs":
-			player.do_action(animals.COOP_EGGS)
-			var n := Game.collect_eggs()
+			var pk: String = t.get("pen", "0")
+			var hd := herd_by_key(pk)
+			player.do_action(hd.COOP_EGGS)
+			var n := Game.collect_eggs(pk)
 			if n > 0:
 				Sfx.play("eggs")
-				Vfx.sparkle(self, animals.COOP_EGGS, Color("fff3d6"), 8)
-				Vfx.float_text(self, animals.COOP_EGGS, "+%d Egg%s" % [n, "" if n == 1 else "s"])
+				Vfx.sparkle(self, hd.COOP_EGGS, Color("fff3d6"), 8)
+				Vfx.float_text(self, hd.COOP_EGGS, "+%d Egg%s" % [n, "" if n == 1 else "s"])
 				Game.toast.emit("+%d Egg%s" % [n, "" if n == 1 else "s"], "egg")
-	animals.refresh()
+	refresh_herds()
+
+
+## The pen most in need of hay / water (or with eggs waiting); the first pen otherwise.
+func _needy_herd(f: String) -> Node3D:
+	for h in herds:
+		if not h.active:
+			continue
+		var st: Dictionary = Game.pen(h.pen_key)
+		if (f == "eggs" and int(st.eggs) > 0) or (f != "eggs" and int(st[f]) < h.critters.size()):
+			return h
+	return animals
 
 
 ## Clicking a chore in the HUD: the camera shows where it's done (the farmer stays put).
@@ -1368,15 +1457,15 @@ func do_chore(kind: String) -> void:
 	var icon := ""
 	match kind:
 		"feed":
-			spot = animals.FEEDER
+			spot = _needy_herd("hay").FEEDER
 			hint = "The hay feeder: bring hay in the wheelbarrow, then click it"
 			icon = "feeder"
 		"water_trough":
-			spot = animals.TROUGH
+			spot = _needy_herd("water").TROUGH
 			hint = "The water trough: click it to refill"
 			icon = "water"
 		"eggs":
-			spot = animals.COOP_EGGS
+			spot = _needy_herd("eggs").COOP_EGGS
 			hint = "Eggs are laid here by the coop. Click them to collect" if Game.eggs_waiting > 0 else "Fed hens lay eggs here overnight"
 			icon = "egg"
 		"milk", "pet":
@@ -1388,7 +1477,7 @@ func do_chore(kind: String) -> void:
 					best = id
 					break
 			if best != "":
-				spot = animals.position_of(best)
+				spot = herd_of(best).position_of(best)
 			else:
 				var c: Vector2 = animals.PEN.get_center()
 				spot = Vector3(c.x, 0, c.y)
@@ -1545,7 +1634,7 @@ func sleep(passed_out: bool) -> void:
 	Game.clock_running = false
 	var new_season := Game.day_of_season() == 1
 	var morning: Dictionary = plot.morning_update(new_season)
-	animals.refresh()
+	refresh_herds()
 	var repairs := 0
 	var arrived := 0
 	if world:
@@ -1919,9 +2008,9 @@ func open_tractor() -> void:
 
 ## Ride a horse from your pen: much faster than walking. E hops off and it goes back to the pen.
 func ride_horse(id: String) -> void:
-	if player.ride or not animals.critters.has(id):
+	if player.ride or not herd_of(id).critters.has(id):
 		return
-	var c = animals.critters[id]
+	var c = herd_of(id).critters[id]
 	cancel_jobs()
 	player.stop_walking()
 	# Swing up from where you stand (a spot you could walk to), facing the way the horse was.
@@ -1965,10 +2054,11 @@ func hop_off() -> void:
 	if ride_kind == "horse":
 		player.mount(null)
 		ride_kind = ""
-		if animals.critters.has(_ride_horse):
-			var c = animals.critters[_ride_horse]
+		var hh := herd_of(_ride_horse)
+		if hh.critters.has(_ride_horse):
+			var c = hh.critters[_ride_horse]
 			c.node.visible = true
-			c.node.position = animals._random_spot()
+			c.node.position = hh._random_spot()
 			Game.toast.emit("%s trots back to the pen" % Game.animals[_ride_horse].name, "horse")
 		_ride_horse = ""
 		Sfx.play("pet", -4.0)

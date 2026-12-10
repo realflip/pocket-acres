@@ -482,13 +482,13 @@ func _animal_row(kind: String) -> void:
 	var home := Game.home_with_room(kind)
 	var room_text := ""
 	if home.is_empty():
-		var any := false
-		for p in Game.layout.get("pieces", []):
-			if p.kind == info.home and Game.piece_done(p):
-				any = true
-		room_text = ("Your %s is full" % info.home) if any else ("Needs a %s" % info.home)
+		room_text = Game.ranch_no_room(kind)
 	else:
 		room_text = "Room in your %s: %d" % [info.home, Game.piece_room(home) - Game.piece_residents(home)]
+		var pk := Game.piece_pen_key(home)
+		if Game.is_blank() and pk != "":
+			var free := Game.pen_area(Game.pen_by_id(int(pk))) - Game.pen_used(pk)
+			room_text += "  ·  pen: %d tile%s free (needs %d)" % [free, "" if free == 1 else "s", int(Game.SPACE.get(kind, 1))]
 	v.add_child(UiKit.label(room_text, 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)

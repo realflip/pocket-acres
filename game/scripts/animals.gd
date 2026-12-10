@@ -1,7 +1,8 @@
 extends Node3D
 ## The animal pen: wandering cows (Quaternius model) and chickens (built from spheres),
 ## the feed trough, and eggs waiting by the coop. Pure visuals + hit-testing;
-## the state lives in Game.animals / Game.feeder / Game.water / Game.eggs_waiting.
+## the state lives in Game.animals and Game.pen(pen_key) (hay, water, eggs). One of these per
+## pen: it shows the animals that live there.
 
 ## Where things are. These are the starter farm's spots (Godot space, Blender x, -y; the
 ## gate is on the west fence); on a blank-canvas farm `configure()` sets them from the pen
@@ -23,6 +24,8 @@ var EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0, 
 	Vector3(5.6, 0, 3.0), Vector3(5.25, 0, 3.8), Vector3(5.65, 0, 3.85)]
 ## True on a blank farm: the trough base and feeder are part of the pen the player built.
 var _placed := false
+## Which pen this is (Game.pen_state key); the starter farm's one pen is "0".
+var pen_key := "0"
 
 
 ## Blank-canvas farm: take positions from the pen (see BlankWorld.pen_spec). Call before
@@ -31,6 +34,7 @@ func configure(spec: Dictionary) -> void:
 	if spec.is_empty():
 		return
 	_placed = true
+	pen_key = str(spec.get("key", "0"))
 	PEN = spec.rect
 	TROUGH = spec.trough
 	TROUGH_STAND = spec.trough_stand
@@ -74,13 +78,14 @@ var active := true
 
 
 func _ready() -> void:
-	_rng.seed = 42
-	if Game.animals.is_empty():
+	_rng.seed = 42 + pen_key.hash() % 1000
+	var mine: Array = Game.herd(pen_key)
+	if mine.is_empty():
 		active = false
 		visible = false
 		set_process(false)
 		return
-	for id in Game.animals:
+	for id in mine:
 		var kind: String = Game.animals[id].kind
 		var c := Critter.new()
 		c.id = id
@@ -554,22 +559,23 @@ func heart_pop(id: String) -> void:
 func refresh() -> void:
 	if not active:
 		return
+	var st: Dictionary = Game.pen(pen_key)
 	for id in critters:
 		var c: Critter = critters[id]
 		var a: Dictionary = Game.animals[id]
 		var icon := ""
 		if a.product_ready and Game.product_of(c.kind) != "":
 			icon = Game.product_of(c.kind)
-		elif Game.feeder == 0:
+		elif int(st.hay) == 0:
 			icon = "hay"
-		elif Game.water == 0:
+		elif int(st.water) == 0:
 			icon = "water"
 		c.bubble.visible = icon != ""
 		if icon != "":
 			c.bubble.texture = load("res://ui/icons/%s.png" % icon)
 	for e in _eggs.get_children():
 		e.queue_free()
-	for i in mini(Game.eggs_waiting, EGG_SPOTS.size()):
+	for i in mini(int(st.eggs), EGG_SPOTS.size()):
 		var egg := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = 0.045
@@ -582,15 +588,15 @@ func refresh() -> void:
 		egg.position = EGG_SPOTS[i] + Vector3(0, 0.05, 0)
 		egg.rotation.z = 0.3 * (i % 2)
 		_eggs.add_child(egg)
-	var n := Game.animals.size()
-	var level := clampf(float(Game.water) / n, 0.0, 1.0)
+	var n := maxi(1, critters.size())
+	var level := clampf(float(st.water) / n, 0.0, 1.0)
 	_water.visible = level > 0.0
 	_water.scale.y = 0.075 * maxf(level, 0.1)
 	_water.position = TROUGH + Vector3(0, 0.282 + 0.0375 * maxf(level, 0.1), 0)
-	_water_marker.visible = Game.water == 0
+	_water_marker.visible = int(st.water) == 0
 	for h in _feeder_hay.get_children():
 		h.queue_free()
-	for i in mini(Game.feeder, n):
+	for i in mini(int(st.hay), n):
 		var lump := MeshInstance3D.new()
 		var sm := SphereMesh.new()
 		sm.radius = 0.12
@@ -599,7 +605,7 @@ func refresh() -> void:
 		lump.material_override = _mat(Color("e9c15a") if i % 2 == 0 else Color("f2cf6a"))
 		lump.position = Vector3(0, 0.38, -0.36 + i * (0.72 / maxf(1, n - 1)))
 		_feeder_hay.add_child(lump)
-	_feeder_marker.visible = Game.feeder == 0
+	_feeder_marker.visible = int(st.hay) == 0
 
 
 # ---------- hit-testing & helpers ----------
@@ -627,7 +633,7 @@ func feeder_hit(p: Vector3) -> bool:
 
 
 func eggs_hit(p: Vector3) -> bool:
-	return active and Game.eggs_waiting > 0 and COOP_EGGS != Vector3.INF and Vector2(p.x - COOP_EGGS.x, p.z - COOP_EGGS.z).length() < 0.6
+	return active and int(Game.pen(pen_key).eggs) > 0 and COOP_EGGS != Vector3.INF and Vector2(p.x - COOP_EGGS.x, p.z - COOP_EGGS.z).length() < 0.6
 
 
 func position_of(id: String) -> Vector3:

@@ -420,9 +420,9 @@ func _run_build() -> void:
 	# Field: too big first, then 4 x 4.
 	b.select_tool("field")
 	await _drag_world(_tile(7, 11), _tile(10, 16), 10)
-	_log("field too big: %s '%s'" % [Game.layout.field, b._status.text])
+	_log("field too big: %s '%s'" % [Game.fields(), b._status.text])
 	await _drag_world(_tile(7, 12), _tile(10, 15), 8)
-	_log("field=%s plot=%dx%d origin=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.origin])
+	_log("field=%s plot=%dx%d origin=%s" % [Game.fields(), main.plot.cols, main.plot.rows, main.plot.origin])
 
 	# Buy the north-west corner parcel; roads can't go on land you don't own.
 	b.select_tool("road")
@@ -659,22 +659,36 @@ func _run_build() -> void:
 	main.camera.zoom = 9.0
 	main.camera.size = 9.0
 	await _frames(20)
-	var f: Dictionary = Game.layout.field
+	var f: Dictionary = Game.fields()[0]
 	var corner := Vector3(-12.0 + f.x + f.w, 0.2, -12.0 + f.z + f.h)
 	await _drag_world(corner, corner + Vector3(-1.0, 0, 0), 6)
-	_log("resized field=%s plot=%dx%d tilled kept=%s" % [Game.layout.field, main.plot.cols, main.plot.rows, main.plot.tiles.get(Vector2i(1, 1), {}).get("tilled", false)])
+	_log("resized field=%s plot=%dx%d tilled kept=%s" % [Game.fields(), main.plot.cols, main.plot.rows, main.plot.tiles.get(Vector2i(1, 1), {}).get("tilled", false)])
 	# Move the field by dragging its middle: crops come along.
 	var tilled_before := 0
 	for t in main.plot.tiles:
 		if main.plot.tiles[t].tilled:
 			tilled_before += 1
 	var mid := Vector3(-12.0 + f.x + 1.5, 0.1, -12.0 + f.z + 1.5)
-	await _drag_world(mid, mid + Vector3(0, 0, -2.0), 8)
+	await _drag_world(mid, mid + Vector3(1.0, 0, 0), 8)
 	var tilled_after := 0
 	for t in main.plot.tiles:
 		if main.plot.tiles[t].tilled:
 			tilled_after += 1
-	_log("moved field=%s tilled before=%d after=%d" % [Game.layout.field, tilled_before, tilled_after])
+	_log("moved field=%s tilled before=%d after=%d '%s'" % [Game.fields(), tilled_before, tilled_after, b._status.text])
+	# More fields: draw a second one on open ground, then a third, and take the third up.
+	main.camera._focus = Vector3(-8.0, 0, -8.0)
+	await _frames(10)
+	await _drag_world(_tile(3, 3), _tile(4, 4), 6)
+	var f2_ok: bool = Game.fields().size() == 2 and main.plot.field_count() == 2 and main.plot.has_tile(Vector2i(2000, 3))
+	var f2_tile: Vector2i = main.plot.world_to_tile(main.plot.tile_center(Vector2i(2001, 2)))
+	main.plot.use_item(Vector2i(2000, 0), "hoe", true)
+	_log("second field: fields=%s ok=%s tile round trip=%s tilled=%s '%s'" % [Game.fields(), f2_ok, f2_tile, main.plot.tiles[Vector2i(2000, 0)].tilled, b._status.text])
+	await _drag_world(_tile(3, 6), _tile(4, 7), 6)
+	var n3: int = Game.fields().size()
+	b.select_tool("erase")
+	await _click_world(_tile(3, 6))
+	_log("third field: drawn=%d after erase=%d second kept=%s '%s'" % [n3, Game.fields().size(), main.plot.tiles.get(Vector2i(2000, 0), {}).get("tilled", false), b._status.text])
+	b.select_tool("field")
 	await _shot("b05_resize_handles")
 
 	# Animal pen, coop and barn (3a step 2).
@@ -685,7 +699,7 @@ func _run_build() -> void:
 	main.camera.size = 10.0
 	await _frames(20)
 	await _drag_world(_tile(13, 11), _tile(16, 13), 8)
-	_log("pen=%s coins=%d parts=%s" % [Game.layout.get("pen", {}), Game.coins, b._layer.find_child("Resources", true, false) != null])
+	_log("pen=%s coins=%d parts=%s" % [Game.pens(), Game.coins, b._layer.find_child("Resources", true, false) != null])
 	var parts: Dictionary = main.world.pen_parts()
 	_log("pen gate_in=%s trough=%s feeder=%s" % [parts.get("gate_in"), parts.get("trough_tile"), parts.get("feeder_tile")])
 	# The gate can move to another side (R), and back.
@@ -715,7 +729,18 @@ func _run_build() -> void:
 	_log("barn facing away refused: '%s'" % b._status.text)
 	b.piece_rot = PI
 	await _click_world(_tile(14, 15))
-	_log("pieces=%s animals=%s" % [Game.layout.pieces.map(func(p): return p.kind), Game.animals.keys()])
+	_log("barn into the coop's pen refused: '%s'" % b._status.text)
+	# A pen of its own for the barn (north-west land), then the barn against it, door west.
+	b.select_tool("pen")
+	main.camera._focus = Vector3(-8.0, 0, -3.5)
+	await _frames(15)
+	await _drag_world(_tile(0, 7), _tile(3, 9), 8)
+	_log("second pen: pens=%s '%s'" % [Game.pens(), b._status.text])
+	b.select_tool("barn")
+	b.piece_rot = -PI / 2.0
+	await _frames(5)
+	await _click_world(_tile(5, 8))
+	_log("pieces=%s animals=%s pen of each=%s" % [Game.layout.pieces.map(func(p): return p.kind), Game.animals.keys(), Game.layout.pieces.map(func(p): return p.get("pen", -1))])
 	await _frames(20)
 	await _shot("b07_pen_coop_barn")
 	b.exit()
@@ -1864,20 +1889,32 @@ func _test_new_animals(b) -> void:
 func _test_horse(b) -> void:
 	if not b.active:
 		b.enter()
+	# Horses need a pen of their own: one in the north-west corner.
 	b.select_tool("stable")
 	b.piece_rot = 0.0
 	await _frames(2)
+	_log("stable with no free pen: '%s'" % b._piece_problem("stable", Vector2i(0, 4), PI))
+	b.select_tool("pen")
+	b._zone_idx = -1
+	b._drag_corner = -1
+	b._apply_field(Rect2i(0, 0, 3, 3))
+	_log("horse pen: pens=%d '%s'" % [Game.pens().size(), b._status.text])
+	b.select_tool("stable")
 	var spot := Vector2i(-1, -1)
+	var spot_rot := 0.0
 	var best := 1e9
-	for j in range(0, Game.LAND_SIZE):
-		for i in range(0, Game.LAND_SIZE):
-			var at: Vector2i = b._piece_origin("stable", Vector2i(i, j))
-			if b._piece_problem("stable", at, 0.0) == "":
-				var d := Vector2(i - 12, j - 12).length()
-				if d < best:
-					best = d
-					spot = Vector2i(i, j)
+	for rot in [0.0, PI / 2.0, PI, -PI / 2.0]:
+		for j in range(0, Game.LAND_SIZE):
+			for i in range(0, Game.LAND_SIZE):
+				var at: Vector2i = b._piece_origin("stable", Vector2i(i, j))
+				if b._piece_problem("stable", at, rot) == "":
+					var d := Vector2(i - 12, j - 12).length()
+					if d < best:
+						best = d
+						spot = Vector2i(i, j)
+						spot_rot = rot
 	if spot.x >= 0:
+		b.piece_rot = spot_rot
 		b._show_piece_ghost(spot)
 		b._place_piece(spot)
 	b.exit()
@@ -1925,7 +1962,38 @@ func _test_horse(b) -> void:
 	main.camera.target = main.player
 	main.hop_off()
 	await _frames(5)
-	_log("hopped off: riding=%s horse visible=%s" % [main.player.ride != null, main.animals.critters[hid].node.visible])
+	_log("hopped off: riding=%s horse visible=%s in its own pen=%s" % [main.player.ride != null, main.herd_of(hid).critters[hid].node.visible, main.herd_of(hid).pen_key == Game.piece_pen_key(st)])
+	# Each pen keeps its own feeder and trough.
+	var keys: Array = Game.pen_keys()
+	var herds_txt := []
+	for k in keys:
+		herds_txt.append("%s:%d animals hay=%d water=%d used=%d/%d" % [k, Game.herd(k).size(), int(Game.pen(k).hay), int(Game.pen(k).water), Game.pen_used(k), Game.pen_area(Game.pen_by_id(int(k)))])
+	_log("pens: %s herds=%d" % [herds_txt, main.herds.size()])
+	# A pen too small for its animals can't shrink; an occupied pen can't be erased.
+	if not b.active:
+		b.enter()
+	b.select_tool("pen")
+	var barn_p: Dictionary = Game.done_piece("barn")
+	if not barn_p.is_empty():
+		var bk := Game.piece_pen_key(barn_p)
+		var saved := [barn_p.get("extra", 0), barn_p.get("others", {}).duplicate(), barn_p.get("level", 1)]
+		barn_p.level = 2
+		barn_p.extra = 3 # four cows: 12 tiles of pen
+		barn_p.others = {}
+		for k in Game.pens().size():
+			if str(int(Game.pens()[k].id)) == bk:
+				b._zone_idx = k
+		var q: Dictionary = Game.pens()[b._zone_idx]
+		_log("shrink a pen with 4 cows to 3 x 3: '%s'  ranch cow: '%s'" % [b._pen_problem(Rect2i(q.x, q.z, 3, 3)), Game.ranch_no_room("cow")])
+		barn_p.extra = saved[0]
+		barn_p.others = saved[1]
+		barn_p.level = saved[2]
+	b.select_tool("erase")
+	b._painted.clear()
+	b._paint(Vector2i(1, 1))
+	_log("erase occupied pen: pens=%d '%s'" % [Game.pens().size(), b._status.text])
+	b.exit()
+	await _frames(3)
 
 
 ## The vintage roadster: year 2, trade the van in, 20 cargo, 30-minute trips.

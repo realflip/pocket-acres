@@ -588,13 +588,26 @@ func refresh_field() -> void:
 	if field_node:
 		field_node.queue_free()
 		field_node = null
-	var f: Dictionary = Game.layout.get("field", {})
-	if f.is_empty():
+	if Game.fields().is_empty():
 		return
-	field_node = FarmPieces.field_bed(f.w, f.h)
-	field_node.position = field_origin(f) - Vector3(0, 0.1, 0)
+	field_node = Node3D.new()
+	field_node.name = "Fields"
 	add_child(field_node)
+	for f in Game.fields():
+		var bed := FarmPieces.field_bed(f.w, f.h)
+		bed.position = field_origin(f) - Vector3(0, 0.1, 0)
+		field_node.add_child(bed)
 	queue_decor()
+
+
+## Which field (index in Game.fields()) covers build tile t, or -1.
+static func field_index_at(t: Vector2i) -> int:
+	var fl: Array = Game.fields()
+	for k in fl.size():
+		var f: Dictionary = fl[k]
+		if Rect2i(f.x, f.z, f.w, f.h).has_point(t):
+			return k
+	return -1
 
 
 ## Top-left corner of a field zone, at soil height (what FarmPlot uses as its origin).
@@ -624,18 +637,21 @@ func occupancy(skip := "", with_props := true) -> Dictionary:
 	var roads: Dictionary = Game.layout.get("roads", {})
 	for key in roads:
 		occ[key_tile(key)] = roads[key]
-	if skip != "field":
-		for t in field_tiles(Game.layout.get("field", {})):
-			occ[t] = "field"
+	var fl: Array = Game.fields()
+	for k in fl.size():
+		if skip != "field" and skip != "field:%d" % k:
+			for t in field_tiles(fl[k]):
+				occ[t] = "field"
 	if skip != "house":
 		for t in house_tiles(Game.layout.get("house", {})):
 			occ[t] = "house"
 	var s: Dictionary = Game.layout.get("stop", {})
 	if not s.is_empty() and skip != "stop":
 		occ[Vector2i(s.x, s.z)] = "stop"
-	if skip != "pen":
-		for t in pen_tiles(Game.layout.get("pen", {})):
-			occ[t] = "pen"
+	for q in Game.pens():
+		if skip != "pen" and skip != "pen:%d" % int(q.id):
+			for t in pen_tiles(q):
+				occ[t] = "pen"
 	for p in Game.layout.get("pieces", []):
 		if skip == "piece:%d" % int(p.id):
 			continue
@@ -967,17 +983,22 @@ static func pen_tiles(pen: Dictionary) -> Array[Vector2i]:
 ## Where the pen's gate, trough and feeder go, and the barn door tile (if there's a barn).
 ## The gate goes on the side nearest your cabin (or your land's gate), where the tile outside
 ## is free; the trough and feeder take corners that aren't in the way.
-func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Game.layout.get("pieces", [])) -> Dictionary:
+## (A barn's or stable's door counts when it opens into this pen.)
+func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("pieces", [])) -> Dictionary:
 	if pen.is_empty():
 		return {}
 	var r := pen_rect(pen)
 	var barn_door := Vector2i(-99, -99)
 	var barn_out := Vector2i(-99, -99)
+	var doors: Array = [] # [door tile inside, tile outside] for each barn / stable opening in
 	for p in pieces:
-		if p.kind == "barn":
-			barn_door = piece_door_tile(p)
-			barn_out = barn_door - piece_dir(p)
-	var occ := occupancy("pen")
+		if p.kind in ["barn", "stable"] and r.has_point(piece_door_tile(p)) and not r.has_point(Vector2i(p.x, p.z)):
+			var dt := piece_door_tile(p)
+			doors.append([dt, dt - piece_dir(p)])
+			if barn_door == Vector2i(-99, -99):
+				barn_door = dt
+				barn_out = dt - piece_dir(p)
+	var occ := occupancy("pen:%d" % int(pen.get("id", -1)))
 	var goal: Vector3 = door_point() if not Game.layout.get("house", {}).is_empty() else Game.tile_world(Game.GATE.x, Game.GATE.y)
 	var sides := [
 		[Vector2i(0, -1), Vector2i(r.position.x + r.size.x / 2, r.position.y)],
@@ -992,7 +1013,7 @@ func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Gam
 		var sd: Array = sides[si]
 		var inside: Vector2i = sd[1]
 		var outside: Vector2i = inside + sd[0]
-		if inside == barn_door or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
+		if doors.any(func(dd): return dd[0] == inside) or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
 			continue
 		if _blocked_by_extra(Game.tile_world(outside.x, outside.y)):
 			continue # e.g. the parked truck is right outside
@@ -1006,7 +1027,9 @@ func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Gam
 	if want in valid:
 		best = sides[want]
 	var gate_in: Vector2i = best[1]
-	var taken := [gate_in, barn_door]
+	var taken := [gate_in]
+	for dd in doors:
+		taken.append(dd[0])
 	var ne := Vector2i(r.end.x - 1, r.position.y)
 	var nw := r.position
 	var se := r.end - Vector2i.ONE
@@ -1030,25 +1053,64 @@ func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Gam
 	return {
 		"rect": r, "gate_dir": best[0], "gate_in": gate_in, "gate_out": gate_in + best[0],
 		"gate_side": sides.find(best), "gate_sides": valid,
-		"barn_door": barn_door, "barn_out": barn_out,
+		"barn_door": barn_door, "barn_out": barn_out, "doors": doors, "id": int(pen.get("id", -1)),
 		"trough_tile": trough_t, "trough": tc + Vector3(0, 0, tn * 0.22), "trough_stand": tc + Vector3(0, 0, -tn * 0.42),
 		"feeder_tile": feeder_t, "feeder": fc + Vector3(fw * 0.25, 0, 0), "feeder_stand": fc + Vector3(-fw * 0.42, 0, 0),
 	}
 
 
+## The first pen ({} if none): older code paths and tests that think of one pen.
+func first_pen() -> Dictionary:
+	return {} if Game.pens().is_empty() else Game.pens()[0]
+
+
+## Which pen (index in Game.pens()) covers build tile t, or -1.
+static func pen_index_at(t: Vector2i) -> int:
+	var pl: Array = Game.pens()
+	for k in pl.size():
+		if pen_rect(pl[k]).has_point(t):
+			return k
+	return -1
+
+
+## Which pen each coop (inside it), barn or stable (door opening into it) belongs to: sets
+## each animal building's "pen" to that pen's id (-1 = none).
+func assign_pens() -> void:
+	for p in Game.layout.get("pieces", []):
+		if not p.kind in Game.HOMES:
+			continue
+		var found := -1
+		var probe: Vector2i = Vector2i(p.x, p.z) if p.kind == "coop" else piece_door_tile(p)
+		for q in Game.pens():
+			if pen_rect(q).has_point(probe):
+				found = int(q.id)
+				break
+		p["pen"] = found
+
+
 func refresh_pen() -> void:
 	_nav_dirty = true
+	assign_pens()
 	if pen_node:
 		pen_node.queue_free()
 		pen_node = null
-	var pen: Dictionary = Game.layout.get("pen", {})
-	if pen.is_empty():
+	if Game.pens().is_empty():
 		return
-	var parts := pen_parts()
-	var r: Rect2i = parts.rect
 	pen_node = Node3D.new()
-	pen_node.name = "Pen"
+	pen_node.name = "Pens"
 	add_child(pen_node)
+	for q in Game.pens():
+		_build_pen(q)
+	queue_decor()
+
+
+func _build_pen(pen: Dictionary) -> void:
+	var parts := pen_parts(pen)
+	var r: Rect2i = parts.rect
+	var holder := pen_node
+	pen_node = Node3D.new()
+	pen_node.name = "Pen%d" % int(pen.id)
+	holder.add_child(pen_node)
 	# Trampled ground.
 	var floor_mi := MeshInstance3D.new()
 	var pm := PlaneMesh.new()
@@ -1108,7 +1170,7 @@ func refresh_pen() -> void:
 	var fd := FarmPieces.feeder()
 	fd.position = parts.feeder
 	pen_node.add_child(fd)
-	queue_decor()
+	pen_node = holder
 
 
 ## Fence segments around the pen: [midpoint, along_x], leaving out the gate and the barn door.
@@ -1123,7 +1185,7 @@ func pen_fence_segments(parts: Dictionary) -> Array:
 					continue
 				if t == parts.gate_in and d == parts.gate_dir:
 					continue
-				if t == parts.barn_door and t + d == parts.barn_out:
+				if parts.get("doors", []).any(func(dd): return dd[0] == t and dd[1] == t + d):
 					continue
 				out.append([Game.tile_world(t.x, t.y) + Vector3(d.x, 0, d.y) * 0.5, d.y != 0])
 	return out
@@ -1158,8 +1220,15 @@ static func piece_dir(p: Dictionary) -> Vector2i:
 static func piece_door_tile(p: Dictionary) -> Vector2i:
 	var n := piece_size(p)
 	var d := piece_dir(p)
-	var c := Game.world_tile(piece_center(p))
-	return c + d * ((n + 1) / 2)
+	var x := int(p.x)
+	var z := int(p.z)
+	if d.x > 0:
+		return Vector2i(x + n, z + n / 2)
+	if d.x < 0:
+		return Vector2i(x - 1, z + n / 2)
+	if d.y < 0:
+		return Vector2i(x + n / 2, z - 1)
+	return Vector2i(x + n / 2, z + n)
 
 
 func refresh_pieces() -> void:
@@ -1309,9 +1378,9 @@ func piece_at(t: Vector2i) -> Dictionary:
 	return {}
 
 
-## Positions the animals need on a blank farm (all in world space).
-func pen_spec() -> Dictionary:
-	var parts := pen_parts()
+## Positions the animals of one pen need on a blank farm (all in world space).
+func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
+	var parts := pen_parts(pen)
 	if parts.is_empty():
 		return {}
 	var r: Rect2i = parts.rect
@@ -1320,7 +1389,7 @@ func pen_spec() -> Dictionary:
 	var eggs := Vector3.INF
 	var coop_c := Vector3.INF
 	for p in Game.layout.get("pieces", []):
-		if p.kind == "coop":
+		if p.kind == "coop" and r.has_point(Vector2i(p.x, p.z)):
 			coop_c = piece_center(p)
 			var d := piece_dir(p)
 			eggs = coop_c + Vector3(d.x, 0, d.y) * 0.95
@@ -1329,7 +1398,8 @@ func pen_spec() -> Dictionary:
 	var go: Vector2i = parts.gate_out
 	return {"rect": rect, "trough": parts.trough, "trough_stand": parts.trough_stand,
 		"feeder": parts.feeder, "feeder_stand": parts.feeder_stand, "eggs": eggs, "coop": coop_c,
-		"avoid": avoid, "gate_in": Game.tile_world(gi.x, gi.y), "gate_out": Game.tile_world(go.x, go.y)}
+		"avoid": avoid, "gate_in": Game.tile_world(gi.x, gi.y), "gate_out": Game.tile_world(go.x, go.y),
+		"key": str(int(pen.get("id", 0)))}
 
 
 # ---------- walking grid (pathfinding for the farmer) ----------
@@ -1374,8 +1444,8 @@ func _build_nav() -> void:
 			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
-	var parts := pen_parts()
-	if not parts.is_empty():
+	for q in Game.pens():
+		var parts := pen_parts(q)
 		for sg in pen_fence_segments(parts):
 			var mid: Vector3 = sg[0]
 			# Thick enough to catch the walking cells either side of the fence line.
