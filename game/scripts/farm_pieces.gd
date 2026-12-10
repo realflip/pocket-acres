@@ -122,6 +122,7 @@ static func cabin() -> Node3D:
 		_box(root, Vector3(0.36, 0.32, 0.06), Vector3(sx * 0.68, 0.85, 0.98), mat("9fd3e8", 0.15))
 	_box(root, Vector3(0.36, 0.42, 0.05), Vector3(1.17, 0.85, 0.2), trim).rotation.y = PI / 2.0
 	_box(root, Vector3(0.3, 0.9, 0.3), Vector3(-0.75, 2.05, -0.35), mat("a0503a"))
+	chimney_marker(root, Vector3(-0.75, 2.52, -0.35))
 	_body(root, Vector3(2.5, 1.8, 2.1), Vector3(0, 0.9, 0))
 	_yard(root)
 	return root
@@ -153,6 +154,14 @@ static func _gable_roof(root: Node3D, w: float, depth: float, h: float, y: float
 	gable.rotation.y = PI / 2.0
 	gable.position = Vector3(0, y + (h - 0.1) * 0.5, 0)
 	root.add_child(gable)
+
+
+## Where smoke comes out (Ambience finds these by name).
+static func chimney_marker(root: Node3D, pos: Vector3) -> void:
+	var m := Marker3D.new()
+	m.name = "ChimneyTop"
+	m.position = pos
+	root.add_child(m)
 
 
 static func _window(root: Node3D, pos: Vector3, w: float, h: float, trim: Material, shutters: Material = null, side := false, yaw := 0.0) -> void:
@@ -219,6 +228,7 @@ static func cottage_house() -> Node3D:
 	_window(root, Vector3(1.26, 0.85, -0.1), 0.42, 0.42, trim, shut, true)
 	_box(root, Vector3(0.36, 1.1, 0.36), Vector3(-0.85, 2.1, -0.45), stone)
 	_box(root, Vector3(0.42, 0.08, 0.42), Vector3(-0.85, 2.66, -0.45), mat("7d766e"))
+	chimney_marker(root, Vector3(-0.85, 2.72, -0.45))
 	for wx in [-0.6, 0.6]:
 		_window(root, Vector3(wx, 0.85, -1.04), 0.42, 0.42, trim, shut, false, PI)
 	_window(root, Vector3(-1.26, 0.85, -0.1), 0.42, 0.42, trim, shut, false, -PI / 2.0)
@@ -278,6 +288,7 @@ static func farmhouse() -> Node3D:
 	_ball(root, 0.12, Vector3(0.85, 0.42, 1.1), mat("6cbd45", 0.9))
 	for cx in [-0.8, 0.8]:
 		_box(root, Vector3(0.32, 0.9, 0.32), Vector3(cx, 3.05, -0.55), mat("a0503a"))
+		chimney_marker(root, Vector3(cx, 3.52, -0.55))
 	for wx in [-0.8, 0.8]:
 		for wy in [0.8, 1.85]:
 			_window(root, Vector3(wx, wy, -1.11), 0.38, 0.5, trim, shut, false, PI)
@@ -1079,6 +1090,7 @@ static func road_tile(kind: String, salt: int) -> Node3D:
 static func tree(v: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Tree"
+	root.add_to_group("sway")
 	var bark := mat("7a4e2e")
 	var k := v % 4
 	var sc := 0.95 + 0.1 * float((v * 7) % 3)

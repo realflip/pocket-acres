@@ -31,6 +31,10 @@ var _blink_t := 0.0
 var _emote := ""
 var _emote_t := 0.0
 var _rng := RandomNumberGenerator.new()
+## Standing still for a while: now and then a little moment of its own.
+var _idle_t := 0.0
+var _next_idle := 9.0
+var _queued := ""
 
 const ACT_TIME := 0.38
 
@@ -93,9 +97,12 @@ func action() -> void:
 	_emote = ""
 
 
-## Little moments: "stretch", "wipe", "yawn", "happy".
-func emote(kind: String) -> void:
+## Little moments: "stretch", "wipe", "yawn", "happy". `queue`: play it as soon as the
+## farmer stands still (e.g. a happy hop after a big harvest).
+func emote(kind: String, queue := false) -> void:
 	if _act > 0.0 or state in ["Walk", "Run"]:
+		if queue:
+			_queued = kind
 		return
 	_emote = kind
 	_emote_t = {"stretch": 1.6, "wipe": 1.2, "yawn": 1.8, "happy": 0.9}.get(kind, 1.0)
@@ -189,6 +196,31 @@ func _process(delta: float) -> void:
 		_head.rotation.x = lerpf(_head.rotation.x, head_x, minf(1.0, delta * 8.0))
 		_head.rotation.z = head_z
 	_update_blink(delta)
+	_update_idle(delta)
+
+
+func _update_idle(delta: float) -> void:
+	var still := state == "Idle" and not riding and _act <= 0.0 and _emote == ""
+	if not still:
+		_idle_t = 0.0
+		return
+	if _queued != "":
+		var q := _queued
+		_queued = ""
+		emote(q)
+		return
+	_idle_t += delta
+	if _idle_t < _next_idle:
+		return
+	_idle_t = 0.0
+	_next_idle = _rng.randf_range(8.0, 16.0)
+	var h := Game.hour()
+	if h >= 21.0 or h < 6.0:
+		emote("yawn")
+	elif Game.energy < Game.max_energy() * 0.3 or (Game.season() == "summer" and h >= 11.0 and h < 16.0):
+		emote("wipe")
+	else:
+		emote("stretch" if _rng.randf() < 0.7 else "happy")
 
 
 func _set_x(p: Node3D, x: float, z := 0.0) -> void:

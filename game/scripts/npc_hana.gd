@@ -44,8 +44,87 @@ func _ready() -> void:
 	_update_presence()
 
 
+# ---------- strolling ----------
+## She wanders the farm while she's here: by the field, the pen gate, your porch, and back
+## to her spot by the truck stop. She stops and turns to you when you come close.
+const WALK_SPEED := 0.85
+var _path: Array[Vector3] = []
+var _pause := 5.0
+var _walk_anim := false
+var _rng := RandomNumberGenerator.new()
+
+
+func _route_points() -> Array[Vector3]:
+	var out: Array[Vector3] = [spot]
+	var m := get_parent()
+	var w = m.get("world") if m else null
+	if w:
+		var fl: Array = Game.fields()
+		if not fl.is_empty():
+			var f: Dictionary = fl[0]
+			out.append(w.field_origin(f) + Vector3(f.w * 0.5, -0.1, -0.45))
+		var pp: Dictionary = w.pen_parts()
+		if not pp.is_empty():
+			var go: Vector2i = pp.gate_out
+			out.append(Game.tile_world(go.x, go.y))
+		if not Game.layout.get("house", {}).is_empty():
+			out.append(w.door_point() + Vector3(1.1, 0, 0.5))
+	else:
+		for o in [Vector3(1.0, 0, 0.6), Vector3(-0.9, 0, 0.4), Vector3(0.4, 0, -0.9)]:
+			out.append(spot + o)
+	return out
+
+
+func _set_anim(walking: bool) -> void:
+	if walking == _walk_anim or anim == null or _waving > 0.0:
+		return
+	_walk_anim = walking
+	if walking and anim.has_animation("Walk"):
+		anim.get_animation("Walk").loop_mode = Animation.LOOP_LINEAR
+		anim.play("Walk", 0.2)
+	elif not walking:
+		anim.play("Idle_Neutral" if anim.has_animation("Idle_Neutral") else "Idle", 0.25)
+
+
+func _stroll(delta: float) -> void:
+	if not is_here():
+		position = spot
+		_path.clear()
+		return
+	var m := get_parent()
+	var p: Node3D = m.get("player") if m else null
+	if p and Vector2(p.global_position.x - position.x, p.global_position.z - position.z).length() < 1.8:
+		_set_anim(false)
+		look_toward(p.global_position)
+		return
+	if _path.is_empty():
+		_set_anim(false)
+		_pause -= delta
+		if _pause > 0.0:
+			return
+		_pause = _rng.randf_range(7.0, 15.0)
+		var pts := _route_points()
+		var goal: Vector3 = spot if Game.minutes > VISIT_TO - 40 else pts[_rng.randi() % pts.size()]
+		var w = m.get("world") if m else null
+		if w:
+			_path = w.find_path(position, goal)
+		else:
+			_path.clear()
+			_path.append(goal)
+		return
+	var to := _path[0] - position
+	to.y = 0
+	if to.length() < 0.06:
+		_path.remove_at(0)
+		return
+	_set_anim(true)
+	position += to.normalized() * minf(to.length(), WALK_SPEED * delta)
+	model.rotation.y = lerp_angle(model.rotation.y, atan2(to.x, to.z), delta * 8.0)
+
+
 func _process(delta: float) -> void:
 	_update_presence()
+	_stroll(delta)
 	if _waving > 0.0:
 		_waving -= delta
 		if _waving <= 0.0 and anim:

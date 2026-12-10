@@ -21,6 +21,14 @@ var field_node: Node3D
 var _parcels: Node3D
 var _parcel_nodes := {} # parcel id -> Node3D (crop cover + blocker + price label)
 var _fence: Node3D
+## Fence post tops (world space), for the birds to sit on.
+var fence_posts: Array = []
+## Life beyond the fence (see CountrysideLife): the pond, the railway, the village, the mailbox.
+var pond_center := Vector3.INF
+var track_z := 0.0
+var road_z_world := 0.0
+var village_houses: Array = [] # world positions
+var mailbox_pos := Vector3.INF
 var _decor: Node3D
 var _decor_queued := false
 ## The fields for sale share a few materials so the seasons can recolour them in one go.
@@ -691,6 +699,7 @@ func refresh_fence() -> void:
 					posts["%.2f,%.2f" % [e.x, e.z]] = e
 	var wood := FarmPieces.mat("a8754a")
 	var rail := FarmPieces.mat("c08a58")
+	fence_posts = posts.values()
 	_multi(_fence, _box_mesh(Vector3(0.1, 0.62, 0.1), wood), posts.values().map(func(p): return p + Vector3(0, 0.31, 0)))
 	var rx: Array = []
 	var rz: Array = []
@@ -926,7 +935,7 @@ func _build_countryside() -> void:
 	var half := size * 0.5
 	var hx := Game.tile_world(Game.LANE_X, 0).x
 	# A pond in the north-east corner.
-	var pc := Vector3(half + 3.0, 0, -half - 3.0)
+	var pc := Vector3(half + 3.0, 0, -half - 2.3)
 	var water := StandardMaterial3D.new()
 	water.albedo_color = Color("6fb3c4")
 	water.roughness = 0.05
@@ -941,6 +950,41 @@ func _build_countryside() -> void:
 	var lane_x := hx
 	var road_z := Game.tile_world(0, ROAD_ROW).z
 	_build_country_road(cs, lane_x, road_z)
+	pond_center = pc
+	road_z_world = road_z
+	# A railway along the far north edge (a little train goes by now and then).
+	track_z = -half - RING + 0.55
+	var total := float(size + RING * 2)
+	var rail := FarmPieces.mat("8a8d93", 0.4)
+	var sleeper := FarmPieces.mat("6b4a32", 0.9)
+	FarmPieces._box(cs, Vector3(total, 0.03, 0.9), Vector3(0, 0.015, track_z), FarmPieces.mat("a99a86", 0.95))
+	for dz in [-0.22, 0.22]:
+		FarmPieces._box(cs, Vector3(total, 0.05, 0.05), Vector3(0, 0.07, track_z + dz), rail)
+	var sl: Array = []
+	var x := -total * 0.5
+	while x < total * 0.5:
+		sl.append(Vector3(x, 0.035, track_z))
+		x += 0.35
+	_multi(cs, _box_mesh(Vector3(0.12, 0.04, 0.7), sleeper), sl)
+	# A little village across the road to the south-east, chimneys and all.
+	village_houses = []
+	for k in 3:
+		var vp := Vector3(lane_x + 4.5 + k * 3.6, 0, road_z + 2.2 + (k % 2) * 0.3)
+		var vh := FarmPieces.house([1, 2, 1][k])
+		for b in vh.find_children("*", "StaticBody3D", true, false):
+			b.queue_free()
+		vh.scale = Vector3.ONE * 0.62
+		vh.position = vp
+		vh.rotation.y = PI
+		if k == 1:
+			FarmPieces.apply_paint(vh, Game.WALL_HEX.cottage, "b9a3d6")
+		cs.add_child(vh)
+		village_houses.append(vp)
+	# Your mailbox, just outside the gate.
+	mailbox_pos = Game.tile_world(Game.LANE_X, Game.GATE.y + 1) + Vector3(0.62, 0, 0.1)
+	FarmPieces._box(cs, Vector3(0.07, 0.7, 0.07), mailbox_pos + Vector3(0, 0.35, 0), FarmPieces.mat("8a5a36"))
+	FarmPieces._box(cs, Vector3(0.18, 0.16, 0.3), mailbox_pos + Vector3(0, 0.76, 0), FarmPieces.mat("c4483e", 0.5))
+	FarmPieces._box(cs, Vector3(0.02, 0.1, 0.05), mailbox_pos + Vector3(0.1, 0.86, -0.08), FarmPieces.mat("f0d37a"))
 	# Trees scattered around the outer edge, thicker towards the rim.
 	for i in range(-RING, size + RING):
 		for j in range(-RING, size + RING):
@@ -955,6 +999,10 @@ func _build_countryside() -> void:
 				continue # keep the country road clear
 			if absf(p.x - lane_x) < 3.0 and p.z > half:
 				continue # and the corner where the lane meets it
+			if absf(p.z - track_z) < 1.0:
+				continue # the railway
+			if village_houses.any(func(v): return (v as Vector3).distance_to(p) < 1.9):
+				continue # the village
 			var rim := mini(mini(i + RING, j + RING), mini(size + RING - 1 - i, size + RING - 1 - j))
 			if rng.randf() > (0.34 if rim <= 1 else 0.1):
 				continue
@@ -1399,7 +1447,9 @@ func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
 	return {"rect": rect, "trough": parts.trough, "trough_stand": parts.trough_stand,
 		"feeder": parts.feeder, "feeder_stand": parts.feeder_stand, "eggs": eggs, "coop": coop_c,
 		"avoid": avoid, "gate_in": Game.tile_world(gi.x, gi.y), "gate_out": Game.tile_world(go.x, go.y),
-		"key": str(int(pen.get("id", 0)))}
+		"key": str(int(pen.get("id", 0))),
+		# Where they go in for the night: the coop's front, or the barn / stable door.
+		"home": eggs if eggs != Vector3.INF else (Game.tile_world(parts.doors[0][0].x, parts.doors[0][0].y) if not parts.doors.is_empty() else Vector3.INF)}
 
 
 # ---------- walking grid (pathfinding for the farmer) ----------

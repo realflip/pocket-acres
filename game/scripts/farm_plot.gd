@@ -444,6 +444,7 @@ func _refresh(t: Vector2i) -> void:
 		if dry >= DRY_DAYS - 1:
 			_tint(model, Color("c9ad6a"))
 	root.add_child(model)
+	model.add_to_group("sway_crop")
 	d["model"] = model
 	# How far along it is: a little bar over the plant (orange: needs water today; red: wilting).
 	if Settings.crop_bars and d.crop != "withered" and not is_ripe(t):
@@ -540,6 +541,9 @@ func _pop_crop(d: Dictionary) -> void:
 	m.get_parent().remove_child(m)
 	add_child(m)
 	m.global_transform = gp
+	m.remove_from_group("sway_crop")
+	Vfx.sparkle(self, m.global_position + Vector3(0, 0.3, 0), Color("fff3b0"), 10)
+	Vfx.leaves(self, m.global_position + Vector3(0, 0.15, 0))
 	var tw := create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	tw.tween_property(m, "position:y", m.position.y + 0.7, 0.25)
 	tw.parallel().tween_property(m, "scale", m.scale * 1.4, 0.25)

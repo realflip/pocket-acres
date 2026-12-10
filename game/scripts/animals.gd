@@ -24,6 +24,10 @@ var EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0, 
 	Vector3(5.6, 0, 3.0), Vector3(5.25, 0, 3.8), Vector3(5.65, 0, 3.85)]
 ## True on a blank farm: the trough base and feeder are part of the pen the player built.
 var _placed := false
+## Where the animals go in for the night (INF: they lie down where they are).
+var HOME := Vector3.INF
+## The farmer (hens scatter when you run past; hungry cows follow you).
+var player: Node3D
 ## Which pen this is (Game.pen_state key); the starter farm's one pen is "0".
 var pen_key := "0"
 
@@ -35,6 +39,7 @@ func configure(spec: Dictionary) -> void:
 		return
 	_placed = true
 	pen_key = str(spec.get("key", "0"))
+	HOME = spec.get("home", Vector3.INF)
 	PEN = spec.rect
 	TROUGH = spec.trough
 	TROUGH_STAND = spec.trough_stand
@@ -71,6 +76,9 @@ class Critter:
 	var speed := 0.5
 	var bubble: Sprite3D
 	var t := 0.0
+	var asleep := false
+	var flee := 0.0
+	var follow_t := 0.0
 
 
 ## False on a blank-canvas farm with no animals yet (no pen, trough or feeder to show).
@@ -116,6 +124,9 @@ func _ready() -> void:
 			c.model = _build_chicken(id.hash() % 3 == 0)
 			c.speed = 0.7
 		c.node.add_child(c.model)
+		if int(Game.animals[id].get("baby", 0)) > 0:
+			c.model.scale *= 0.55
+			c.speed *= 1.2
 		c.node.position = _random_spot()
 		c.wait = _rng.randf_range(0.0, 2.0)
 		c.bubble = _make_bubble()
@@ -466,6 +477,92 @@ func _random_spot() -> Vector3:
 var _voice_t := 8.0
 
 
+## Bedtime 21:00 to 5:30.
+func _night() -> bool:
+	var h := Game.hour()
+	return h >= 21.0 or h < 5.5
+
+
+func _home_for(c: Critter) -> Vector3:
+	if HOME != Vector3.INF:
+		return HOME
+	if not _placed and c.kind in ["chicken", "duck"]:
+		return COOP_EGGS # the starter farm's coop
+	return Vector3.INF
+
+
+## Night: walk home and go in (or lie down); morning: come back out.
+func _update_sleep(c: Critter, delta: float) -> bool:
+	if _night():
+		var home := _home_for(c)
+		if c.asleep:
+			return true
+		if home == Vector3.INF:
+			# Lie down where they stand.
+			c.asleep = true
+			c.model.rotation.z = 0.0
+			c.model.position.y = -0.05
+			c.model.scale = c.model.scale * Vector3(1.0, 0.8, 1.0)
+			_play(c, "Idle_Headlow")
+			c.bubble.texture = load("res://ui/icons/moon.png")
+			c.bubble.visible = true
+			return true
+		var to := home - c.node.position
+		to.y = 0
+		if to.length() < 0.15:
+			c.asleep = true
+			c.node.visible = false
+			return true
+		var step := minf(to.length(), c.speed * delta)
+		c.node.position += to.normalized() * step
+		c.node.rotation.y = lerp_angle(c.node.rotation.y, atan2(to.x, to.z), 8.0 * delta)
+		_play(c, "Walk")
+		return true
+	if c.asleep:
+		c.asleep = false
+		if not c.node.visible:
+			c.node.visible = true
+			c.node.position = _random_spot() # out and about (not on the egg spot)
+		else:
+			c.model.position.y = 0.0
+			c.model.scale = c.model.scale / Vector3(1.0, 0.8, 1.0)
+		c.target = _random_spot()
+		c.wait = 0.0
+		refresh()
+	return false
+
+
+## Hens and ducks dash away from a running farmer; hungry cows and sheep come to you.
+func _react(c: Critter, delta: float) -> void:
+	if player == null or not player.visible:
+		return
+	var pp := player.global_position
+	var away := c.node.position - pp
+	away.y = 0
+	var d := away.length()
+	if c.kind in ["chicken", "duck"]:
+		var fast: bool = player.velocity.length() > 3.5
+		if d < (1.1 if fast else 0.55) and c.flee <= 0.0:
+			c.flee = 0.7
+			var dir := away.normalized() if d > 0.01 else Vector3(1, 0, 0)
+			var goal := c.node.position + dir * 1.3
+			goal.x = clampf(goal.x, PEN.position.x, PEN.end.x)
+			goal.z = clampf(goal.z, PEN.position.y, PEN.end.y)
+			c.target = goal
+			c.wait = 0.0
+			_play(c, "Walk")
+			if _rng.randf() < 0.5:
+				Sfx.play("cluck", -10.0, 0.2)
+	elif c.kind in ["cow", "sheep", "horse"] and int(Game.pen(pen_key).hay) == 0 and in_pen(pp) and d < 3.5:
+		c.follow_t -= delta
+		if c.follow_t <= 0.0:
+			c.follow_t = 1.0
+			if d > 1.0:
+				c.target = pp + away.normalized() * 0.9
+				c.wait = 0.0
+				_play(c, "Walk")
+
+
 func _process(delta: float) -> void:
 	_marker_t += delta
 	# Now and then someone in the pen says something.
@@ -479,6 +576,13 @@ func _process(delta: float) -> void:
 	for id in critters:
 		var c: Critter = critters[id]
 		c.t += delta
+		if not c.node.visible and not c.asleep:
+			continue # being ridden
+		if _update_sleep(c, delta):
+			continue
+		_react(c, delta)
+		if c.flee > 0.0:
+			c.flee -= delta
 		if c.wait > 0.0:
 			c.wait -= delta
 			if c.kind == "chicken":
@@ -500,7 +604,7 @@ func _process(delta: float) -> void:
 			_play(c, "Eating" if _rng.randf() < 0.5 else "Idle")
 			c.model.position.y = 0.0
 			continue
-		var step := minf(d, c.speed * delta)
+		var step := minf(d, c.speed * (3.0 if c.flee > 0.0 else 1.0) * delta)
 		c.node.position += to / d * step
 		c.node.rotation.y = lerp_angle(c.node.rotation.y, atan2(to.x, to.z), 8.0 * delta)
 		if c.kind == "chicken":
@@ -562,6 +666,8 @@ func refresh() -> void:
 	var st: Dictionary = Game.pen(pen_key)
 	for id in critters:
 		var c: Critter = critters[id]
+		if c.asleep:
+			continue
 		var a: Dictionary = Game.animals[id]
 		var icon := ""
 		if a.product_ready and Game.product_of(c.kind) != "":

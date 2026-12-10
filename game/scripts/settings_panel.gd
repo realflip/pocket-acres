@@ -61,6 +61,16 @@ func _ready() -> void:
 		Sfx.play("select", -4.0))
 	cbr.add_child(cb)
 	buttons["crop_bars"] = cb
+	var mbr := _row(body, "sun", "Miniature blur")
+	var mb := UiKit.button("On" if Settings.miniature else "Off", "tan", 19)
+	mb.custom_minimum_size = Vector2(96, 46)
+	mb.tooltip_text = "A soft blur at the edges, like a tiny model farm"
+	mb.pressed.connect(func():
+		Settings.set_value("miniature", not Settings.miniature)
+		mb.text = "On" if Settings.miniature else "Off"
+		Sfx.play("select", -4.0))
+	mbr.add_child(mb)
+	buttons["miniature"] = mb
 
 	if in_game:
 		body.add_child(_section("Farm"))
@@ -84,6 +94,11 @@ func _ready() -> void:
 		var note := UiKit.label("Crops grow faster in shorter seasons.", 16, UiKit.MUTED, false)
 		body.add_child(note)
 		_look_rows(body)
+		var prow := _row(body, "heart", "Farm pet")
+		var pg := HBoxContainer.new()
+		pg.add_theme_constant_override("separation", 6)
+		prow.add_child(pg)
+		_fill_pet(pg)
 
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
@@ -159,6 +174,20 @@ func _fill_look(og: HBoxContainer, gg: HBoxContainer) -> void:
 			_fill_look(og, gg))
 		gg.add_child(b)
 		buttons["gender_" + g] = b
+
+
+func _fill_pet(pg: HBoxContainer) -> void:
+	for c in pg.get_children():
+		c.queue_free()
+	for k in ["dog", "cat", "none"]:
+		var b := UiKit.button(k.capitalize(), "green" if Game.pet.get("kind") == k else "tan", 17)
+		b.custom_minimum_size = Vector2(86, 44)
+		b.pressed.connect(func():
+			Game.set_pet(k)
+			Sfx.play("select", -4.0)
+			_fill_pet(pg))
+		pg.add_child(b)
+		buttons["pet_" + k] = b
 
 
 const ChibiNames := {"a": "Sprout", "b": "Haru", "c": "Mochi", "d": "Pip"}

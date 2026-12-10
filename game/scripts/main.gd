@@ -34,6 +34,9 @@ const TouchScript := preload("res://scripts/touch_controls.gd")
 const TutorialScript := preload("res://scripts/tutorial.gd")
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 const WorldSeasonScript := preload("res://scripts/world_season.gd")
+const AmbienceScript := preload("res://scripts/ambience.gd")
+const PetScript := preload("res://scripts/pet.gd")
+const CountrysideScript := preload("res://scripts/countryside_life.gd")
 const BlankWorldScript := preload("res://scripts/blank_world.gd")
 const BuildModeScript := preload("res://scripts/build_mode.gd")
 const LONG_PRESS := 0.45 # seconds to hold a finger still to start a multi-select
@@ -82,6 +85,9 @@ var hana: Node3D
 var title_layer: CanvasLayer
 var _title_t := 0.0
 var sun: DirectionalLight3D
+var ambience: Node3D
+var pet: Node3D = null
+var countryside: Node3D = null
 var env: Environment
 
 var _target := Vector2i(-1, -1) # keyboard target (in front of farmer)
@@ -199,6 +205,17 @@ func _ready() -> void:
 	season_fx.name = "SeasonFX"
 	add_child(season_fx)
 	season_fx.setup(farm, camera)
+	ambience = AmbienceScript.new()
+	ambience.name = "Ambience"
+	add_child(ambience)
+	ambience.setup(self)
+	_make_pet()
+	Game.pet_changed.connect(_make_pet)
+	if world:
+		countryside = CountrysideScript.new()
+		countryside.name = "CountrysideLife"
+		add_child(countryside)
+		countryside.setup(self)
 	if world:
 		world.props_added.connect(func(): season_fx.adopt(world))
 	tutorial = TutorialScript.new()
@@ -333,6 +350,7 @@ func _make_animals() -> void:
 			var h := AnimalsScript.new()
 			h.name = "Animals%d" % int(q.id)
 			h.configure(world.pen_spec(q))
+			h.player = player
 			add_child(h)
 			herds.append(h)
 		_animal_sig = _pen_signature()
@@ -341,6 +359,7 @@ func _make_animals() -> void:
 		h.name = "Animals"
 		if Game.is_blank():
 			h.pen_key = "none"
+		h.player = player
 		add_child(h)
 		herds.append(h)
 	animals = herds[0]
@@ -348,6 +367,31 @@ func _make_animals() -> void:
 
 func _pen_signature() -> String:
 	return JSON.stringify([Game.pens(), Game.layout.get("pieces", []), Game.layout.get("house", {})])
+
+
+var _birth_rng := RandomNumberGenerator.new()
+
+
+## Your dog or cat (Game.pet; "none" for no pet).
+func _make_pet() -> void:
+	if pet:
+		pet.queue_free()
+		pet = null
+	var k := str(Game.pet.get("kind", "none"))
+	if k == "none":
+		return
+	pet = PetScript.new()
+	pet.name = "Pet"
+	add_child(pet)
+	pet.setup(self, k)
+
+
+## Rebuild every pen's animals (new arrivals, babies).
+func rebuild_herds() -> void:
+	for old in herds:
+		remove_child(old)
+		old.queue_free()
+	_make_animals()
 
 
 ## The Animals node an animal lives in (the first one if it isn't anywhere).
@@ -903,8 +947,20 @@ func _tile_fx(t: Vector2i, act: String) -> void:
 			Vfx.dust(self, c, 8, Color("9aa3ad"))
 
 
+var _harvest_burst := 0
+var _harvest_at := 0
+
+
 func _on_harvested(t: Vector2i, item: String) -> void:
 	Vfx.float_text(self, plot.tile_center(t), "+1 " + Game.item_name(item))
+	# A big harvest makes the farmer happy (a little hop once the work's done).
+	var now := Time.get_ticks_msec()
+	_harvest_burst = (_harvest_burst + 1) if now - _harvest_at < 4000 else 1
+	_harvest_at = now
+	if _harvest_burst == 6 and player.chibi:
+		get_tree().create_timer(0.8).timeout.connect(func():
+			if player.chibi:
+				player.chibi.emote("happy", true))
 
 
 func _refresh_markers() -> void:
@@ -1079,6 +1135,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 		return {"kind": "barrow", "id": ""}
 	if hana.hit(p):
 		return {"kind": "hana", "id": ""}
+	if pet and pet.hit(p) and not truck.hit(p):
+		return {"kind": "pet", "id": ""}
 	var a: String = _herd_animal_at(p)
 	if a != "":
 		return {"kind": "animal", "id": a}
@@ -1122,6 +1180,8 @@ func _thing_prompt(t: Dictionary) -> String:
 	match t.kind:
 		"hana":
 			return "Talk to Hana"
+		"pet":
+			return "Pat %s" % str(Game.pet.get("name", "your pet"))
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
 			var hearts := "%d/5 hearts" % Game.hearts_of(t.id)
@@ -1243,6 +1303,7 @@ func _slot_key(item: String) -> String:
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
 		"hana": return hana.position
+		"pet": return pet.position if pet else player.global_position
 		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
 		"water": return herd_by_key(t.get("pen", "0")).TROUGH_STAND
@@ -1264,6 +1325,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return hana.TALK_RANGE
+		"pet": return 0.7
 		"animal": return {"cow": 0.85, "sheep": 0.75, "horse": 0.9}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85
 		"water": return 0.7
@@ -1358,6 +1420,13 @@ func _do_interact(t: Dictionary) -> void:
 		repair_piece(_piece_by_id(t.id))
 		return
 	match t.kind:
+		"pet":
+			if pet:
+				player.do_action(pet.position)
+				pet.pat()
+				Sfx.play("pet", -3.0)
+				Game.toast.emit("%s %s" % [str(Game.pet.get("name", "")), "wags happily" if Game.pet.get("kind") == "dog" else "purrs"], "heart")
+			return
 		"hana":
 			open_dialogue()
 			return
@@ -1630,10 +1699,13 @@ func sleep(passed_out: bool) -> void:
 	await hud.fade_to(1.0, "", 0.8)
 	var dried: int = plot.grow_day()
 	var report := Game.animals_overnight()
+	var births: Array = Game.animal_births(_birth_rng)
 	Game.start_next_day()
 	Game.clock_running = false
 	var new_season := Game.day_of_season() == 1
 	var morning: Dictionary = plot.morning_update(new_season)
+	if not births.is_empty():
+		rebuild_herds()
 	refresh_herds()
 	var repairs := 0
 	var arrived := 0
@@ -1657,6 +1729,10 @@ func sleep(passed_out: bool) -> void:
 	await get_tree().create_timer(1.6 if new_season else 0.9).timeout
 	Sfx.play("morning")
 	await hud.fade_to(0.0, title, 0.8)
+	for b in births:
+		Game.toast.emit("%s had a %s! Say hello to %s" % [b.parent, Game.BABY_WORD.get(b.kind, "baby"), b.name], "heart")
+	for nm in report.get("grown", []):
+		Game.toast.emit("%s is all grown up!" % nm, "heart")
 	if report.get("silo", 0) > 0:
 		Game.toast.emit("The silo topped up the feeder with %d hay (%d left)" % [report.silo, Game.silo_hay], "hay")
 	if morning.get("sprinkled", 0) > 0:
@@ -1743,10 +1819,12 @@ func _build_environment() -> void:
 ## Sun colour/height/brightness follow the clock: morning -> noon -> golden hour -> night.
 const LIGHT_KEYS := [
 	# hour, sun color, sun energy, ambient color, ambient energy, sun elevation
-	[5.0, Color("ffb27a"), 0.6, Color("b9b3e0"), 0.45, 0.25],
-	[8.0, Color("fff0d6"), 1.5, Color("fff1dc"), 0.55, 0.9],
+	[5.0, Color("ffa06a"), 0.6, Color("b9b3e0"), 0.45, 0.25],
+	[6.5, Color("ffc58a"), 1.15, Color("ffe0c4"), 0.5, 0.5], # golden morning
+	[9.0, Color("fff0d6"), 1.5, Color("fff1dc"), 0.55, 0.9],
 	[16.0, Color("fff0d6"), 1.5, Color("fff1dc"), 0.55, 0.9],
-	[18.5, Color("ffa860"), 1.1, Color("e8c4b0"), 0.5, 0.35],
+	[17.5, Color("ffd08a"), 1.4, Color("ffe6c8"), 0.55, 0.6], # golden hour
+	[18.7, Color("ff9a5a"), 1.05, Color("efc0a8"), 0.5, 0.35],
 	[20.0, Color("8f86d0"), 0.35, Color("7f7ab8"), 0.4, 0.3],
 	[26.0, Color("6d68b0"), 0.25, Color("5d5a96"), 0.35, 0.3],
 ]

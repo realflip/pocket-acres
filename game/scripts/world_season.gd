@@ -146,7 +146,8 @@ func _apply_season(s: String) -> void:
 		var m: ShaderMaterial = FarmLook._table[r]
 		var a: Color = _roof_orig[r][0]
 		var b: Color = _roof_orig[r][1]
-		var snow := 0.75 if s == "winter" else 0.0
+		# Snow builds up over the first days of winter.
+		var snow := 0.75 * clampf(float(Game.day_of_season()) / 3.0, 0.34, 1.0) if s == "winter" else 0.0
 		m.set_shader_parameter("color_a", a.lerp(Color("e9eef3"), snow))
 		m.set_shader_parameter("color_b", b.lerp(Color("ffffff"), snow))
 	for prefix in _deco:

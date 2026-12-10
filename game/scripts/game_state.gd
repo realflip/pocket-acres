@@ -349,6 +349,10 @@ var look := {"outfit": "a", "gender": "m"}
 ## Picked on the title screen for the next new farm.
 var next_look := {}
 signal look_changed
+## Your farm pet: {"kind": "dog" | "cat" | "none", "name"}.
+var pet := {"kind": "dog", "name": "Biscuit"}
+signal pet_changed
+const PET_NAMES := {"dog": "Biscuit", "cat": "Miso"}
 var truck_kind := "pickup"
 ## Your vehicle's colour (index into VEHICLE_PAINTS; 0 = as it came).
 var truck_paint := 0
@@ -544,6 +548,58 @@ static func piece_herd(p: Dictionary, with_incoming := true) -> Dictionary:
 		for kind in p.get("inc_others", {}):
 			out[kind] = int(out.get(kind, 0)) + int(p.inc_others[kind])
 	return out
+
+
+## Now and then a well-fed pair has a baby overnight (if the building and the pen have room).
+## Babies grow up in BABY_DAYS days; until then they don't lay or give milk.
+const BABY_DAYS := 5
+const BABY_CHANCE := 0.12
+const BABY_WORD := {"chicken": "chick", "duck": "duckling", "cow": "calf", "sheep": "lamb", "horse": "foal"}
+
+
+func animal_births(rng: RandomNumberGenerator) -> Array:
+	var births := []
+	if farm_mode == "blank":
+		for p in layout.get("pieces", []):
+			if not p.kind in HOMES or not piece_done(p) or piece_pen_key(p) == "":
+				continue
+			var h := piece_herd(p, false)
+			for kind in h:
+				if int(h[kind]) < 2 or rng.randf() > BABY_CHANCE:
+					continue
+				if piece_residents(p) >= piece_room(p) or not pen_space_for(p, kind):
+					continue
+				var parents := animals.keys().filter(func(id): return animals[id].kind == kind and home_piece(id) == p and animals[id].fed and int(animals[id].get("baby", 0)) == 0)
+				if parents.size() < 2:
+					continue
+				var before := animals.keys()
+				if HOME_BASE.get(p.kind, "") == kind:
+					p.extra = int(p.get("extra", 0)) + 1
+				else:
+					if not p.has("others"):
+						p["others"] = {}
+					p.others[kind] = int(p.others.get(kind, 0)) + 1
+				sync_blank_animals()
+				for id in animals:
+					if not id in before:
+						animals[id]["baby"] = BABY_DAYS
+						births.append({"id": id, "kind": kind, "name": animals[id].name, "parent": animals[parents[0]].name})
+				break # one a night per building
+	else:
+		if animals.size() < 10:
+			for kind in ["cow", "chicken"]:
+				var parents := animals.keys().filter(func(id): return animals[id].kind == kind and animals[id].fed and int(animals[id].get("baby", 0)) == 0)
+				if parents.size() < 2 or rng.randf() > BABY_CHANCE:
+					continue
+				var names: Array = COW_NAMES if kind == "cow" else HEN_NAMES
+				var n := 0
+				while animals.has("%s_baby%d" % [kind, n]):
+					n += 1
+				var id := "%s_baby%d" % [kind, n]
+				animals[id] = {"kind": kind, "name": names[(n + 5) % names.size()], "hearts": 10, "fed": true, "petted": false, "product_ready": false, "baby": BABY_DAYS}
+				births.append({"id": id, "kind": kind, "name": animals[id].name, "parent": animals[parents[0]].name})
+				break
+	return births
 
 
 ## Fill a pen's hay feeder from what you're carrying (hay first, then wheat). Returns units added.
@@ -823,6 +879,17 @@ func animals_overnight() -> Dictionary:
 			st.water = int(st.water) - 1
 		if not drank:
 			report.thirsty += 1
+		if int(a.get("baby", 0)) > 0:
+			a.baby = int(a.baby) - 1
+			if int(a.baby) <= 0:
+				a.erase("baby")
+				if not report.has("grown"):
+					report["grown"] = []
+				report.grown.append(str(a.name))
+			else:
+				a.fed = ate and drank
+				a.petted = false
+				continue
 		if ate and drank:
 			a.fed = true
 			report.fed += 1
@@ -1170,6 +1237,11 @@ func buy_vehicle(kind: String, paint := 0) -> bool:
 	truck_capacity = int(VEHICLES[kind].cap)
 	cargo_changed.emit()
 	return true
+
+
+func set_pet(kind: String) -> void:
+	pet = {"kind": kind, "name": PET_NAMES.get(kind, "")}
+	pet_changed.emit()
 
 
 func set_look(outfit: String, gender: String) -> void:
@@ -1605,7 +1677,7 @@ func _pen_state_out() -> Dictionary:
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
-		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "tractor": tractor,
+		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
 		"hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
@@ -1647,6 +1719,8 @@ func load_game() -> Dictionary:
 	truck_paint = int(data.get("truck_paint", 0))
 	var lk: Dictionary = data.get("look", {})
 	look = {"outfit": str(lk.get("outfit", "a")), "gender": str(lk.get("gender", "m"))}
+	var pt: Dictionary = data.get("pet", {"kind": "dog", "name": PET_NAMES.dog})
+	pet = {"kind": str(pt.get("kind", "dog")), "name": str(pt.get("name", PET_NAMES.get(str(pt.get("kind", "dog")), "")))}
 	tractor = data.get("tractor", {})
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))
@@ -1664,8 +1738,14 @@ func load_game() -> Dictionary:
 		sync_blank_animals()
 	var saved_animals: Dictionary = data.get("animals", {})
 	for id in saved_animals:
+		if not animals.has(id) and farm_mode != "blank" and str(id).contains("_baby") and RANCH.has(str(saved_animals[id].get("kind", ""))):
+			animals[id] = {"kind": str(saved_animals[id].kind), "name": str(saved_animals[id].get("name", "")), "hearts": 10, "fed": false, "petted": false, "product_ready": false}
 		if animals.has(id):
 			var a: Dictionary = saved_animals[id]
+			if a.has("baby"):
+				animals[id]["baby"] = int(a.baby)
+			if a.has("grow"):
+				animals[id]["grow"] = int(a.grow)
 			animals[id].hearts = int(a.get("hearts", 10))
 			animals[id].fed = bool(a.get("fed", false))
 			animals[id].petted = bool(a.get("petted", false))
@@ -1742,6 +1822,7 @@ func reset_all(mode: String = "starter") -> void:
 	truck_kind = "pickup"
 	truck_paint = 0
 	look = next_look.duplicate() if not next_look.is_empty() else {"outfit": "a", "gender": "m"}
+	pet = {"kind": "dog", "name": PET_NAMES.dog}
 	tractor = {}
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}

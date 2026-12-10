@@ -16,6 +16,8 @@ var fullscreen := false
 var touch_mode := "auto"
 var game_speed := 1.0
 var crop_bars := true
+## The miniature look: a soft blur near the top and bottom of the screen.
+var miniature := true
 
 
 func _enter_tree() -> void:
@@ -41,6 +43,7 @@ func _load() -> void:
 	touch_mode = c.get_value("controls", "touch_mode", touch_mode)
 	game_speed = float(c.get_value("game", "speed", game_speed))
 	crop_bars = bool(c.get_value("game", "crop_bars", crop_bars))
+	miniature = bool(c.get_value("display", "miniature", miniature))
 
 
 func save() -> void:
@@ -53,6 +56,7 @@ func save() -> void:
 	c.set_value("controls", "touch_mode", touch_mode)
 	c.set_value("game", "speed", game_speed)
 	c.set_value("game", "crop_bars", crop_bars)
+	c.set_value("display", "miniature", miniature)
 	c.save(PATH)
 
 

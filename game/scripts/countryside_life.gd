@@ -1,0 +1,258 @@
+extends Node3D
+## Life beyond your fence (blank-canvas farms): villagers strolling along the country road,
+## the mail carrier coming up the lane to your mailbox each morning, a little train on the
+## far railway now and then, and someone out fishing in a rowboat on the pond.
+
+const ChibiScript := preload("res://scripts/chibi.gd")
+
+var main: Node3D
+var world: Node3D
+var _rng := RandomNumberGenerator.new()
+var _t := 0.0
+var _walkers: Array[Dictionary] = []
+var _next_walker := 6.0
+var _mail: Dictionary = {}
+var _mail_day := -1
+var _train: Node3D
+var _train_x := 99.0
+var _next_train := 25.0
+var _train_smoke: CPUParticles3D
+var _boat: Node3D
+var _boat_t := 0.0
+
+
+func setup(m: Node3D) -> void:
+	main = m
+	world = m.world
+	_rng.randomize()
+	_make_train()
+	_make_boat()
+
+
+func _daytime() -> bool:
+	var h := Game.hour()
+	return h >= 7.0 and h < 19.5
+
+
+func _calm() -> bool:
+	return not Game.weather in ["storm"]
+
+
+# ---------- people ----------
+func _person(outfit: String, gender: String, scale_by := 0.55) -> Node3D:
+	var c := ChibiScript.new()
+	c.setup(outfit, gender)
+	c.scale = Vector3.ONE * scale_by
+	c.state = "Walk"
+	add_child(c)
+	return c
+
+
+func _road_points(from_east: bool) -> Array[Vector3]:
+	var z: float = world.road_z_world + _rng.randf_range(-0.25, 0.25)
+	var edge := float(Game.LAND_SIZE) * 0.5 + 5.5
+	var out: Array[Vector3] = []
+	out.append(Vector3(edge if from_east else -edge, 0, z))
+	out.append(Vector3(-edge if from_east else edge, 0, z))
+	return out
+
+
+func _spawn_walker() -> void:
+	var pts := _road_points(_rng.randf() < 0.5)
+	var n := _person(["a", "b", "c", "d"][_rng.randi() % 4], "m" if _rng.randf() < 0.5 else "f")
+	n.position = pts[0]
+	_walkers.append({"node": n, "path": [pts[1]], "speed": _rng.randf_range(0.7, 1.0), "wait": 0.0})
+
+
+func _update_walkers(delta: float) -> void:
+	_next_walker -= delta
+	if _next_walker <= 0.0:
+		_next_walker = _rng.randf_range(25.0, 55.0)
+		if _daytime() and _calm() and _walkers.size() < 3:
+			_spawn_walker()
+	for w in _walkers.duplicate():
+		if _step(w, delta):
+			(w.node as Node3D).queue_free()
+			_walkers.erase(w)
+
+
+## Move a person along their path. Returns true when they've reached the end.
+func _step(w: Dictionary, delta: float) -> bool:
+	var n: Node3D = w.node
+	if float(w.wait) > 0.0:
+		w.wait = float(w.wait) - delta
+		n.state = "Idle"
+		return false
+	var path: Array = w.path
+	if path.is_empty():
+		return true
+	var to: Vector3 = (path[0] as Vector3) - n.position
+	to.y = 0
+	if to.length() < 0.05:
+		path.remove_at(0)
+		if w.has("pause_at") and path.size() == int(w.pause_at):
+			w.wait = 3.0
+			w.erase("pause_at")
+			if w.has("on_pause"):
+				(w.on_pause as Callable).call()
+		return path.is_empty()
+	n.state = "Walk"
+	n.position += to.normalized() * minf(to.length(), float(w.speed) * delta)
+	n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), delta * 8.0)
+	return false
+
+
+## Each morning around ten the mail carrier walks up the lane to your mailbox and back.
+func _update_mail(delta: float) -> void:
+	if _mail.is_empty():
+		if _mail_day != Game.day and Game.minutes >= 10 * 60 and Game.minutes < 12 * 60 and world.mailbox_pos != Vector3.INF:
+			_mail_day = Game.day
+			var pts := _road_points(true)
+			var lane := Vector3(Game.tile_world(Game.LANE_X, 0).x, 0, world.road_z_world - 0.3)
+			var box: Vector3 = world.mailbox_pos + Vector3(-0.35, 0, 0.2)
+			var n := _person("a", "f" if Game.day % 2 == 0 else "m", 0.56)
+			# A satchel, so you can tell it's the mail.
+			var bag := MeshInstance3D.new()
+			var bm := BoxMesh.new()
+			bm.size = Vector3(0.22, 0.24, 0.1)
+			bag.mesh = bm
+			var m := StandardMaterial3D.new()
+			m.albedo_color = Color("3f6fb0")
+			bag.material_override = m
+			bag.position = Vector3(0.28, 0.55, 0)
+			n.add_child(bag)
+			n.position = pts[0]
+			var hello := func() -> void:
+				var p: Node3D = main.player
+				if p and p.global_position.distance_to(box) < 9.0:
+					Game.toast.emit("The mail carrier waves hello", "heart")
+			_mail = {"node": n, "path": [lane, box, lane, pts[0]], "speed": 1.1, "wait": 0.0, "pause_at": 2, "on_pause": hello}
+		return
+	if _step(_mail, delta):
+		(_mail.node as Node3D).queue_free()
+		_mail = {}
+
+
+# ---------- the train ----------
+func _make_train() -> void:
+	_train = Node3D.new()
+	_train.name = "Train"
+	add_child(_train)
+	var red := FarmPieces.mat("c4483e", 0.5)
+	var dark := FarmPieces.mat("2a2624", 0.6)
+	var cream := FarmPieces.mat("f4efe6", 0.6)
+	var green := FarmPieces.mat("4f8a5a", 0.6)
+	var glass := FarmPieces.mat("9fd3e8", 0.15)
+	# Engine (front is +X): boiler, cab, chimney, wheels.
+	FarmPieces._cyl(_train, 0.22, 0.22, 0.8, Vector3(0.3, 0.38, 0), red).rotation.z = PI / 2.0
+	FarmPieces._box(_train, Vector3(0.45, 0.55, 0.5), Vector3(-0.25, 0.45, 0), red)
+	FarmPieces._box(_train, Vector3(0.5, 0.06, 0.56), Vector3(-0.25, 0.75, 0), dark)
+	FarmPieces._box(_train, Vector3(0.3, 0.2, 0.52), Vector3(-0.25, 0.56, 0), glass)
+	FarmPieces._cyl(_train, 0.06, 0.08, 0.22, Vector3(0.55, 0.68, 0), dark)
+	FarmPieces._box(_train, Vector3(1.25, 0.1, 0.5), Vector3(0.05, 0.16, 0), dark)
+	var smoke_at := Marker3D.new()
+	smoke_at.position = Vector3(0.55, 0.8, 0)
+	_train.add_child(smoke_at)
+	_train_smoke = CPUParticles3D.new()
+	_train_smoke.amount = 18
+	_train_smoke.lifetime = 2.0
+	var sm := SphereMesh.new()
+	sm.radius = 0.1
+	sm.height = 0.2
+	_train_smoke.mesh = sm
+	var mm := StandardMaterial3D.new()
+	mm.albedo_color = Color(0.95, 0.95, 0.97, 0.6)
+	mm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mm.vertex_color_use_as_albedo = true
+	_train_smoke.material_override = mm
+	_train_smoke.direction = Vector3(0, 1, 0)
+	_train_smoke.initial_velocity_min = 0.6
+	_train_smoke.initial_velocity_max = 0.9
+	_train_smoke.gravity = Vector3(-0.6, 0.1, 0)
+	var g := Gradient.new()
+	g.set_color(0, Color(1, 1, 1, 0.8))
+	g.set_color(1, Color(1, 1, 1, 0))
+	_train_smoke.color_ramp = g
+	_train_smoke.local_coords = false
+	smoke_at.add_child(_train_smoke)
+	# Two carriages.
+	for k in 2:
+		var cx := -1.05 - k * 1.05
+		FarmPieces._box(_train, Vector3(0.95, 0.45, 0.48), Vector3(cx, 0.45, 0), green if k == 0 else cream)
+		FarmPieces._box(_train, Vector3(1.0, 0.06, 0.54), Vector3(cx, 0.7, 0), dark)
+		for wx in [-0.25, 0.0, 0.25]:
+			FarmPieces._box(_train, Vector3(0.16, 0.14, 0.5), Vector3(cx + wx, 0.52, 0), glass)
+		FarmPieces._box(_train, Vector3(0.95, 0.1, 0.44), Vector3(cx, 0.16, 0), dark)
+	for wx in [0.45, 0.1, -0.25, -0.8, -1.3, -1.85, -2.35]:
+		for sz in [-0.24, 0.24]:
+			var w := FarmPieces._cyl(_train, 0.09, 0.09, 0.05, Vector3(wx, 0.1, sz), dark)
+			w.rotation.x = PI / 2.0
+	_train.visible = false
+
+
+func _update_train(delta: float) -> void:
+	var edge := float(Game.LAND_SIZE) * 0.5 + 9.0
+	if _train.visible:
+		_train_x += 2.4 * delta
+		_train.position = Vector3(_train_x, 0.05, world.track_z)
+		_train_smoke.emitting = true
+		if _train_x > edge:
+			_train.visible = false
+			_train_smoke.emitting = false
+		return
+	_next_train -= delta
+	if _next_train <= 0.0:
+		_next_train = _rng.randf_range(70.0, 140.0)
+		if Game.hour() >= 6.0 and Game.hour() < 22.0:
+			_train_x = -edge
+			_train.visible = true
+			Sfx.play("truck", -20.0, 0.1)
+
+
+# ---------- the boat ----------
+func _make_boat() -> void:
+	if world.pond_center == Vector3.INF:
+		return
+	_boat = Node3D.new()
+	_boat.name = "Rowboat"
+	add_child(_boat)
+	var wood := FarmPieces.mat("a8754a", 0.8)
+	var dark := FarmPieces.mat("7a4e2e", 0.8)
+	FarmPieces._box(_boat, Vector3(0.62, 0.12, 0.3), Vector3(0, 0.06, 0), wood)
+	FarmPieces._box(_boat, Vector3(0.62, 0.05, 0.04), Vector3(0, 0.13, 0.15), dark)
+	FarmPieces._box(_boat, Vector3(0.62, 0.05, 0.04), Vector3(0, 0.13, -0.15), dark)
+	FarmPieces._box(_boat, Vector3(0.06, 0.04, 0.28), Vector3(-0.05, 0.13, 0), dark)
+	var fisher := ChibiScript.new()
+	fisher.setup("b", "m")
+	fisher.scale = Vector3.ONE * 0.33
+	fisher.position = Vector3(-0.08, 0.04, 0)
+	fisher.rotation.y = PI / 2.0
+	fisher.riding = true
+	_boat.add_child(fisher)
+	var rod := FarmPieces._cyl(_boat, 0.006, 0.008, 0.6, Vector3(0.12, 0.35, 0.05), dark)
+	rod.rotation.z = -0.9
+
+
+func _update_boat(delta: float) -> void:
+	if _boat == null:
+		return
+	_boat.visible = _daytime() and Game.season() != "winter" and not Game.weather in ["rain", "storm"]
+	_boat_t += delta * 0.08
+	var c: Vector3 = world.pond_center
+	var p := c + Vector3(cos(_boat_t) * 0.75, 0.02 + sin(_t * 1.6) * 0.01, sin(_boat_t) * 0.45)
+	var d := p - _boat.position
+	_boat.position = p
+	if d.length() > 0.0001:
+		_boat.rotation.y = atan2(-d.z, d.x)
+	_boat.rotation.z = sin(_t * 1.3) * 0.04
+
+
+func _process(delta: float) -> void:
+	if world == null:
+		return
+	_t += delta
+	_update_walkers(delta)
+	_update_mail(delta)
+	_update_train(delta)
+	_update_boat(delta)

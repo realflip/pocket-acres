@@ -975,6 +975,7 @@ func _run_build() -> void:
 	await _test_playtest_fixes(b)
 	await _test_playtest2(b)
 	await _test_chibi()
+	await _test_ambience()
 
 	# Season length setting.
 	var s0 := Game.season()
@@ -2198,6 +2199,139 @@ func _test_chibi() -> void:
 	await _shot("c_chibi_stretch")
 	main.camera.target = p
 	_log("chibi walk/swing/stretch done, classic back: %s" % [true])
+
+
+## The farm feels alive: clouds, butterflies, birds, smoke, lit windows, puddles, fireflies,
+## petals / leaves, a snowman, the miniature blur.
+func _test_ambience() -> void:
+	var a = main.ambience
+	var d0 := Game.day
+	var m0 := Game.minutes
+	var w0 := Game.weather
+	Game.day = 3 # spring
+	Game.minutes = 11 * 60
+	Game.weather = "sunny"
+	a._on_new_day(Game.day)
+	for b in a._birds:
+		b.t = 0.0
+	await _frames(60)
+	var bf: int = a._butterflies.filter(func(x): return x.node.visible).size()
+	var birds: int = a._birds.filter(func(x): return x.state == "perched").size()
+	var clouds: int = a._clouds.filter(func(x): return x.visible).size()
+	_log("alive day: butterflies=%d birds perched=%d clouds=%d petals=%s smoke=%d sway=%d blur=%s" % [bf, birds, clouds, a._petals.emitting, a._smoke.size(), a._swayers.size(), a._attrs.dof_blur_far_enabled])
+	_focus(main.player.global_position, 9.0)
+	await _frames(20)
+	await _shot("d_alive_spring_day")
+	# Walk toward a perched bird: it flies off.
+	for b in a._birds:
+		if b.state == "perched":
+			main.player.global_position = Vector3(b.node.position.x + 0.5, 0.05, b.node.position.z + 0.5)
+			break
+	await _frames(10)
+	_log("bird flew: %s" % [a._birds.any(func(x): return x.state == "flying")])
+	# Dusk: lit windows and chimney smoke.
+	Game.minutes = 19 * 60
+	await _frames(30)
+	_log("dusk: window glow=%.2f smoke on=%s" % [a._window_mats[0].emission_energy_multiplier if not a._window_mats.is_empty() else -1.0, a._smoke.values().any(func(p): return p.emitting)])
+	_focus(main.world.door_point() if main.world else Vector3.ZERO, 6.0)
+	await _frames(20)
+	await _shot("d_alive_dusk")
+	# Rain: puddles. Summer night: fireflies. Autumn: leaves. Winter: snowman.
+	Game.weather = "rain"
+	Game.minutes = 10 * 60
+	await _frames(10)
+	_log("rain puddles=%d" % a._puddles.filter(func(x): return x.visible).size())
+	await _shot("d_alive_puddles")
+	Game.weather = "sunny"
+	Game.day = Game.season_days + 3
+	Game.minutes = 21 * 60 + 30
+	a._on_new_day(Game.day)
+	await _frames(30)
+	_log("summer night fireflies=%d" % a._fireflies.filter(func(x): return x.node.visible).size())
+	_focus(main.player.global_position, 7.0)
+	await _shot("d_alive_fireflies")
+	Game.day = Game.season_days * 2 + 3
+	Game.minutes = 11 * 60
+	a._on_new_day(Game.day)
+	await _frames(20)
+	_log("autumn leaves=%s" % a._leaves.emitting)
+	await _shot("d_alive_autumn")
+	Game.day = Game.season_days * 3 + 3
+	a._on_new_day(Game.day)
+	await _frames(20)
+	_log("winter snowman=%s at %s" % [a.has_snowman(), a._snowman.position if a.has_snowman() else Vector3.ZERO])
+	if a.has_snowman():
+		_focus(a._snowman.position, 5.0)
+		await _frames(20)
+		await _shot("d_alive_snowman")
+	Game.day = d0
+	Game.minutes = m0
+	Game.weather = w0
+	a._on_new_day(Game.day)
+	main.camera.target = main.player
+	await _frames(5)
+	# The farm pet follows you, and naps on the porch at night.
+	_log("pet: %s %s exists=%s" % [Game.pet.kind, Game.pet.name, main.pet != null])
+	if main.pet:
+		var p0: Vector3 = main.pet.position
+		main.player.global_position = main.pet.position + Vector3(3.0, 0.05, 0)
+		await _frames(60)
+		_log("pet followed: moved %.2f, now %.2f from you" % [main.pet.position.distance_to(p0), Vector2(main.pet.position.x - main.player.global_position.x, main.pet.position.z - main.player.global_position.z).length()])
+		_focus(main.player.global_position, 4.0)
+		await _frames(10)
+		await _shot("d_alive_pet")
+		main._do_interact({"kind": "pet", "id": ""})
+		Game.set_pet("cat")
+		await _frames(5)
+		_log("cat now: %s" % [main.pet != null and main.pet.kind == "cat"])
+	# Animals: bedtime, and now and then a baby.
+	Game.minutes = 22 * 60
+	await _frames(240)
+	var asleep := 0
+	var total := 0
+	for h in main.herds:
+		for id in h.critters:
+			total += 1
+			if h.critters[id].asleep:
+				asleep += 1
+	_log("night: %d of %d animals asleep or in" % [asleep, total])
+	Game.minutes = 8 * 60
+	await _frames(10)
+	for id in Game.animals:
+		Game.animals[id].fed = true
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var births: Array = []
+	for k in 80:
+		births = Game.animal_births(rng)
+		if not births.is_empty():
+			break
+	main.rebuild_herds()
+	await _frames(5)
+	_log("births: %s" % [births])
+	Game.minutes = m0
+	# Beyond the fence: Hana strolls, villagers on the road, the mail, the train, the boat.
+	var cl = main.countryside
+	if cl:
+		Game.minutes = 10 * 60 + 5
+		cl._next_walker = 0.0
+		cl._next_train = 0.0
+		var h0: Vector3 = main.hana.position
+		main.hana._pause = 0.0
+		main.player.global_position = Game.tile_world(3, 3) + Vector3(0, 0.05, 0)
+		await _frames(150)
+		_log("beyond: walkers=%d mail=%s train=%s boat=%s hana moved=%.2f village=%d" % [cl._walkers.size(), not cl._mail.is_empty(), cl._train.visible, cl._boat != null and cl._boat.visible, main.hana.position.distance_to(h0), main.world.village_houses.size()])
+		_focus(Vector3(4.0, 0, 13.5), 9.0)
+		await _frames(20)
+		await _shot("d_alive_village_road")
+		_focus(Vector3(cl._train.position.x if cl._train.visible else 0.0, 0, main.world.track_z), 9.0)
+		await _frames(10)
+		await _shot("d_alive_train")
+		_focus(main.world.pond_center, 5.0)
+		await _frames(10)
+		await _shot("d_alive_boat")
+		main.camera.target = main.player
+		Game.minutes = m0
 
 
 func _test_playtest2(b) -> void:
