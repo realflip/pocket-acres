@@ -108,7 +108,7 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 3c-9 | Play-test fixes | Clicking the door asks "Go to bed?" first. The market's shop side is tabs (Seed stall, Hardware, Machine depot, Animal ranch). Growing crops show a progress bar (green: watered today; orange: needs water; red: wilting), and hovering a crop says how many days are left. A growing crop left dry wilts and dies after 3 dry nights in a row (ripe crops don't mind; rain and sprinklers count). Settings: game speed 1× / 1.5× / 2× (everything runs faster), crop bars on/off. Pen tool: R moves the gate to another free side. Decor shows a see-through ghost where it'll go. Building sites take materials a bit at a time: click to drop off what you have; each session needs its share (also for house upgrades); taking a site down gives back what wasn't built with. Click the selected hotbar slot (or its number key) again to put the tool away: clicks then just walk (and pick ripe crops) | ✅ done |
 | 3c-10 | Play-test 2 (part 1) | Build mode: letters no longer pick tools (WASD pans); number keys pick toolbar groups; the panel shows coins, lumber, stone, glass and energy. One home per farm: the Cabin tool moves it. A 3-day forecast sits beside the clock. The greenhouse's walls and roof hide while you're inside. Blank farms: watering takes water from the can (20 / 30 / 40 by level), filled at a well; Well building (20 stone, 1 session); the old well can't be broken up until you've built one | ✅ done |
 | 3c-11 | More fields, more pens | Up to 6 fields (each 2×2 to 16 tiles): drag on open ground for a new one; corners resize and the middle moves the one you grab; Erase takes one up (you keep at least one). Up to 6 pens (300 coins each, 3×3 to 42 tiles), each with its own gate, trough and feeder; the silo tops up every feeder. One animal building per pen: coop (hens and ducks), barn (cows and sheep, against the pen) or stable (horses, against the pen; no longer free-standing). A pen holds its size in "tiles" of animals: hen or duck 1, sheep 2, cow 3, horse 4; the ranch won't sell past that, and a pen can't shrink below what its animals need. Erase takes up an empty pen (half back). Each pen's animals stay in it. Older saves: the one field and pen become the first of each; 2×2 buildings facing north or west now have their door outside them | ✅ done |
-| 3b-x | Farm expansion (deferred) | The 12 fields for sale around your starting land already cover "buy more ground". Growing the diorama past 24 × 24 touches the slab, the fence, the countryside and pathfinding, so it waits for a design call: is the ring enough, or should strips be added beyond it? | ⏸ needs a decision |
+| 3b-x | Farm expansion | Decided 2026-12-09: the land stays at most 24 × 24 (a bigger lot loses the diorama feel). The 12 parcels for sale are the expansion | ✅ decided: no |
 | 6+ | Content & polish | Shop/upgrades, building placement, festivals | |
 
 ## Seasons & crops
@@ -155,6 +155,22 @@ The living catalog (prices, unlocks, 3a/3b/3c slices, your ideas) is on the whit
 - **Tools**: better hoe / watering can that work several tiles at once and use less energy.
 - **Field**: buy more plots to farm.
 - **Animals**: buy more cows/hens, coop and barn upgrades.
+
+## Out of scope (for now)
+Combat, mining, multiplayer, romance, crafting trees, a second map.
+
+## Decisions (2026-12-09)
+- **Land size:** stays at most 24 × 24, for the diorama feel.
+- **Farmer look:** move to a chibi farmer. Four rendered options (A Sprout, B Haru, C Mochi, D Pip) are in renders/chibi; waiting on the pick.
+- **Vehicle colours:** choose the colour when you buy a vehicle. (The pickup's body is one flat-colour material, so recolouring it is easy after all.)
+- **Music:** the placeholder loops stay; music is the last thing to improve.
+- **Business model:** one-time purchase, with DLC later.
+- **Phase 4:** the walkable market is parked as possible DLC.
+- **Phase 5 (art pass):** the priority is a finished look and a farm that feels alive (ideas being discussed).
+
+## Open questions
+- Which chibi farmer (A–D, or a mix)?
+- What "alive" features go into phase 5, and in what order?
 
 ## Out of scope (for now)
 Combat, mining, multiplayer, romance, crafting trees, a second map.
