@@ -237,8 +237,14 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			d.watered = Game.is_wet() # rain keeps fresh soil wet too
 			Game.chore_event("till")
 		"water":
+			if Game.can_needs_water() and Game.can_water <= 0:
+				Game.toast.emit("Your watering can is empty: fill it at a well", "can")
+				return ""
 			if not free and not Game.use_energy(Game.tool_energy("can")):
 				return ""
+			if Game.can_needs_water():
+				Game.can_water -= 1
+				Game.hotbar_changed.emit(Game.selected_slot)
 			d.watered = true
 			if d.crop != "":
 				Game.chore_event("water")

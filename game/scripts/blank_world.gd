@@ -1371,7 +1371,7 @@ func _build_nav() -> void:
 				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
 			continue
 		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66),
-			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
+			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1], b[2])
 	var parts := pen_parts()
@@ -1632,6 +1632,7 @@ static func _piece_model(kind: String) -> Node3D:
 		"greenhouse": return FarmPieces.greenhouse()
 		"preserves": return FarmPieces.preserves()
 		"stable": return FarmPieces.stable()
+		"well": return FarmPieces.well()
 		"mill": return FarmPieces.mill()
 		"press": return FarmPieces.press()
 	return FarmPieces.barn()

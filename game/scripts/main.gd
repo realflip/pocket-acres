@@ -506,6 +506,7 @@ func _process(delta: float) -> void:
 	_process_jobs(delta)
 	if player.ride and ride_kind == "tractor":
 		_tractor_work()
+	_greenhouse_see_through()
 	_update_target()
 
 
@@ -1036,6 +1037,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "silo", "id": pc.id}
 		if not pc.is_empty() and Game.MACHINES.has(pc.kind):
 			return {"kind": "machine", "id": pc.id}
+		if not pc.is_empty() and pc.kind == "well":
+			return {"kind": "well", "id": pc.id}
 		if not pc.is_empty() and pc.get("repair", false):
 			return {"kind": "repair", "id": pc.id}
 		# The house itself (not its doorstep, which means "go to bed").
@@ -1089,6 +1092,8 @@ func _thing_prompt(t: Dictionary) -> String:
 					carry_some = carry_some or Game.count(id) > 0
 				txt += ")" + ("  · drop off materials" if carry_some else "")
 			return txt
+		"well":
+			return "Well  · fill the watering can (%d/%d)" % [Game.can_water, Game.can_capacity()]
 		"machine":
 			var pm := _piece_by_id(t.id)
 			if pm.is_empty():
@@ -1133,6 +1138,8 @@ func _thing_prompt(t: Dictionary) -> String:
 			if pr.is_empty():
 				return ""
 			var c: Dictionary = Game.CLEARING[pr.kind]
+			if pr.kind == "well" and Game.can_needs_water() and Game.selected_item() != c.tool:
+				return "Well  · fill the watering can (%d/%d)" % [Game.can_water, Game.can_capacity()]
 			if Game.selected_item() == c.tool:
 				return "%s %s" % [c.verb, c.name]
 			return "%s: use the %s (%s)" % [str(c.name).capitalize(), Game.item_name(c.tool), _slot_key(c.tool)]
@@ -1176,7 +1183,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 			return house_door
 		"tractor":
 			return tractor_node.position if tractor_node else player.global_position
-		"site", "shed", "repair", "home", "silo", "machine":
+		"site", "shed", "repair", "home", "silo", "machine", "well":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
@@ -1195,7 +1202,7 @@ func _interact_range(t: Dictionary) -> float:
 			return SLEEP_RANGE
 		"tractor":
 			return 1.05
-		"site", "shed", "repair", "home", "silo", "machine":
+		"site", "shed", "repair", "home", "silo", "machine", "well":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
@@ -1252,6 +1259,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "machine":
 		use_machine(_piece_by_id(t.id))
+		return
+	if t.kind == "well":
+		fill_can_at(world.piece_center(_piece_by_id(t.id)))
 		return
 	if t.kind == "home":
 		open_home(_piece_by_id(t.id))
@@ -1687,6 +1697,12 @@ func _swing_at_prop(t: Dictionary) -> void:
 		return
 	var c: Dictionary = Game.CLEARING[p.kind]
 	var tool: String = c.tool
+	if p.kind == "well" and Game.selected_item() != tool:
+		fill_can_at(Game.tile_world(p.x, p.z))
+		return
+	if p.kind == "well" and Game.built_wells() == 0:
+		Game.toast.emit("That's your only well: build another one (Build mode → Buildings) before you break this up", "can")
+		return
 	if Game.selected_item() != tool:
 		Sfx.play("error", -6.0)
 		Game.toast.emit("That needs the %s (%s)" % [Game.item_name(tool).to_lower(), _slot_key(tool)], tool)
@@ -1802,6 +1818,35 @@ func main_season_adopt() -> void:
 
 
 # ---------- storage shed & upkeep ----------
+## Fill the watering can at a well.
+func fill_can_at(pos: Vector3) -> void:
+	if not Game.can_needs_water():
+		return
+	if Game.can_water >= Game.can_capacity():
+		Game.toast.emit("Your watering can is full (%d)" % Game.can_water, "can")
+		return
+	player.do_action(pos)
+	Sfx.play("water", 0.0)
+	Vfx.splash(self, pos + Vector3(0, 0.3, 0))
+	Game.refill_can()
+	Game.advance_minutes(5)
+	Game.toast.emit("Filled the watering can: %d waterings" % Game.can_water, "can")
+
+
+## While you're inside the greenhouse its walls and roof go away, so you can see the beds.
+func _greenhouse_see_through() -> void:
+	if world == null:
+		return
+	var gh: Dictionary = Game.done_piece("greenhouse")
+	if gh.is_empty() or not world._piece_nodes.has(int(gh.id)):
+		return
+	var up: Node3D = world._piece_nodes[int(gh.id)].get_node_or_null("Upper")
+	if up == null:
+		return
+	var d: Vector3 = (player.global_position - world.piece_center(gh)).rotated(Vector3.UP, -float(gh.rot))
+	up.visible = not (absf(d.x) < 1.95 and absf(d.z) < 2.1)
+
+
 # ---------- machines ----------
 func use_machine(p: Dictionary) -> void:
 	if p.is_empty():

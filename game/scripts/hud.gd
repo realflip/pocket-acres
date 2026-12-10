@@ -151,6 +151,22 @@ func _build_clock(root: Control) -> void:
 	v.add_child(day_label)
 	time_label = _label("6:00 AM", 22, BROWN, false)
 	v.add_child(time_label)
+	# 3-day forecast, beside the clock.
+	var fp := _panel(16)
+	fp.position = Vector2(250, 30)
+	root.add_child(fp)
+	attach_tip(fp, func():
+		var names: Array[String] = []
+		for w in Game.forecast():
+			names.append(Game.WEATHER_NAMES.get(w, w))
+		return ["Forecast", "Tomorrow: %s. Then %s, then %s." % names, "Rain waters your crops for you (not in the greenhouse)."])
+	var fv := VBoxContainer.new()
+	fv.add_theme_constant_override("separation", 0)
+	fp.add_child(fv)
+	fv.add_child(_label("NEXT 3 DAYS", 13, Color("a0714a")))
+	_forecast_row = HBoxContainer.new()
+	_forecast_row.add_theme_constant_override("separation", 6)
+	fv.add_child(_forecast_row)
 
 
 func _build_status(root: Control) -> void:
@@ -385,7 +401,34 @@ func _build_fade(root: Control) -> void:
 
 
 # ---------- updates ----------
+var _forecast_row: HBoxContainer
+var _forecast_key := ""
+
+
+func _update_forecast() -> void:
+	if _forecast_row == null:
+		return
+	var f: Array = Game.forecast()
+	var key := "%d%s" % [Game.day, f]
+	if key == _forecast_key:
+		return
+	_forecast_key = key
+	for c in _forecast_row.get_children():
+		c.queue_free()
+	for k in f.size():
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", -2)
+		var ic := _icon({"sunny": "sun", "cloudy": "cloudy", "rain": "rain", "storm": "storm", "snow": "snow"}.get(f[k], "sun"), 34)
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		cell.add_child(ic)
+		var l := _label(["Tmrw", "Day %d" % Game.day_of_season(Game.day + 2), "Day %d" % Game.day_of_season(Game.day + 3)][k], 13, BROWN, false)
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cell.add_child(l)
+		_forecast_row.add_child(cell)
+
+
 func _update_clock() -> void:
+	_update_forecast()
 	day_label.text = "Day %d" % Game.day_of_season()
 	season_label.text = "%s · YEAR %d" % [Game.season().to_upper(), Game.year()]
 	time_label.text = Game.time_text()

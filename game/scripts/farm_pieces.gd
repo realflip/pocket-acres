@@ -452,33 +452,37 @@ static func greenhouse() -> Node3D:
 	bed.position = Vector3(-1.5, 0.0, -1.5)
 	root.add_child(bed)
 	var h := 1.35
+	# Everything above knee height lives under "Upper", so it can fade away while you work inside.
+	var upper := Node3D.new()
+	upper.name = "Upper"
+	root.add_child(upper)
 	# Walls: glass panes between white posts; the door gap at the front.
 	for w in GREENHOUSE_WALLS:
 		var c: Vector3 = w[0]
 		var half: Vector2 = w[1]
-		_box(root, Vector3(half.x * 2.0, h, half.y * 2.0 - 0.1), c + Vector3(0, 0.12 + h * 0.5, 0), glass)
-		_box(root, Vector3(half.x * 2.0 + 0.04, 0.06, half.y * 2.0), c + Vector3(0, 0.12 + h, 0), frame)
+		_box(upper, Vector3(half.x * 2.0, h, half.y * 2.0 - 0.1), c + Vector3(0, 0.12 + h * 0.5, 0), glass)
+		_box(upper, Vector3(half.x * 2.0 + 0.04, 0.06, half.y * 2.0), c + Vector3(0, 0.12 + h, 0), frame)
 		_box(root, Vector3(half.x * 2.0 + 0.04, 0.08, half.y * 2.0), c + Vector3(0, 0.16, 0), frame)
 	for x in [-1.95, -0.95, 0.0, 0.95, 1.95]:
 		for z in [-1.95, 1.95]:
 			if z > 0 and absf(x) < 0.4:
 				continue
-			_box(root, Vector3(0.07, h, 0.07), Vector3(x, 0.12 + h * 0.5, z), frame)
+			_box(upper, Vector3(0.07, h, 0.07), Vector3(x, 0.12 + h * 0.5, z), frame)
 	for z in [-0.95, 0.0, 0.95]:
 		for x in [-1.95, 1.95]:
-			_box(root, Vector3(0.07, h, 0.07), Vector3(x, 0.12 + h * 0.5, z), frame)
+			_box(upper, Vector3(0.07, h, 0.07), Vector3(x, 0.12 + h * 0.5, z), frame)
 	for x in [-0.45, 0.45]:
-		_box(root, Vector3(0.09, h + 0.05, 0.09), Vector3(x, 0.12 + h * 0.5, 1.95), frame)
-	_box(root, Vector3(0.99, 0.09, 0.09), Vector3(0, 0.12 + h, 1.95), frame)
+		_box(upper, Vector3(0.09, h + 0.05, 0.09), Vector3(x, 0.12 + h * 0.5, 1.95), frame)
+	_box(upper, Vector3(0.99, 0.09, 0.09), Vector3(0, 0.12 + h, 1.95), frame)
 	# Gabled glass roof, ridge front to back.
 	var top := 0.12 + h
 	for s in [-1, 1]:
-		var r := _box(root, Vector3(2.16, 0.03, 4.08), Vector3(s * 1.0, top + 0.38, 0), glass)
+		var r := _box(upper, Vector3(2.16, 0.03, 4.08), Vector3(s * 1.0, top + 0.38, 0), glass)
 		r.rotation.z = -s * 0.38
 		for z in [-2.0, -1.0, 0.0, 1.0, 2.0]:
-			var rb := _box(root, Vector3(2.16, 0.05, 0.06), Vector3(s * 1.0, top + 0.4, z), frame)
+			var rb := _box(upper, Vector3(2.16, 0.05, 0.06), Vector3(s * 1.0, top + 0.4, z), frame)
 			rb.rotation.z = -s * 0.38
-	_box(root, Vector3(0.1, 0.1, 4.12), Vector3(0, top + 0.78, 0), frame)
+	_box(upper, Vector3(0.1, 0.1, 4.12), Vector3(0, top + 0.78, 0), frame)
 	# Gable ends: triangles of glass.
 	for z in [-1.98, 1.98]:
 		var tri := MeshInstance3D.new()
@@ -487,7 +491,7 @@ static func greenhouse() -> Node3D:
 		tri.mesh = pm
 		tri.material_override = glass
 		tri.position = Vector3(0, top + 0.39, z)
-		root.add_child(tri)
+		upper.add_child(tri)
 	# A few pots and a watering can by the door.
 	for k in 3:
 		_cyl(root, 0.08, 0.06, 0.13, Vector3(-1.75 + k * 0.17, 0.19, 1.72), mat("b8643c"))

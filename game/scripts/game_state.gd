@@ -219,6 +219,8 @@ const PIECES := {
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
 	"stable": {"name": "Stable", "size": 2, "cost": {"lumber": 50, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Room for 2 horses (from the animal ranch); they graze in your pen and you can ride them."},
+	"well": {"name": "Well", "size": 1, "cost": {"stone": 20}, "sessions": 1, "animals": {},
+		"rule": "Anywhere on your land: fill your watering can at it. Build one near your fields."},
 	"greenhouse": {"name": "Greenhouse", "size": 4, "cost": {"lumber": 60, "stone": 40, "glass": 20}, "sessions": 6,
 		"animals": {}, "rule": "Anywhere on your land. Any crop grows inside in any season, winter too. Unlocks in autumn of your first year."},
 	"silo": {"name": "Silo", "size": 2, "cost": {"lumber": 30, "stone": 40}, "sessions": 3,
@@ -294,6 +296,9 @@ const ROOM := {"coop": [4, 8], "barn": [2, 4], "stable": [2]}
 const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
+## The watering can holds this much water (one tile each): plain, copper, iron. On blank-canvas
+## farms you fill it at a well; sprinklers need no carrying.
+const CAN_CAP := [20, 30, 40]
 ## The house: cabin -> cottage -> farmhouse, built in sessions like the other buildings
 ## (same 3 x 3 footprint). The cottage has room for a bigger bed; the farmhouse adds a bedroom.
 const HOUSES := [
@@ -351,6 +356,7 @@ var season_days := DAYS_PER_SEASON
 var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
 var barrow_tray := false
 var big_bed := false
+var can_water := 20
 var kitchen := false
 ## Shipping log: everything you've sold at the market, what it earned, milestones reached.
 var shipped := {} # item -> count
@@ -464,6 +470,29 @@ func buy_big_bed() -> bool:
 	big_bed = true
 	energy_changed.emit(energy, max_energy())
 	return true
+
+
+# ---------- water ----------
+## Does watering use water from the can? (Blank-canvas farms: their wells are where it comes from.)
+func can_needs_water() -> bool:
+	return is_blank()
+
+
+func can_capacity() -> int:
+	return int(CAN_CAP[clampi(tool_level("can"), 0, CAN_CAP.size() - 1)])
+
+
+## Fill the can to the top. Returns how much went in.
+func refill_can() -> int:
+	var n := can_capacity() - can_water
+	can_water = can_capacity()
+	hotbar_changed.emit(selected_slot)
+	return n
+
+
+## Is there a well you've built (so the old one can go)?
+func built_wells() -> int:
+	return layout.get("pieces", []).filter(func(p): return p.kind == "well" and piece_done(p)).size()
 
 
 func barrow_capacity() -> int:
@@ -701,6 +730,15 @@ func roll_weather(d: int) -> String:
 			return "storm"
 		return "rain"
 	return "cloudy" if r < WEATHER_ODDS[s] + 0.15 else "sunny"
+
+
+## The next 3 days' weather, [tomorrow, the day after, the one after]. (The rolls are fixed per
+## day, so the forecast is always right.)
+func forecast() -> Array:
+	var out := [weather_tomorrow if weather_tomorrow != "" else roll_weather(day + 1)]
+	for k in [2, 3]:
+		out.append(roll_weather(day + k))
+	return out
 
 
 func start_next_day() -> void:
@@ -1277,6 +1315,8 @@ func select_slot(i: int) -> void:
 
 func slot_count(i: int) -> int:
 	var id: String = hotbar()[i]
+	if id == "can" and can_needs_water():
+		return can_water # how much water is left
 	return -1 if is_tool(id) else count(id)
 
 
@@ -1340,7 +1380,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "feeder": feeder, "water": water, "barrow": barrow,
-		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"eggs_waiting": eggs_waiting, "hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -1414,6 +1454,7 @@ func load_game() -> Dictionary:
 	tools_up = _int_dict(data.get("tools_up", {}))
 	barrow_tray = bool(data.get("barrow_tray", false))
 	big_bed = bool(data.get("big_bed", false))
+	can_water = int(data.get("can_water", can_capacity()))
 	kitchen = bool(data.get("kitchen", false))
 	shipped = _int_dict(data.get("shipped", {}))
 	earned_total = int(data.get("earned_total", 0))
@@ -1471,6 +1512,7 @@ func reset_all(mode: String = "starter") -> void:
 	tools_up = {}
 	barrow_tray = false
 	big_bed = false
+	can_water = CAN_CAP[0]
 	kitchen = false
 	shipped = {}
 	earned_total = 0

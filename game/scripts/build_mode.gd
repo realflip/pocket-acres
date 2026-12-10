@@ -8,7 +8,7 @@ signal finished
 const FIELD_MAX := 16 # build tiles (= 64 crop tiles) until land upgrades come
 const CLEAR_ENERGY := 4
 var TOOLS: Array = [
-	["house", "cabin", "Cabin", "Place or move your cabin. Its door faces the arrow; R or Rotate turns it."],
+	["house", "cabin", "Cabin", "Your home (you have one): click somewhere else to move it there. Its door faces the arrow; R or Rotate turns it. Grow it into a cottage by clicking it outside Build mode."],
 	["road", "road", "Road", "Paint a dirt road. The truck needs a road from your gate (where the lane comes in, south side) to its stop."],
 	["path", "path", "Path", "Paint stepping-stone paths. Just for looks (and walking)."],
 	["erase", "erase", "Erase", "Remove road and path tiles."],
@@ -18,6 +18,7 @@ var TOOLS: Array = [
 	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk and hay in it. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
 	["greenhouse", "greenhouse", "Greenhouse", "Greenhouse blueprint (4 × 4): anywhere on your land. Build it yourself (%s, %d sessions); any crop grows inside in any season. Unlocks in autumn of your first year. Glass is at the hardware store." % [Game.cost_text(Game.PIECES.greenhouse.cost), Game.PIECES.greenhouse.sessions]],
 	["stable", "stable", "Stable", "Stable blueprint: anywhere on your land. Build it yourself (%s, %d sessions); then buy horses at the animal ranch. They graze in your pen: click one to ride it." % [Game.cost_text(Game.PIECES.stable.cost), Game.PIECES.stable.sessions]],
+	["well", "well", "Well", "Well: anywhere on your land (%s, 1 session). Fill your watering can at it, so build one near your fields." % Game.cost_text(Game.PIECES.well.cost)],
 	["silo", "silo", "Silo", "Silo blueprint: anywhere on your land. Build it yourself (%s, %d sessions). Holds %d hay and tops up the hay feeder every night." % [Game.cost_text(Game.PIECES.silo.cost), Game.PIECES.silo.sessions, Game.SILO_CAP]],
 	["preserves", "preserves", "Preserves jar", "Preserves jar (%d coins, paid when you place it): %s" % [Game.PIECES.preserves.price, Game.PIECES.preserves.rule]],
 	["mill", "mill", "Mill", "Mill (%d coins, paid when you place it): %s" % [Game.PIECES.mill.price, Game.PIECES.mill.rule]],
@@ -41,7 +42,7 @@ const GROUPS := [
 	["roads", "Roads", "road", ["road", "path", "erase"]],
 	["field", "Field", "field", ["field"]],
 	["pen", "Pen", "pen", ["pen"]],
-	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable"]],
+	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable", "well"]],
 	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
 	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "paint", "erase"]],
 	["stop", "Truck stop", "truck_stop", ["stop"]],
@@ -62,7 +63,7 @@ var _moving_id := -1 # a placed building picked up to move
 var _remove_id := -1 # a building Erase will take down on the next click
 var _remove_press := -1
 var _press_n := 0
-const PIECE_MAX := {"coop": 3, "barn": 1, "shed": 1, "silo": 1, "greenhouse": 1, "stable": 1, "preserves": 4, "mill": 1, "press": 2}
+const PIECE_MAX := {"coop": 3, "barn": 1, "shed": 1, "silo": 1, "greenhouse": 1, "stable": 1, "preserves": 4, "mill": 1, "press": 2, "well": 4}
 
 var _layer: CanvasLayer
 var _title: Label
@@ -97,6 +98,8 @@ var _parcel_preview: MeshInstance3D
 
 func _ready() -> void:
 	_build_ui()
+	Game.coins_changed.connect(func(_c): _refresh_res())
+	Game.inventory_changed.connect(_refresh_res)
 	_grid = FarmPieces.grid(Game.LAND_SIZE)
 	_grid.visible = false
 	world.add_child(_grid)
@@ -365,6 +368,15 @@ func select_tool(id: String) -> void:
 	_refresh_ui()
 
 
+## What you have to build with: coins and materials (kept current while you build).
+func _refresh_res() -> void:
+	if _layer == null:
+		return
+	var res: Label = _layer.find_child("Resources", true, false)
+	if res:
+		res.text = "Coins %s  ·  Lumber %d  ·  Stone %d  ·  Glass %d  ·  Energy %d" % [world._fmt(Game.coins), Game.count("lumber"), Game.count("stone"), Game.count("glass"), Game.energy]
+
+
 func _refresh_ui() -> void:
 	var grp := _group_of(tool)
 	# Erase lives in two groups: keep whichever one is open.
@@ -397,9 +409,8 @@ func _refresh_ui() -> void:
 		_title.text = "Build mode"
 		_goals.visible = false
 	_done_btn.disabled = not _can_finish()
-	var res: Label = _layer.find_child("Resources", true, false)
-	res.text = "Lumber %d  ·  Stone %d  ·  Energy %d" % [Game.count("lumber"), Game.count("stone"), Game.energy]
-	_ok_btn.visible = (tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
+	_refresh_res()
+	_ok_btn.visible = (tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"] and _pending != Vector2i(-1, -1)) or (tool == "land" and _pending_parcel >= 0)
 	_cancel_btn.visible = _ok_btn.visible
 	if tool == "land" and _pending_parcel >= 0:
 		var pc: Dictionary = Game.parcels()[_pending_parcel]
@@ -408,7 +419,7 @@ func _refresh_ui() -> void:
 	else:
 		_ok_btn.text = "Place"
 		_ok_btn.disabled = false
-	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] or tool.begins_with("deco_") \
+	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"] or tool.begins_with("deco_") \
 		or (tool == "pen" and not Game.layout.get("pen", {}).is_empty())
 	_update_field_handles()
 
@@ -452,9 +463,11 @@ func handle_input(event: InputEvent) -> void:
 					exit()
 			KEY_B:
 				exit()
-		for i in TOOLS.size():
-			if event.keycode == KEY_1 + i:
-				select_tool(TOOLS[i][0])
+		# Number keys pick a toolbar group (letters are for panning the camera).
+		var gi: int = event.keycode - KEY_1
+		if gi >= 0 and gi < GROUPS.size() and gi < 9:
+			var tools_in: Array = GROUPS[gi][3]
+			select_tool(tool if tool in tools_in else tools_in[0])
 
 
 func _tile_under_mouse() -> Vector2i:
@@ -497,7 +510,7 @@ func _update_hover() -> void:
 		_cursor_mat.albedo_color = Color(0.5, 0.95, 0.5, 0.45) if ok else Color(1.0, 0.4, 0.35, 0.45)
 	if tool == "house" and _pending == Vector2i(-1, -1):
 		_show_house_ghost(t)
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] and _pending == Vector2i(-1, -1):
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"] and _pending == Vector2i(-1, -1):
 		_show_piece_ghost(t)
 	if tool.begins_with("deco_") or tool == "paint":
 		_show_decor_ghost(t)
@@ -564,7 +577,7 @@ func _press(t: Vector2i) -> void:
 				_move_from = t
 			elif _drag_corner < 0 and not _zone().is_empty():
 				_say("Drag a yellow corner to resize your %s, or its middle to move it." % tool)
-		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press":
+		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well":
 			if not Game.on_land(t):
 				return
 			if _moving_id < 0:
@@ -599,7 +612,7 @@ func _drag_to(t: Vector2i) -> void:
 				_show_house_ghost(t)
 		"field", "pen":
 			_show_field_preview(_field_rect_for_drag(t))
-		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press":
+		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well":
 			if main.touch.enabled and Game.on_land(t):
 				_pending = t
 				_show_piece_ghost(t)
@@ -639,7 +652,7 @@ func rotate_house() -> void:
 		_update_hover()
 		Sfx.play("select", -6.0)
 		return
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"]:
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"]:
 		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
 		_show_piece_ghost(_pending if _pending != Vector2i(-1, -1) else _hover)
 		Sfx.play("select", -6.0)
@@ -728,7 +741,7 @@ func _confirm_pending() -> void:
 		return
 	if _pending == Vector2i(-1, -1):
 		return
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"]:
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"]:
 		var why := _piece_problem(tool, _piece_origin(tool, _pending), piece_rot)
 		if why != "":
 			_say(why)
@@ -772,7 +785,7 @@ func _tile_action_ok(t: Vector2i) -> bool:
 		"road", "path":
 			return what in ["", "road", "path"] or (what == "stop" and tool == "road") or _clearable(what)
 		"erase":
-			return what in ["road", "path", "decor", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] or _clearable(what)
+			return what in ["road", "path", "decor", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"] or _clearable(what)
 		"stop":
 			return what == "road" and world.road_route(t).size() > 0
 		"clear":
@@ -834,12 +847,19 @@ func _paint(t: Vector2i) -> void:
 		if what == "stop":
 			_say("Move the truck stop before removing its road.")
 			return
+		if what in Game.PIECES and not world.piece_at(t).is_empty():
+			_take_down(world.piece_at(t))
+			return
+		if what == "well" and Game.built_wells() == 0:
+			_say("That's your only well: build another one first (Buildings → Well).")
+			Sfx.play("error", -6.0)
+			return
 		if _clearable(what):
 			_say(_clear_tiles([t], true))
 			main.layout_changed()
 			_refresh_ui()
 			return
-		if what in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"]:
+		if what in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"]:
 			_take_down(world.piece_at(t))
 			return
 		if roads.has(key):
@@ -1227,7 +1247,7 @@ func _count_kind(kind: String) -> int:
 
 ## Is piece p OK with this pen and these pieces? `ignore` = tiles we don't count as in the way.
 func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) -> String:
-	if p.kind in ["shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"]:
+	if p.kind in ["shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"]:
 		var socc: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)), false)
 		for t in world.piece_tiles(p):
 			if not Game.owned(t):
@@ -1364,7 +1384,8 @@ func _place_piece(t: Vector2i) -> void:
 
 # ---------- clearing what's in the way ----------
 static func _clearable(kind: String) -> bool:
-	return Game.CLEARING.has(kind) and kind != "weed"
+	# The old well stays until you've built another (it's where your water comes from).
+	return Game.CLEARING.has(kind) and kind != "weed" and (kind != "well" or Game.built_wells() > 0 or not Game.can_needs_water())
 
 
 func _rect_tiles(r: Rect2i) -> Array:

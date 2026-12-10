@@ -948,6 +948,7 @@ func _run_build() -> void:
 	await _test_horse(b)
 	await _test_roadster()
 	await _test_playtest_fixes(b)
+	await _test_playtest2(b)
 
 	# Season length setting.
 	var s0 := Game.season()
@@ -2085,6 +2086,72 @@ func _test_playtest_fixes(b) -> void:
 	_log("toggle hoe off: slot=%d item='%s' hud label='%s'" % [Game.selected_slot, Game.selected_item(), main.hud.item_name_label.text])
 	Game.toggle_slot(1)
 	_log("toggle can on: slot=%d item='%s'" % [Game.selected_slot, Game.selected_item()])
+
+
+## Second play test: keys in Build mode, resources line, forecast, greenhouse see-through, wells.
+func _test_playtest2(b) -> void:
+	if not b.active:
+		b.enter()
+	b.select_tool("coop")
+	for k in [KEY_W, KEY_A, KEY_S, KEY_D]:
+		var ev := InputEventKey.new()
+		ev.keycode = k
+		ev.pressed = true
+		b.handle_input(ev)
+	_log("after WASD the tool is still: %s" % b.tool)
+	var ev2 := InputEventKey.new()
+	ev2.keycode = KEY_6
+	ev2.pressed = true
+	b.handle_input(ev2)
+	_log("key 6 -> %s; resources '%s'" % [b.tool, b._layer.find_child("Resources", true, false).text])
+	b.exit()
+	await _frames(3)
+	_log("forecast: %s (tomorrow=%s)" % [Game.forecast(), Game.weather_tomorrow])
+	# Greenhouse: step inside, the upper part hides.
+	var gh: Dictionary = Game.done_piece("greenhouse")
+	if not gh.is_empty():
+		var p0: Vector3 = main.player.global_position
+		main.player.global_position = main.world.piece_center(gh) + Vector3(0, 0.05, 0)
+		await _frames(3)
+		var up: Node3D = main.world._piece_nodes[int(gh.id)].get_node_or_null("Upper")
+		_log("inside the greenhouse: upper visible=%s" % [up.visible if up else "?"])
+		_focus(main.world.piece_center(gh), 5.0)
+		await _frames(20)
+		await _shot("b48_greenhouse_inside")
+		main.camera.target = main.player
+		main.player.global_position = Game.tile_world(12, 14) + Vector3(0, 0.05, 0)
+		await _frames(3)
+		_log("outside again: upper visible=%s" % [up.visible if up else "?"])
+	# Watering uses water from the can; the well fills it.
+	Game.can_water = 1
+	var t := Vector2i(-1, -1)
+	for tt in main.plot.tiles:
+		var d: Dictionary = main.plot.tiles[tt]
+		if d.tilled and not d.watered and d.crop == "" and not main.plot.in_greenhouse(tt):
+			t = tt
+			break
+	var t2 := Vector2i(-1, -1)
+	for tt in main.plot.tiles:
+		var d: Dictionary = main.plot.tiles[tt]
+		if tt != t and d.tilled and not d.watered and d.crop == "" and not main.plot.in_greenhouse(tt):
+			t2 = tt
+			break
+	var a1: String = main.plot.use_item(t, "can", true) if t.x >= 0 else "?"
+	var a2: String = main.plot.use_item(t2, "can", true) if t2.x >= 0 else "?"
+	_log("water with 1 left: first='%s' second='%s' can=%d" % [a1, a2, Game.can_water])
+	var wl: Dictionary = {}
+	for pr in Game.layout.props:
+		if pr.kind == "well":
+			wl = pr
+	if not wl.is_empty():
+		var th: Dictionary = {"kind": "prop", "id": wl.id}
+		Game.select_slot(Game.hotbar().find("can"))
+		_log("well prompt: '%s'" % main._thing_prompt(th))
+		main._swing_at_prop(th)
+		_log("filled: can=%d/%d" % [Game.can_water, Game.can_capacity()])
+		Game.select_slot(Game.hotbar().find("pickaxe"))
+		main._swing_at_prop(th)
+		_log("pickaxe on the only well: still there=%s" % [Game.layout.props.has(wl)])
 
 
 func _wait_walk() -> void:
