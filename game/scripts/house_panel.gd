@@ -29,12 +29,14 @@ func _ready() -> void:
 		var nm := str(nxt.name).to_lower()
 		if work >= 0:
 			lines.append("Building the %s: %d of %d sessions done. Each session takes an hour and %d energy." % [nm, work, int(nxt.sessions), Game.BUILD_ENERGY])
+			var left := Game.site_missing(Game.layout.get("house_site", {}), nxt.cost)
+			if not left.is_empty():
+				lines.append("Still needs %s (you have %s). Bring them a bit at a time: each session needs its share." % [Game.cost_text(left), _have_text(left)])
 			work_btn = UiKit.button("Work on the %s" % nm, "green", 22, "build")
 		else:
 			lines.append("Next: the %s. %s." % [nm, nxt.desc])
-			lines.append("Needs %s (you have %s), then %d build sessions." % [Game.cost_text(nxt.cost), _have_text(nxt.cost), int(nxt.sessions)])
+			lines.append("Needs %s (you have %s), then %d build sessions. You can start with part of it and bring the rest later." % [Game.cost_text(nxt.cost), _have_text(nxt.cost), int(nxt.sessions)])
 			work_btn = UiKit.button("Start the %s" % nm, "green", 22, "build")
-			work_btn.disabled = Game.missing_text(nxt.cost) != ""
 	else:
 		lines.append("It's the finest house in the valley.")
 	if lv >= 2 and not Game.big_bed:

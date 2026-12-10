@@ -5,6 +5,8 @@ signal changed
 
 const PATH := "user://settings.cfg"
 const TOUCH_MODES := ["auto", "on", "off"]
+## Game speed: everything runs faster (walking, the clock, animals), so a day takes less real time.
+const SPEEDS := [1.0, 1.5, 2.0]
 
 var master := 0.8
 var music := 0.6
@@ -12,6 +14,8 @@ var sfx := 0.8
 var ambience := 0.6
 var fullscreen := false
 var touch_mode := "auto"
+var game_speed := 1.0
+var crop_bars := true
 
 
 func _enter_tree() -> void:
@@ -35,6 +39,8 @@ func _load() -> void:
 	ambience = c.get_value("audio", "ambience", ambience)
 	fullscreen = c.get_value("display", "fullscreen", fullscreen)
 	touch_mode = c.get_value("controls", "touch_mode", touch_mode)
+	game_speed = float(c.get_value("game", "speed", game_speed))
+	crop_bars = bool(c.get_value("game", "crop_bars", crop_bars))
 
 
 func save() -> void:
@@ -45,6 +51,8 @@ func save() -> void:
 	c.set_value("audio", "ambience", ambience)
 	c.set_value("display", "fullscreen", fullscreen)
 	c.set_value("controls", "touch_mode", touch_mode)
+	c.set_value("game", "speed", game_speed)
+	c.set_value("game", "crop_bars", crop_bars)
 	c.save(PATH)
 
 
@@ -53,6 +61,10 @@ func apply() -> void:
 	_vol("Music", music)
 	_vol("SFX", sfx)
 	_vol("Ambience", ambience)
+	var testing := false
+	for x in OS.get_cmdline_user_args():
+		testing = testing or x.begins_with("--autotest")
+	Engine.time_scale = 1.0 if testing else game_speed
 	if not OS.has_feature("mobile") and DisplayServer.get_name() != "headless":
 		var want := DisplayServer.WINDOW_MODE_FULLSCREEN if fullscreen else DisplayServer.WINDOW_MODE_WINDOWED
 		if DisplayServer.window_get_mode() != want and not (want == DisplayServer.WINDOW_MODE_WINDOWED and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MAXIMIZED):

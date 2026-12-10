@@ -987,17 +987,24 @@ func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Gam
 	]
 	var best: Array = sides[1]
 	var best_d := INF
-	for sd in sides:
+	var valid: Array = [] # side indices a gate could go on
+	for si in sides.size():
+		var sd: Array = sides[si]
 		var inside: Vector2i = sd[1]
 		var outside: Vector2i = inside + sd[0]
 		if inside == barn_door or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
 			continue
 		if _blocked_by_extra(Game.tile_world(outside.x, outside.y)):
 			continue # e.g. the parked truck is right outside
+		valid.append(si)
 		var d := Game.tile_world(outside.x, outside.y).distance_to(goal)
 		if d < best_d:
 			best_d = d
 			best = sd
+	# You can choose the side in Build mode (Pen tool, R): use it while it's still possible.
+	var want := int(pen.get("gate", -1))
+	if want in valid:
+		best = sides[want]
 	var gate_in: Vector2i = best[1]
 	var taken := [gate_in, barn_door]
 	var ne := Vector2i(r.end.x - 1, r.position.y)
@@ -1022,6 +1029,7 @@ func pen_parts(pen: Dictionary = Game.layout.get("pen", {}), pieces: Array = Gam
 	var fc := Game.tile_world(feeder_t.x, feeder_t.y)
 	return {
 		"rect": r, "gate_dir": best[0], "gate_in": gate_in, "gate_out": gate_in + best[0],
+		"gate_side": sides.find(best), "gate_sides": valid,
 		"barn_door": barn_door, "barn_out": barn_out,
 		"trough_tile": trough_t, "trough": tc + Vector3(0, 0, tn * 0.22), "trough_stand": tc + Vector3(0, 0, -tn * 0.42),
 		"feeder_tile": feeder_t, "feeder": fc + Vector3(fw * 0.25, 0, 0), "feeder_stand": fc + Vector3(-fw * 0.42, 0, 0),
@@ -1239,7 +1247,11 @@ func _site(p: Dictionary, model: Node3D) -> Node3D:
 	else:
 		model.queue_free()
 	# Materials: a lumber stack and a stone pile in a corner, once they've been brought.
-	if p.get("stocked", false) and built < sessions:
+	var have: Dictionary = Game.site_have(p, info.cost)
+	var any_have := false
+	for k in have:
+		any_have = any_have or int(have[k]) > 0
+	if any_have and built < sessions:
 		var c := Vector3(-half + 0.35, 0, half - 0.3)
 		var plank := FarmPieces.mat("d9a066")
 		for k in 4:
@@ -1257,7 +1269,7 @@ func _site(p: Dictionary, model: Node3D) -> Node3D:
 	lb.modulate = Color("fff7e8")
 	lb.no_depth_test = true
 	if not p.get("stocked", false):
-		lb.text = "%s\nNeeds %s" % [info.name, Game.cost_text(info.cost)]
+		lb.text = "%s  %d/%d\nNeeds %s" % [info.name, built, sessions, Game.cost_text(Game.site_missing(p, info.cost))]
 	else:
 		lb.text = "%s  %d/%d" % [info.name, built, sessions]
 	lb.position = Vector3(0, maxf(1.0, _model_top(model) * f + 0.6) if built > 0 else 0.9, 0)

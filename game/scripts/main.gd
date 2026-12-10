@@ -18,6 +18,7 @@ const TractorPanelScript := preload("res://scripts/tractor_panel.gd")
 const MachinePanelScript := preload("res://scripts/machine_panel.gd")
 const KitchenPanelScript := preload("res://scripts/kitchen_panel.gd")
 const JournalPanelScript := preload("res://scripts/journal_panel.gd")
+const ConfirmPanelScript := preload("res://scripts/confirm_panel.gd")
 var tractor_node: Node3D # the parked tractor (null while you ride it, or if you have none)
 var ride_kind := "" # "tractor" or "horse" while you're riding
 var _ride_horse := "" # the horse's animal id
@@ -581,7 +582,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		for i in Game.hotbar().size():
 			if InputMap.has_action("slot_%d" % (i + 1)) and event.is_action_pressed("slot_%d" % (i + 1)):
-				Game.select_slot(i)
+				Game.toggle_slot(i)
 
 
 func _on_left_press(shift: bool) -> void:
@@ -722,7 +723,7 @@ func use_pressed() -> void:
 		open_truck()
 		return
 	if _near_door():
-		sleep(false)
+		ask_bed()
 		return
 	if not plot.has_tile(_target):
 		return
@@ -783,7 +784,7 @@ func _process_jobs(delta: float) -> void:
 		if _near_door():
 			_going_to_bed = false
 			player.stop_walking()
-			sleep(false)
+			ask_bed()
 		elif not player.is_auto_walking():
 			_going_to_bed = false
 		return
@@ -907,7 +908,11 @@ func _update_target() -> void:
 	if plot.has_tile(hover_tile):
 		var act: String = plot.action_for(hover_tile, item)
 		_show_cursor(hover_tile, act != "")
-		hud.set_prompt(_prompt_text(act, item), click_word())
+		var info := crop_status(hover_tile)
+		var ptxt := _prompt_text(act, item)
+		if info != "":
+			ptxt = info if ptxt == "" else "%s  · %s" % [ptxt, info]
+		hud.set_prompt(ptxt, click_word() if act != "" else "")
 		return
 	if _mouse_ground != Vector3.INF:
 		var thing := _thing_at(_mouse_ground)
@@ -944,6 +949,23 @@ func _show_cursor(t: Vector2i, ok: bool) -> void:
 	cursor.visible = true
 	cursor.global_position = plot.tile_center(t) + Vector3(0, 0.07, 0)
 	cursor.set_state(ok)
+
+
+## "Turnip · ready in 2 days (needs water)" for a growing crop, "" otherwise.
+func crop_status(t: Vector2i) -> String:
+	var d: Dictionary = plot.tiles.get(t, {})
+	if d.is_empty() or d.crop == "" or d.crop == "withered":
+		return ""
+	var nm: String = Game.item_name(Game.CROPS[d.crop].item)
+	if plot.is_ripe(t):
+		return nm + " · ready to harvest"
+	var left: int = Game.crop_days(d.crop) - int(d.age)
+	var txt := "%s · ready in %d day%s" % [nm, left, "" if left == 1 else "s"]
+	if int(d.get("dry", 0)) > 0 and not d.watered:
+		txt += " (wilting: water it!)"
+	elif not d.watered:
+		txt += " (needs water today)"
+	return txt
 
 
 func _prompt_text(act: String, item: String) -> String:
@@ -1054,10 +1076,19 @@ func _thing_prompt(t: Dictionary) -> String:
 			if pc.is_empty():
 				return ""
 			var info: Dictionary = Game.PIECES[pc.kind]
-			if not pc.stocked:
-				var miss := Game.missing_text(info.cost)
-				return "Build %s: needs %s" % [str(info.name).to_lower(), Game.cost_text(info.cost)] + ("  (short %s)" % miss if miss != "" else "")
-			return "Build %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.built, info.sessions, Game.BUILD_ENERGY]
+			var left := Game.site_missing(pc, info.cost)
+			var ready := Game.site_sessions_ready(pc, info.cost, int(info.sessions))
+			var txt := "Build %s  (%d/%d" % [str(info.name).to_lower(), pc.built, info.sessions]
+			if not left.is_empty():
+				txt += " · still needs %s" % Game.cost_text(left)
+			if int(pc.built) < ready:
+				txt += " · 1 hour, %d energy)" % Game.BUILD_ENERGY
+			else:
+				var carry_some := false
+				for id in left:
+					carry_some = carry_some or Game.count(id) > 0
+				txt += ")" + ("  · drop off materials" if carry_some else "")
+			return txt
 		"machine":
 			var pm := _piece_by_id(t.id)
 			if pm.is_empty():
@@ -1498,7 +1529,7 @@ func sleep(passed_out: bool) -> void:
 	Sfx.play("door", -2.0)
 	Sfx.play("sleep")
 	await hud.fade_to(1.0, "", 0.8)
-	plot.grow_day()
+	var dried: int = plot.grow_day()
 	var report := Game.animals_overnight()
 	Game.start_next_day()
 	Game.clock_running = false
@@ -1549,6 +1580,11 @@ func sleep(passed_out: bool) -> void:
 					Game.toast.emit("New in Build mode: the greenhouse. Anything grows inside, even in winter", "greenhouse")
 		if morning.withered > 0:
 			Game.toast.emit("%d crop%s withered: they can't grow in %s. Clear them with the sickle" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
+	if dried > 0:
+		Game.toast.emit("%d crop%s dried out after %d days without water" % [dried, "" if dried == 1 else "s", plot.DRY_DAYS], "sickle")
+	var thirsty: int = plot.thirsty_count()
+	if thirsty > 0 and not Game.is_wet():
+		Game.toast.emit("%d crop%s wilting: water them today" % [thirsty, " is" if thirsty == 1 else "s are"], "can")
 	if Game.is_wet() and morning.watered > 0:
 		Game.toast.emit("It's raining: your crops are watered today", "rain")
 	elif Game.weather == "snow":
@@ -1710,16 +1746,23 @@ func _build_session(t: Dictionary) -> void:
 		return
 	var info: Dictionary = Game.PIECES[p.kind]
 	var nm := str(info.name).to_lower()
-	if not p.stocked:
-		var miss := Game.missing_text(info.cost)
-		if miss != "":
-			Sfx.play("error", -6.0)
-			Game.toast.emit("The %s needs %s more. Chop and break things on your land, or buy at the hardware store (market)" % [nm, miss], "lumber")
-			return
-		for id in info.cost:
-			Game.remove_item(id, int(info.cost[id]))
-		p.stocked = true
-		Game.toast.emit("Materials laid out for the %s" % nm, "lumber")
+	# Drop off what you have; build as far as the materials brought so far go.
+	var dropped := {}
+	if not p.get("stocked", false):
+		dropped = Game.site_drop_off(p, info.cost)
+		if not dropped.is_empty():
+			var left := Game.site_missing(p, info.cost)
+			Game.toast.emit("Dropped off %s for the %s" % [Game.cost_text(dropped), nm] + (": all there!" if left.is_empty() else ". Still needs %s" % Game.cost_text(left)), "lumber")
+			world.refresh_pieces()
+			main_season_adopt()
+	if int(p.built) >= Game.site_sessions_ready(p, info.cost, int(info.sessions)):
+		Sfx.play("error", -6.0)
+		if not dropped.is_empty():
+			save_game()
+			return # the drop-off toast already says what's still needed
+		Game.toast.emit("The %s needs %s more before the next session. Chop and break things on your land, or buy at the hardware store" % [nm, Game.cost_text(Game.site_missing(p, info.cost))], "lumber")
+		save_game()
+		return
 	if Game.hour() >= 22.0:
 		Game.toast.emit("Too late to start building. It'll keep till morning", "moon")
 		world.refresh_pieces()
@@ -1954,6 +1997,24 @@ func open_journal() -> void:
 	player.input_enabled = false
 
 
+## "Go to bed?" before the day ends (a stray click on the door shouldn't skip the evening).
+func ask_bed() -> void:
+	if hud.is_modal_open() or _sleeping:
+		return
+	var p := ConfirmPanelScript.new()
+	p.title = "Go to bed?"
+	p.text = ("It's only %s. " if Game.hour() < 18.0 else "It's %s. ") % Game.time_text(Game.minutes) \
+		+ "Sleeping ends the day; you'll wake up at 6 AM with full energy."
+	p.yes_text = "Sleep"
+	p.yes_icon = "bed"
+	p.confirmed.connect(func():
+		close_panels()
+		sleep(false))
+	p.closed.connect(close_panels)
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
 func open_kitchen() -> void:
 	var p := KitchenPanelScript.new()
 	p.closed.connect(func():
@@ -1986,17 +2047,27 @@ func house_session() -> void:
 		return
 	var h: Dictionary = Game.layout.house
 	var nm := str(nxt.name).to_lower()
+	# Materials go in as you have them; each session needs its share.
+	if not Game.layout.has("house_site"):
+		Game.layout["house_site"] = {"delivered": {}, "stocked": false}
+	var site: Dictionary = Game.layout.house_site
 	if Game.house_work() < 0:
-		var miss := Game.missing_text(nxt.cost)
-		if miss != "":
-			Sfx.play("error", -6.0)
-			Game.toast.emit("The %s needs %s more" % [nm, miss], "lumber")
-			return
-		for id in nxt.cost:
-			Game.remove_item(id, int(nxt.cost[id]))
 		h["up"] = 0
 		world.refresh_house()
-		Game.toast.emit("Materials laid out for the %s" % nm, "lumber")
+	var dropped := {}
+	if not site.get("stocked", false):
+		dropped = Game.site_drop_off(site, nxt.cost)
+		if not dropped.is_empty():
+			var left := Game.site_missing(site, nxt.cost)
+			Game.toast.emit("Dropped off %s for the %s" % [Game.cost_text(dropped), nm] + (": all there!" if left.is_empty() else ". Still needs %s" % Game.cost_text(left)), "lumber")
+	if int(h.up) >= Game.site_sessions_ready(site, nxt.cost, int(nxt.sessions)):
+		Sfx.play("error", -6.0)
+		if not dropped.is_empty():
+			save_game()
+			return
+		Game.toast.emit("The %s needs %s more before the next session" % [nm, Game.cost_text(Game.site_missing(site, nxt.cost))], "lumber")
+		save_game()
+		return
 	if Game.hour() >= 22.0:
 		Game.toast.emit("Too late to start building. It'll keep till morning", "moon")
 		save_game()
@@ -2011,6 +2082,7 @@ func house_session() -> void:
 	h["up"] = int(h.up) + 1
 	if int(h.up) >= int(nxt.sessions):
 		h["level"] = Game.house_level() + 1
+		Game.layout.erase("house_site")
 		h.erase("up")
 		world.refresh_house()
 		main_season_adopt()

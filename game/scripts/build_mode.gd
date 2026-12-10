@@ -13,7 +13,7 @@ var TOOLS: Array = [
 	["path", "path", "Path", "Paint stepping-stone paths. Just for looks (and walking)."],
 	["erase", "erase", "Erase", "Remove road and path tiles."],
 	["field", "field", "Field", "Drag to draw your field (2×2 to %d tiles). Drag a corner to resize it, or its middle to move it (crops come along)." % FIELD_MAX],
-	["pen", "pen", "Pen", "Drag to draw an animal pen (at least %d × %d, up to %d tiles): %d coins. Fence, gate, trough and feeder included. Drag a corner to resize, the middle to move (the coop and barn come along)." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
+	["pen", "pen", "Pen", "Drag to draw an animal pen (at least %d × %d, up to %d tiles): %d coins. Fence, gate, trough and feeder included. Drag a corner to resize, the middle to move (the coop and barn come along). R or Rotate moves the gate to another side." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
 	["coop", "coop", "Coop", "Chicken coop blueprint: place it inside your pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
 	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk and hay in it. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
 	["greenhouse", "greenhouse", "Greenhouse", "Greenhouse blueprint (4 × 4): anywhere on your land. Build it yourself (%s, %d sessions); any crop grows inside in any season. Unlocks in autumn of your first year. Glass is at the hardware store." % [Game.cost_text(Game.PIECES.greenhouse.cost), Game.PIECES.greenhouse.sessions]],
@@ -408,7 +408,8 @@ func _refresh_ui() -> void:
 	else:
 		_ok_btn.text = "Place"
 		_ok_btn.disabled = false
-	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] or tool.begins_with("deco_")
+	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] or tool.begins_with("deco_") \
+		or (tool == "pen" and not Game.layout.get("pen", {}).is_empty())
 	_update_field_handles()
 
 
@@ -498,6 +499,30 @@ func _update_hover() -> void:
 		_show_house_ghost(t)
 	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"] and _pending == Vector2i(-1, -1):
 		_show_piece_ghost(t)
+	if tool.begins_with("deco_") or tool == "paint":
+		_show_decor_ghost(t)
+
+
+## Decor: a see-through copy of what you'd place, green where it fits, red where it doesn't.
+## Paint: the tile cursor, green over something you can paint.
+func _show_decor_ghost(t: Vector2i) -> void:
+	_clear_ghost()
+	if not Game.on_land(t):
+		return
+	if tool == "paint":
+		var what: String = world.occupancy().get(t, "")
+		_cursor.visible = true
+		_cursor.position = Game.tile_world(t.x, t.y) + Vector3(0, 0.04, 0)
+		_cursor_mat.albedo_color = Color(0.5, 0.95, 0.5, 0.45) if what in ["house", "barn", "coop", "shed", "stable"] else Color(1.0, 0.4, 0.35, 0.45)
+		return
+	var kind := tool.substr(5)
+	var ok: bool = _tile_action_ok(t) and not Game.layout.get("decor", {}).has("%d,%d" % [t.x, t.y]) and Game.coins >= int(Game.DECOR[kind].price)
+	_ghost_ok = ok
+	_ghost = FarmPieces.ornament(kind, t.x * 97 + t.y * 13)
+	FarmPieces.ghostify(_ghost, ok)
+	_ghost.position = Game.tile_world(t.x, t.y)
+	_ghost.rotation.y = piece_rot
+	world.add_child(_ghost)
 
 
 # ---------- press / drag / release ----------
@@ -594,9 +619,24 @@ func _release(t: Vector2i) -> void:
 
 # ---------- cabin ----------
 func rotate_house() -> void:
+	if tool == "pen" and not Game.layout.get("pen", {}).is_empty():
+		var pp: Dictionary = world.pen_parts()
+		var valid: Array = pp.get("gate_sides", [])
+		if valid.size() < 2:
+			_say("The pen gate can't go on any other side here (fences, buildings or the edge of your land are in the way).")
+			Sfx.play("error", -6.0)
+			return
+		var nxt: int = valid[(valid.find(int(pp.gate_side)) + 1) % valid.size()]
+		Game.layout.pen["gate"] = nxt
+		world.refresh_pen()
+		main.layout_changed()
+		_say("The pen gate now faces %s." % ["north", "south", "west", "east"][nxt])
+		Sfx.play("select", -6.0)
+		return
 	if tool.begins_with("deco_"):
 		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
 		_say("Decorations now face %s." % ["south", "east", "north", "west"][posmod(roundi(piece_rot / (PI / 2.0)), 4)])
+		_update_hover()
 		Sfx.play("select", -6.0)
 		return
 	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press"]:
@@ -1296,7 +1336,7 @@ func _place_piece(t: Vector2i) -> void:
 		for q in pieces:
 			next_id = maxi(next_id, int(q.id) + 1)
 		pieces.append({"id": next_id, "kind": kind, "x": at.x, "z": at.y, "rot": piece_rot, "built": 0, "stocked": false,
-			"repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0})
+			"repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0, "delivered": {}})
 		if Game.PIECES[kind].has("price"):
 			Game.add_coins(-int(Game.PIECES[kind].price))
 	else:
@@ -1403,8 +1443,14 @@ func _take_down(p: Dictionary) -> void:
 	if Game.piece_done(p):
 		for id in info.cost:
 			back[id] = ceili(int(info.cost[id]) / 2.0)
-	elif p.get("stocked", false):
-		back = (info.cost as Dictionary).duplicate()
+	else:
+		# A site: you get back whatever you brought and haven't built with yet.
+		var have: Dictionary = Game.site_have(p, info.cost)
+		var used := float(p.built) / maxf(1.0, float(info.sessions))
+		for id in have:
+			var n: int = int(have[id]) - ceili(int(info.cost.get(id, 0)) * used)
+			if n > 0:
+				back[id] = n
 	var back_text := Game.cost_text(back) if not back.is_empty() else ("%d coins" % back_coins if back_coins > 0 else "nothing back")
 	var animals := ""
 	if Game.piece_done(p) and not (info.animals as Dictionary).is_empty():

@@ -1253,9 +1253,21 @@ func hotbar_seeds() -> Array:
 	return out
 
 
+## The item in your hand ("" when nothing is selected: clicks then just walk and harvest).
 func selected_item() -> String:
 	var hb := hotbar()
+	if selected_slot < 0:
+		return ""
 	return hb[clampi(selected_slot, 0, hb.size() - 1)]
+
+
+## Pick a slot, or put it away if it's already in your hand.
+func toggle_slot(i: int) -> void:
+	if i == selected_slot:
+		selected_slot = -1
+		hotbar_changed.emit(selected_slot)
+	else:
+		select_slot(i)
 
 
 func select_slot(i: int) -> void:
@@ -1368,7 +1380,7 @@ func load_game() -> Dictionary:
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))
 		tractor.fuel = int(tractor.get("fuel", 0))
-	selected_slot = clampi(int(data.get("selected_slot", 0)), 0, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
+	selected_slot = clampi(int(data.get("selected_slot", 0)), -1, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
 		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
@@ -1634,6 +1646,9 @@ static func _clean_layout(d) -> Dictionary:
 		"field": d.get("field", {}), "props": [], "setup_done": bool(d.get("setup_done", false)),
 		"owned": (d.get("owned", []) as Array).map(func(x): return int(x)),
 		"pen": d.get("pen", {}), "pieces": [], "decor": {}}
+	var hsite: Dictionary = d.get("house_site", {})
+	if not hsite.is_empty():
+		out["house_site"] = {"delivered": _int_dict(hsite.get("delivered", {})), "stocked": bool(hsite.get("stocked", false))}
 	var dec: Dictionary = d.get("decor", {})
 	for k in dec:
 		if DECOR.has(str(dec[k].get("kind", ""))):
@@ -1651,6 +1666,7 @@ static func _clean_layout(d) -> Dictionary:
 			# Older saves: buildings placed before blueprints existed are finished.
 			out.pieces.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "rot": float(p.get("rot", 0.0)),
 				"built": int(p.get("built", PIECES[str(p.kind)].sessions)), "stocked": bool(p.get("stocked", true)),
+				"delivered": _int_dict(p.get("delivered", {})),
 				"repair": bool(p.get("repair", false)), "level": int(p.get("level", 1)),
 				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {}),
 				"others": _int_dict(p.get("others", {})), "inc_others": _int_dict(p.get("inc_others", {})),
@@ -1860,6 +1876,53 @@ func machine_collect(p: Dictionary) -> int:
 	if int(j.n) <= 0:
 		p["job"] = {}
 	return n
+
+
+# ---------- building sites: bring materials a bit at a time ----------
+## What a site (a piece, or the house upgrade) has been given so far.
+static func site_have(store: Dictionary, cost: Dictionary) -> Dictionary:
+	if store.get("stocked", false):
+		return cost.duplicate()
+	return store.get("delivered", {})
+
+
+## What it still needs.
+static func site_missing(store: Dictionary, cost: Dictionary) -> Dictionary:
+	var have := site_have(store, cost)
+	var out := {}
+	for id in cost:
+		var n := int(cost[id]) - int(have.get(id, 0))
+		if n > 0:
+			out[id] = n
+	return out
+
+
+## Hand over whatever you have toward what it still needs. Returns what you dropped off.
+func site_drop_off(store: Dictionary, cost: Dictionary) -> Dictionary:
+	var miss := site_missing(store, cost)
+	var dropped := {}
+	if not store.has("delivered") or store.get("stocked", false):
+		store["delivered"] = site_have(store, cost)
+	for id in miss:
+		var n := mini(count(id), int(miss[id]))
+		if n > 0:
+			remove_item(id, n)
+			store.delivered[id] = int(store.delivered.get(id, 0)) + n
+			dropped[id] = n
+	if site_missing(store, cost).is_empty():
+		store["stocked"] = true
+	return dropped
+
+
+## How many building sessions the materials brought so far cover (each session uses its share).
+static func site_sessions_ready(store: Dictionary, cost: Dictionary, sessions: int) -> int:
+	if store.get("stocked", false) or cost.is_empty():
+		return sessions
+	var have := site_have(store, cost)
+	var frac := 1.0
+	for id in cost:
+		frac = minf(frac, float(have.get(id, 0)) / float(cost[id]))
+	return floori(sessions * frac + 0.0001)
 
 
 static func cost_text(cost: Dictionary) -> String:

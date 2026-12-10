@@ -312,7 +312,7 @@ func _rebuild_slots() -> void:
 		var idx := i
 		slot.gui_input.connect(func(e: InputEvent):
 			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-				Game.select_slot(idx))
+				Game.toggle_slot(idx))
 		attach_tip(slot, func(): return item_tip(Game.hotbar()[mini(idx, Game.hotbar().size() - 1)]))
 		h.add_child(slot)
 		var inner := Control.new()
@@ -431,6 +431,7 @@ func set_prompt(text: String, key: String = "E") -> void:
 	prompt.visible = text != ""
 	prompt_label.text = text
 	prompt_key.text = key
+	prompt_key.get_parent().visible = key != ""
 
 
 func show_toast(text: String, icon: String) -> void:

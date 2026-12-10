@@ -47,6 +47,21 @@ func _ready() -> void:
 	tr.add_child(tb)
 	buttons["touch"] = tb
 
+	var gr := _row(body, "clock", "Game speed")
+	var gh := HBoxContainer.new()
+	gh.add_theme_constant_override("separation", 6)
+	gr.add_child(gh)
+	_speed_buttons(gh)
+	var cbr := _row(body, "field", "Crop progress bars")
+	var cb := UiKit.button("On" if Settings.crop_bars else "Off", "tan", 19)
+	cb.custom_minimum_size = Vector2(96, 46)
+	cb.pressed.connect(func():
+		Settings.set_value("crop_bars", not Settings.crop_bars)
+		cb.text = "On" if Settings.crop_bars else "Off"
+		Sfx.play("select", -4.0))
+	cbr.add_child(cb)
+	buttons["crop_bars"] = cb
+
 	if in_game:
 		body.add_child(_section("Farm"))
 		var sr := _row(body, "sun", "Season length")
@@ -149,6 +164,22 @@ func _slider(body: VBoxContainer, key: String, text: String, icon: String) -> vo
 	h.add_child(s)
 	h.add_child(pct)
 	sliders[key] = s
+
+
+## 1x / 1.5x / 2x: the chosen one is green.
+func _speed_buttons(gh: HBoxContainer) -> void:
+	for c in gh.get_children():
+		c.queue_free()
+	for v in Settings.SPEEDS:
+		var b := UiKit.button(("%sx" % str(v)).replace(".0x", "x"), "green" if is_equal_approx(Settings.game_speed, v) else "tan", 19)
+		b.custom_minimum_size = Vector2(80, 46)
+		b.tooltip_text = "Everything runs faster: walking, the clock, the animals"
+		b.pressed.connect(func():
+			Settings.set_value("game_speed", v)
+			_speed_buttons.call_deferred(gh)
+			Sfx.play("select", -4.0))
+		gh.add_child(b)
+		buttons["speed_%s" % str(v)] = b
 
 
 ## Rebuild the season-length buttons so the chosen one is green.

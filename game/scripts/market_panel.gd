@@ -4,7 +4,15 @@ extends Control
 signal home_requested
 
 var _sell_rows: VBoxContainer
-var _buy_rows: VBoxContainer
+var _buy_rows: VBoxContainer # the section rows are being added to
+## The shop column is tabs (seed stall, hardware store, machine depot, animal ranch): one shows
+## at a time. All are built, so every row's button exists; only the open one is visible.
+const TABS := [["seeds", "Seed stall", "market"], ["hardware", "Hardware", "build"], ["depot", "Machine depot", "truck"], ["ranch", "Animal ranch", "cow"]]
+var tab := "seeds"
+var _sections := {}
+var _tab_bar: HBoxContainer
+var _shop_title: Label
+var _shop_sub: Label
 var _meter: ProgressBar
 var _meter_label: Label
 var _coins: Label
@@ -73,9 +81,19 @@ func _column(title: String, sub: String, sell: bool) -> Control:
 	p.add_child(v)
 	var h := HBoxContainer.new()
 	h.add_child(UiKit.icon("coin" if sell else "market", 34))
-	h.add_child(UiKit.label(title, 26))
+	var tl := UiKit.label(title, 26)
+	h.add_child(tl)
 	v.add_child(h)
-	v.add_child(UiKit.label(sub, 17, UiKit.MUTED, false))
+	var sl := UiKit.label(sub, 17, UiKit.MUTED, false)
+	v.add_child(sl)
+	if not sell:
+		_shop_title = tl
+		_shop_sub = sl
+		h.visible = false # the tabs say which shop it is
+		_tab_bar = HBoxContainer.new()
+		_tab_bar.add_theme_constant_override("separation", 6)
+		v.add_child(_tab_bar)
+		v.move_child(_tab_bar, 0)
 	var rows := VBoxContainer.new()
 	rows.add_theme_constant_override("separation", 6)
 	if sell:
@@ -96,8 +114,41 @@ func _column(title: String, sub: String, sell: bool) -> Control:
 		v.add_child(all)
 		buttons["sell_all"] = all
 	else:
-		_buy_rows = rows
+		for t in TABS:
+			var sec := VBoxContainer.new()
+			sec.add_theme_constant_override("separation", 6)
+			sec.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			rows.add_child(sec)
+			_sections[t[0]] = sec
+		_buy_rows = _sections.seeds
 	return p
+
+
+func show_tab(id: String) -> void:
+	tab = id
+	_refresh()
+
+
+func _refresh_tabs() -> void:
+	for c in _tab_bar.get_children():
+		c.queue_free()
+	for t in TABS:
+		if t[0] == "ranch" and not Game.is_blank():
+			continue
+		if t[0] == "hardware" and not Game.is_blank() and _sections.hardware.get_child_count() == 0:
+			continue
+		var b := UiKit.button(t[1], "green" if t[0] == tab else "tan", 17, t[2])
+		b.custom_minimum_size.y = 44
+		var tid: String = t[0]
+		b.pressed.connect(func():
+			Sfx.play("select", -6.0)
+			show_tab(tid))
+		_tab_bar.add_child(b)
+		buttons["tab:" + tid] = b
+	for k in _sections:
+		_sections[k].visible = k == tab
+	_shop_sub.text = {"seeds": "Seeds and hay: they go into your truck", "hardware": "Materials ride home in the truck; upgrades are yours at once",
+		"depot": "Vehicles, machines and farm equipment", "ranch": "Animals arrive tomorrow morning, if there's room"}.get(tab, "")
 
 
 func _refresh() -> void:
@@ -136,8 +187,11 @@ func _refresh() -> void:
 		_sell_rows.add_child(UiKit.label("Your truck has no produce.", 20, UiKit.MUTED, false))
 	buttons["sell_all"].disabled = not any
 
-	for c in _buy_rows.get_children():
-		c.queue_free()
+	for k in _sections:
+		for c in _sections[k].get_children():
+			_sections[k].remove_child(c)
+			c.queue_free()
+	_buy_rows = _sections.seeds
 	if Game.season_seeds().is_empty() and not Game.has_greenhouse():
 		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
 		_buy_rows.add_child(w)
@@ -176,22 +230,13 @@ func _refresh() -> void:
 			shop.append("@" + k)
 	for id in shop:
 		if id == "-hardware":
-			var hh := HBoxContainer.new()
-			hh.add_theme_constant_override("separation", 8)
-			hh.add_child(UiKit.icon("build", 30))
-			hh.add_child(UiKit.label("Hardware store", 22))
-			hh.add_child(UiKit.label("  rides home in the truck", 16, UiKit.MUTED, false))
-			_buy_rows.add_child(hh)
+			_buy_rows = _sections.hardware
 			continue
 		if id.begins_with("+"):
 			_upgrade_row(id.substr(1))
 			continue
 		if id == "-depot":
-			var dh := HBoxContainer.new()
-			dh.add_theme_constant_override("separation", 8)
-			dh.add_child(UiKit.icon("truck", 30))
-			dh.add_child(UiKit.label("Machine depot", 22))
-			_buy_rows.add_child(dh)
+			_buy_rows = _sections.depot
 			continue
 		if id == "*truck":
 			_truck_row()
@@ -263,12 +308,7 @@ func _refresh() -> void:
 				return false)
 			continue
 		if id == "-ranch":
-			var rh := HBoxContainer.new()
-			rh.add_theme_constant_override("separation", 8)
-			rh.add_child(UiKit.icon("cow", 30))
-			rh.add_child(UiKit.label("Animal ranch", 22))
-			rh.add_child(UiKit.label("  arrive tomorrow morning", 16, UiKit.MUTED, false))
-			_buy_rows.add_child(rh)
+			_buy_rows = _sections.ranch
 			continue
 		if id.begins_with("@"):
 			_animal_row(id.substr(1))
@@ -295,6 +335,7 @@ func _refresh() -> void:
 			row.add_child(b)
 			buttons["buy%d:%s" % [qty, id]] = b
 		_buy_rows.add_child(row)
+	_refresh_tabs()
 
 
 func _sell(id: String, n: int) -> void:

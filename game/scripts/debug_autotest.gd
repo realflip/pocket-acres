@@ -688,6 +688,20 @@ func _run_build() -> void:
 	_log("pen=%s coins=%d parts=%s" % [Game.layout.get("pen", {}), Game.coins, b._layer.find_child("Resources", true, false) != null])
 	var parts: Dictionary = main.world.pen_parts()
 	_log("pen gate_in=%s trough=%s feeder=%s" % [parts.get("gate_in"), parts.get("trough_tile"), parts.get("feeder_tile")])
+	# The gate can move to another side (R), and back.
+	b.select_tool("pen")
+	var sides: Array = parts.get("gate_sides", [])
+	var seen := [parts.get("gate_side")]
+	for k in sides.size():
+		b.rotate_house()
+		seen.append(main.world.pen_parts().gate_side)
+	_log("pen gate sides=%s visited=%s" % [sides, seen])
+	if sides.size() > 1:
+		b.rotate_house() # one past the start
+		await _frames(5)
+		await _shot("b44_pen_gate_moved")
+		while main.world.pen_parts().gate_side != parts.get("gate_side"):
+			b.rotate_house()
 	b.select_tool("coop")
 	await _frames(5)
 	await _click_world(_tile(16, 16))
@@ -933,6 +947,7 @@ func _run_build() -> void:
 	await _test_new_animals(b)
 	await _test_horse(b)
 	await _test_roadster()
+	await _test_playtest_fixes(b)
 
 	# Season length setting.
 	var s0 := Game.season()
@@ -1933,6 +1948,143 @@ func _test_roadster() -> void:
 	main.truck.position = tp
 	main.camera.target = main.player
 	Game.day = d0
+
+
+## Fixes from the first play test.
+func _test_playtest_fixes(b) -> void:
+	# 1. The door asks before bed.
+	var d0 := Game.day
+	main.ask_bed()
+	await _frames(3)
+	var cp = main.hud.modal
+	_log("bed question: %s '%s'" % [cp != null and cp.get_script() == main.ConfirmPanelScript, cp.text if cp else ""])
+	await _shot("b41_bed_question")
+	cp.buttons.no.pressed.emit()
+	await _frames(3)
+	_log("said not yet: modal=%s day %d -> %d" % [main.hud.is_modal_open(), d0, Game.day])
+	# 2. Market tabs.
+	var mk = main.MarketPanelScript.new()
+	main.hud.open_modal(mk)
+	await _frames(5)
+	var shown := []
+	for k in mk._sections:
+		if mk._sections[k].visible:
+			shown.append(k)
+	_log("market tabs: %s shown=%s rows seeds=%d hardware=%d depot=%d ranch=%d" % [mk._tab_bar.get_child_count(), shown, mk._sections.seeds.get_child_count(), mk._sections.hardware.get_child_count(), mk._sections.depot.get_child_count(), mk._sections.ranch.get_child_count()])
+	mk.buttons["tab:ranch"].pressed.emit()
+	await _frames(5)
+	await _shot("b42_market_ranch_tab")
+	mk.show_tab("depot")
+	await _frames(5)
+	await _shot("b43_market_depot_tab")
+	main.close_panels()
+	await _frames(3)
+	# 3. Progress bars and 3b. drying out.
+	var tt := Vector2i(-1, -1)
+	for t in main.plot.tiles:
+		if not main.plot.in_greenhouse(t) and main.plot.tiles[t].get("spr", 0) == 0:
+			tt = t
+			break
+	var d: Dictionary = main.plot.tiles[tt]
+	d.tilled = true
+	d.crop = "carrot"
+	d.age = 1
+	d.watered = true
+	d["dry"] = 0
+	main.plot._refresh(tt)
+	_log("bar on a growing crop: %s; status '%s'" % [d.node.get_node_or_null("Progress") != null, main.crop_status(tt)])
+	var died := []
+	for k in 3:
+		d.watered = false
+		died.append(main.plot.grow_day())
+		if k == 1:
+			_log("after 2 dry nights: dry=%d crop=%s status '%s'" % [d.dry, d.crop, main.crop_status(tt)])
+	_log("after 3 dry nights: crop=%s died=%s" % [d.crop, died])
+	# A row showing the three bar colours: watered, needs water today, wilting.
+	var row: Array = []
+	for t in main.plot.tiles:
+		if not main.plot.in_greenhouse(t) and t.y == tt.y and main.plot.tiles[t].get("spr", 0) == 0 and t != tt:
+			row.append(t)
+	for k in mini(6, row.size()):
+		var dd: Dictionary = main.plot.tiles[row[k]]
+		dd.tilled = true
+		dd.crop = ["turnip", "carrot", "potato"][k % 3]
+		dd.age = 1 + k / 2
+		dd.watered = k % 3 == 0
+		dd["dry"] = 1 if k % 3 == 2 else 0
+		main.plot._refresh(row[k])
+	_focus(main.plot.tile_center(tt), 3.0)
+	await _frames(25)
+	await _shot("b47_crop_bars")
+	main.camera.target = main.player
+	# 4. Game speed setting.
+	Settings.set_value("game_speed", 2.0)
+	_log("game speed set: %s (time scale in tests stays %s)" % [Settings.game_speed, Engine.time_scale])
+	Settings.set_value("game_speed", 1.0)
+	# 5. Pen gate side.
+	if not b.active:
+		b.enter()
+	b.select_tool("pen")
+	await _frames(2)
+	var pp0: Dictionary = main.world.pen_parts()
+	b.rotate_house()
+	await _frames(3)
+	var pp1: Dictionary = main.world.pen_parts()
+	_log("pen gate: sides=%s side %s -> %s '%s'" % [pp0.get("gate_sides", []), pp0.get("gate_side", -1), pp1.get("gate_side", -1), b._status.text])
+	await _shot("b44_pen_gate_moved")
+	# 6. Decor ghost.
+	b.select_tool("deco_bench")
+	var occ: Dictionary = main.world.occupancy()
+	var free := Vector2i(-1, -1)
+	for j in range(8, 17):
+		for i in range(7, 17):
+			if free.x < 0 and Game.owned(Vector2i(i, j)) and not occ.has(Vector2i(i, j)):
+				free = Vector2i(i, j)
+	b._show_decor_ghost(free)
+	_log("decor ghost at %s: %s ok=%s" % [free, b._ghost != null, b._ghost_ok])
+	await _frames(3)
+	await _shot("b45_decor_ghost")
+	b._clear_ghost()
+	# 7. A site built from part of the materials: put a shed up with 13 lumber.
+	b.select_tool("shed")
+	b.piece_rot = 0.0
+	await _frames(2)
+	var spot := Vector2i(-1, -1)
+	for j in range(0, Game.LAND_SIZE):
+		for i in range(0, Game.LAND_SIZE):
+			if spot.x < 0 and b._piece_problem("shed", b._piece_origin("shed", Vector2i(i, j)), 0.0) == "":
+				spot = Vector2i(i, j)
+	if spot.x >= 0:
+		b._show_piece_ghost(spot)
+		b._place_piece(spot)
+	b.exit()
+	await _frames(5)
+	var shed: Dictionary = {}
+	for q in Game.layout.pieces:
+		if q.kind == "shed" and not Game.piece_done(q):
+			shed = q
+	if not shed.is_empty():
+		Game.inventory.erase("lumber")
+		Game.inventory.erase("stone")
+		Game.add_item("lumber", 13)
+		Game.energy = Game.max_energy()
+		Game.minutes = 9 * 60
+		await main._build_session({"kind": "site", "id": shed.id})
+		_log("shed with 13 lumber: delivered=%s built=%d lumber left=%d prompt='%s'" % [shed.get("delivered", {}), shed.built, Game.count("lumber"), main._thing_prompt({"kind": "site", "id": shed.id})])
+		Game.add_item("lumber", 20)
+		Game.add_item("stone", 4)
+		await main._build_session({"kind": "site", "id": shed.id})
+		_log("then with all the lumber and 4 stone: delivered=%s built=%d (ready for %d)" % [shed.delivered, shed.built, Game.site_sessions_ready(shed, Game.PIECES.shed.cost, Game.PIECES.shed.sessions)])
+		_focus(main.world.piece_center(shed), 5.0)
+		await _frames(20)
+		await _shot("b46_partial_site")
+		main.camera.target = main.player
+	# 8. Put the tool away.
+	Game.select_slot(0)
+	Game.toggle_slot(0)
+	_log("toggle hoe off: slot=%d item='%s' hud label='%s'" % [Game.selected_slot, Game.selected_item(), main.hud.item_name_label.text])
+	Game.toggle_slot(1)
+	_log("toggle can on: slot=%d item='%s'" % [Game.selected_slot, Game.selected_item()])
 
 
 func _wait_walk() -> void:

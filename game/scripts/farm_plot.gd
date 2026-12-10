@@ -29,6 +29,8 @@ var _models := {} # path -> PackedScene
 
 
 func _ready() -> void:
+	Settings.changed.connect(_on_settings)
+	_bars_shown = Settings.crop_bars
 	_mat_tilled = _mat(COL_TILLED)
 	_mat_wet = _mat(COL_WET)
 	_soil_mesh = BoxMesh.new()
@@ -247,6 +249,7 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			Game.remove_item(item)
 			d.crop = Game.ITEMS[item].plants
 			d.age = 0
+			d["dry"] = 0
 			Game.chore_event("plant")
 	_refresh(t)
 	tile_changed.emit(t)
@@ -254,13 +257,40 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 
 
 ## Called once per night. Watered crops grow one day; soil dries.
-func grow_day() -> void:
+## Overnight: watered crops grow a day. A growing crop left dry wilts, and after DRY_DAYS dry
+## nights in a row it dies (ripe crops waiting to be picked don't mind). Returns how many died.
+const DRY_DAYS := 3
+
+
+func grow_day() -> int:
+	var died := 0
 	for t in tiles:
 		var d: Dictionary = tiles[t]
-		if d.crop != "" and d.watered:
-			d.age += 1
+		if d.crop != "" and d.crop != "withered" and not is_ripe(t):
+			if d.watered:
+				d.age += 1
+				d["dry"] = 0
+			else:
+				d["dry"] = int(d.get("dry", 0)) + 1
+				if int(d.dry) >= DRY_DAYS:
+					d.crop = "withered"
+					d.age = 1
+					d.dry = 0
+					died += 1
+		else:
+			d["dry"] = 0
 		d.watered = false
 		_refresh(t)
+	return died
+
+
+## How many growing crops went without water last night (they're wilting).
+func thirsty_count() -> int:
+	var n := 0
+	for t in tiles:
+		if int(tiles[t].get("dry", 0)) > 0 and tiles[t].crop != "" and tiles[t].crop != "withered":
+			n += 1
+	return n
 
 
 ## Morning after a night's sleep: rain waters every tilled tile; a new season withers
@@ -341,8 +371,59 @@ func _refresh(t: Vector2i) -> void:
 			_tint(model, info.tint)
 		if info.has("fruit") and d.age >= Game.crop_days(d.crop):
 			_add_fruit(model, info.fruit, hash(t))
+	var dry := int(d.get("dry", 0))
+	if dry > 0 and d.crop != "withered" and d.age > 0:
+		# Wilting: droops, and goes straw-coloured on its last day.
+		model.scale *= Vector3(1.0, 0.8, 1.0)
+		if dry >= DRY_DAYS - 1:
+			_tint(model, Color("c9ad6a"))
 	root.add_child(model)
 	d["model"] = model
+	# How far along it is: a little bar over the plant (orange: needs water today; red: wilting).
+	if Settings.crop_bars and d.crop != "withered" and not is_ripe(t):
+		var bar := Sprite3D.new()
+		var days := Game.crop_days(d.crop)
+		var step := clampi(int(round(10.0 * d.age / maxf(1.0, days))), 0, 10)
+		var state := "ok" if d.watered else ("dry" if dry > 0 else "thirsty")
+		bar.texture = _bar_texture(step, state)
+		bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		bar.pixel_size = 0.008
+		bar.no_depth_test = false
+		bar.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		bar.position.y = 0.62
+		bar.name = "Progress"
+		root.add_child(bar)
+
+
+static var _bars := {}
+var _bars_shown := true
+
+
+## The progress-bar setting changed: redraw the crops.
+func _on_settings() -> void:
+	if Settings.crop_bars == _bars_shown:
+		return
+	_bars_shown = Settings.crop_bars
+	for t in tiles:
+		_refresh(t)
+
+
+static func _bar_texture(step: int, state: String) -> Texture2D:
+	var key := "%d%s" % [step, state]
+	if _bars.has(key):
+		return _bars[key]
+	var w := 44
+	var h := 10
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color("5a3a22"))
+	img.fill_rect(Rect2i(2, 2, w - 4, h - 4), Color("fff7e8"))
+	var fill: Color = {"ok": Color("5fae3d"), "thirsty": Color("f0a529"), "dry": Color("d9503f")}[state]
+	var fw := int(round((w - 4) * step / 10.0))
+	if fw > 0:
+		img.fill_rect(Rect2i(2, 2, fw, h - 4), fill)
+	var tex := ImageTexture.create_from_image(img)
+	_bars[key] = tex
+	return tex
 
 
 static var _tint_mats := {}
@@ -406,7 +487,7 @@ func to_dict() -> Dictionary:
 	for t in tiles:
 		var d: Dictionary = tiles[t]
 		if d.tilled or d.get("spr", 0) > 0:
-			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age, "tilled": d.tilled, "spr": d.get("spr", 0)}
+			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age, "tilled": d.tilled, "spr": d.get("spr", 0), "dry": d.get("dry", 0)}
 	return out
 
 
@@ -430,6 +511,7 @@ func from_dict(data: Dictionary) -> void:
 		d.watered = bool(src.get("watered", false))
 		d.crop = str(src.get("crop", ""))
 		d.age = int(src.get("age", 0))
+		d["dry"] = int(src.get("dry", 0))
 		if d.crop != "" and not Game.CROPS.has(d.crop):
 			d.crop = ""
 	for t in tiles:
