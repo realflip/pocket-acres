@@ -1,0 +1,221 @@
+extends Node3D
+## The chibi farmer: one of four outfits, male or female. The model (assets/characters/
+## chibi_<outfit>.glb, made in Blender) has pivots for the body, head, arms and legs; this
+## script moves them: walk, run, idle breathing, blinking, tool swings, riding, and little
+## moments (a stretch, wiping the brow, a yawn, a happy hop).
+
+const OUTFITS := {"a": "Sprout", "b": "Haru", "c": "Mochi", "d": "Pip"}
+
+var outfit := "a"
+var gender := "m"
+## "Idle", "Walk", "Run", "Interact" (set by the player script), plus "Ride" while mounted.
+var state := "Idle"
+var riding := false
+
+var _root: Node3D
+var _body: Node3D
+var _head: Node3D
+var _arm_l: Node3D
+var _arm_r: Node3D
+var _leg_l: Node3D
+var _leg_r: Node3D
+var _rest := {} # pivot -> rest position
+var _eyes: Array[Node3D] = []
+var _eye_rest := {}
+var _shine: Array[Node3D] = []
+var _t := 0.0
+var _phase := 0.0
+var _act := 0.0 # tool swing time left
+var _blink := 2.5
+var _blink_t := 0.0
+var _emote := ""
+var _emote_t := 0.0
+var _rng := RandomNumberGenerator.new()
+
+const ACT_TIME := 0.38
+
+
+func setup(o: String, g: String) -> void:
+	outfit = o if OUTFITS.has(o) else "a"
+	gender = "f" if g == "f" else "m"
+	var scene: PackedScene = load("res://assets/characters/chibi_%s.glb" % outfit)
+	_root = scene.instantiate()
+	add_child(_root)
+	_body = _root.find_child("Pivot_Body_*", true, false)
+	_head = _root.find_child("Pivot_Head_*", true, false)
+	_arm_l = _root.find_child("Pivot_ArmL_*", true, false)
+	_arm_r = _root.find_child("Pivot_ArmR_*", true, false)
+	_leg_l = _root.find_child("Pivot_LegL_*", true, false)
+	_leg_r = _root.find_child("Pivot_LegR_*", true, false)
+	for p in [_body, _head, _arm_l, _arm_r, _leg_l, _leg_r]:
+		if p:
+			_rest[p] = p.position
+	var hm: Node3D = _root.find_child("Hair_M_*", true, false)
+	var hf: Node3D = _root.find_child("Hair_F_*", true, false)
+	if hm:
+		hm.visible = gender == "m"
+	if hf:
+		hf.visible = gender == "f"
+	for mi in _root.find_children("*", "MeshInstance3D", true, false):
+		var n := String(mi.name)
+		if "_eye" in n and not "_eyearc" in n:
+			_eyes.append(mi)
+			_eye_rest[mi] = mi.scale
+		elif "_hl" in n:
+			_shine.append(mi)
+		_style(mi as MeshInstance3D)
+	_rng.randomize()
+
+
+## Outlines are flat (no light on them); everything else gets a soft, slightly toony look.
+static func _style(mi: MeshInstance3D) -> void:
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for si in mi.mesh.get_surface_count():
+		var m := mi.mesh.surface_get_material(si) as BaseMaterial3D
+		if m == null:
+			continue
+		if m.resource_name == "CH_outline":
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.cull_mode = BaseMaterial3D.CULL_BACK
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		elif m.resource_name.begins_with("CH_white"):
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		else:
+			m.roughness = maxf(m.roughness, 0.55)
+			m.rim_enabled = true
+			m.rim = 0.25
+			m.rim_tint = 0.6
+
+
+## A tool swing (hoe, can, sickle...).
+func action() -> void:
+	_act = ACT_TIME
+	_emote = ""
+
+
+## Little moments: "stretch", "wipe", "yawn", "happy".
+func emote(kind: String) -> void:
+	if _act > 0.0 or state in ["Walk", "Run"]:
+		return
+	_emote = kind
+	_emote_t = {"stretch": 1.6, "wipe": 1.2, "yawn": 1.8, "happy": 0.9}.get(kind, 1.0)
+
+
+func is_emoting() -> bool:
+	return _emote != ""
+
+
+func _process(delta: float) -> void:
+	if _body == null:
+		return
+	_t += delta
+	var moving := state in ["Walk", "Run"] and not riding
+	var run := state == "Run"
+	if moving:
+		_phase += delta * (13.0 if run else 9.5)
+		_emote = ""
+	# Defaults this frame (then each state adds to them).
+	var leg := 0.0
+	var arm_l := 0.0
+	var arm_r := 0.0
+	var arm_l_side := 0.0
+	var arm_r_side := 0.0
+	var lean := 0.0
+	var bob := 0.0
+	var head_x := 0.0
+	var head_z := sin(_t * 0.8) * 0.035
+	var breathe := 1.0 + sin(_t * 2.2) * 0.012
+	if riding:
+		leg = -1.25
+		arm_l = -0.6
+		arm_r = -0.6
+		bob = absf(sin(_t * 9.0)) * 0.03
+	elif moving:
+		var s := sin(_phase)
+		leg = s * (0.75 if run else 0.55)
+		arm_l = -s * (0.7 if run else 0.5)
+		arm_r = s * (0.7 if run else 0.5)
+		lean = 0.16 if run else 0.06
+		bob = absf(cos(_phase)) * (0.05 if run else 0.035)
+		head_z = sin(_phase) * 0.04
+	if _act > 0.0:
+		_act -= delta
+		var k := 1.0 - clampf(_act / ACT_TIME, 0.0, 1.0) # 0 -> 1 over the swing
+		# Raise the right arm forward, then chop down; the body leans into it.
+		var raise := -2.3 if k < 0.35 else lerpf(-2.3, 0.35, ease((k - 0.35) / 0.65, 0.4))
+		arm_r = raise if k >= 0.35 else lerpf(0.0, -2.3, k / 0.35)
+		arm_l = arm_r * 0.6
+		lean = 0.18 * sin(k * PI)
+		head_x = 0.12 * sin(k * PI)
+	elif _emote != "":
+		_emote_t -= delta
+		var e := _emote
+		if _emote_t <= 0.0:
+			_emote = ""
+		match e:
+			"stretch":
+				arm_l = -2.8
+				arm_r = -2.8
+				arm_l_side = -0.25
+				arm_r_side = 0.25
+				lean = -0.12
+				head_x = -0.2
+				breathe = 1.04
+			"wipe":
+				arm_r = -2.2 + sin(_t * 10.0) * 0.12
+				arm_r_side = -0.5
+				head_x = 0.1
+			"yawn":
+				arm_l = -2.5
+				arm_r = -0.4
+				arm_l_side = 0.4
+				head_x = -0.25
+				breathe = 1.05
+			"happy":
+				bob = absf(sin(_emote_t * 10.0)) * 0.12
+				arm_l = -2.6
+				arm_r = -2.6
+				arm_l_side = -0.5
+				arm_r_side = 0.5
+	_set_x(_leg_l, leg)
+	_set_x(_leg_r, -leg if not riding else leg)
+	_set_x(_arm_l, arm_l, arm_l_side)
+	_set_x(_arm_r, arm_r, arm_r_side)
+	if _body:
+		_body.rotation.x = lerpf(_body.rotation.x, lean, minf(1.0, delta * 10.0))
+		_body.position = _rest[_body] + Vector3(0, bob, 0)
+		_body.scale = Vector3(1.0, breathe, 1.0)
+	if _head:
+		_head.rotation.x = lerpf(_head.rotation.x, head_x, minf(1.0, delta * 8.0))
+		_head.rotation.z = head_z
+	_update_blink(delta)
+
+
+func _set_x(p: Node3D, x: float, z := 0.0) -> void:
+	if p == null:
+		return
+	p.rotation.x = lerpf(p.rotation.x, x, 0.35)
+	p.rotation.z = lerpf(p.rotation.z, z, 0.35)
+
+
+func _update_blink(delta: float) -> void:
+	if _eyes.is_empty():
+		return
+	if _blink_t > 0.0:
+		_blink_t -= delta
+		if _blink_t <= 0.0:
+			for e in _eyes:
+				e.scale = _eye_rest[e]
+			for h in _shine:
+				h.visible = true
+		return
+	_blink -= delta
+	var sleepy := _emote == "yawn"
+	if _blink <= 0.0 or sleepy:
+		_blink = _rng.randf_range(2.0, 5.0)
+		_blink_t = 0.4 if sleepy else 0.12
+		for e in _eyes:
+			var r: Vector3 = _eye_rest[e]
+			e.scale = Vector3(r.x, r.y * 0.12, r.z)
+		for h in _shine:
+			h.visible = false

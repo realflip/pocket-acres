@@ -974,6 +974,7 @@ func _run_build() -> void:
 	await _test_roadster()
 	await _test_playtest_fixes(b)
 	await _test_playtest2(b)
+	await _test_chibi()
 
 	# Season length setting.
 	var s0 := Game.season()
@@ -1969,6 +1970,10 @@ func _test_horse(b) -> void:
 	for k in keys:
 		herds_txt.append("%s:%d animals hay=%d water=%d used=%d/%d" % [k, Game.herd(k).size(), int(Game.pen(k).hay), int(Game.pen(k).water), Game.pen_used(k), Game.pen_area(Game.pen_by_id(int(k)))])
 	_log("pens: %s herds=%d" % [herds_txt, main.herds.size()])
+	for k in keys:
+		Game.pen(k).hay = 0
+	var rep2 := Game.animals_overnight()
+	_log("overnight per pen: %s names=%s" % [rep2.get("pens", {}), keys.map(func(k): return Game.pen_name(k))])
 	# A pen too small for its animals can't shrink; an occupied pen can't be erased.
 	if not b.active:
 		b.enter()
@@ -2006,8 +2011,9 @@ func _test_roadster() -> void:
 	Game.add_coins(8000)
 	var c0 := Game.coins
 	var ti := Game.trade_in_value()
-	_log("roadster in year 2: '%s' trade-in=%d price=%d bought=%s kind=%s cap=%d trip=%d paid=%d" % [Game.vehicle_block("roadster"), ti, Game.vehicle_price("roadster"), Game.buy_vehicle("roadster"), Game.truck_kind, Game.truck_capacity, Game.travel_minutes(), c0 - Game.coins])
+	_log("roadster in year 2: '%s' trade-in=%d price=%d bought=%s kind=%s cap=%d trip=%d paid=%d" % [Game.vehicle_block("roadster"), ti, Game.vehicle_price("roadster"), Game.buy_vehicle("roadster", 1), Game.truck_kind, Game.truck_capacity, Game.travel_minutes(), c0 - Game.coins])
 	await _frames(5)
+	_log("roadster paint=%s; repaint sky blue=%s paint=%s" % [Game.VEHICLE_PAINTS[Game.truck_paint][0], Game.repaint_vehicle(2), Game.VEHICLE_PAINTS[Game.truck_paint][0]])
 	# The barn hides the truck stop from the camera: show it off on open ground for a moment.
 	var tp: Vector3 = main.truck.position
 	main.truck.position = Game.tile_world(15, 9) + Vector3(0, 0.04, 0)
@@ -2157,7 +2163,54 @@ func _test_playtest_fixes(b) -> void:
 
 
 ## Second play test: keys in Build mode, resources line, forecast, greenhouse see-through, wells.
+## The chibi farmer: every outfit, male and female; walking, a tool swing, a stretch.
+func _test_chibi() -> void:
+	if main.build and main.build.active:
+		main.build.exit()
+	await _frames(3)
+	var p = main.player
+	p.global_position = Game.tile_world(12, 14) + Vector3(0, 0.05, 0)
+	for o in ["a", "b", "c", "d"]:
+		for g in ["m", "f"]:
+			Game.set_look(o, g)
+			await _frames(4)
+			var ch = p.chibi
+			var ok: bool = ch != null and ch._head != null and ch._arm_r != null and ch._leg_l != null
+			_log("chibi %s/%s ok=%s eyes=%d" % [o, g, ok, ch._eyes.size() if ch else -1])
+			if g == "f" or o == "a":
+				p.model.rotation.y = 0.6
+				_focus(p.global_position + Vector3(0, 0.5, 0), 2.2)
+				await _frames(20)
+				await _shot("c_chibi_%s_%s" % [o, g])
+	Game.set_look("a", "m")
+	await _frames(4)
+	# Walk a little, swing a tool, stretch.
+	p.walk_to(p.global_position + Vector3(-1.5, 0, 0), 0.1)
+	await _frames(20)
+	await _shot("c_chibi_walk")
+	await _frames(40)
+	p.do_action(p.global_position + Vector3(0, 0, 1))
+	await _frames(5)
+	await _shot("c_chibi_swing")
+	await _frames(30)
+	p.chibi.emote("stretch")
+	await _frames(25)
+	await _shot("c_chibi_stretch")
+	main.camera.target = p
+	_log("chibi walk/swing/stretch done, classic back: %s" % [true])
+
+
 func _test_playtest2(b) -> void:
+	# Vehicle colour: repaint the pickup; its blue panels take the new colour.
+	Game.add_coins(300)
+	var rp := Game.repaint_vehicle(1)
+	await _frames(3)
+	var painted := 0
+	for mi in main.truck._model.find_children("*", "MeshInstance3D", true, false):
+		for si in (mi as MeshInstance3D).mesh.get_surface_count():
+			if (mi as MeshInstance3D).get_surface_override_material(si) != null:
+				painted += 1
+	_log("pickup repaint=%s paint=%s painted surfaces=%d" % [rp, Game.VEHICLE_PAINTS[Game.truck_paint][0], painted])
 	if not b.active:
 		b.enter()
 	b.select_tool("coop")

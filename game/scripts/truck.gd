@@ -69,9 +69,10 @@ func stand_back() -> float:
 ## Bigger bed: plank sides on the truck bed. Trailer: a little trailer hitched on behind.
 func _refresh_upgrades() -> void:
 	var lvl := Game.truck_level()
-	if "%s%d" % [Game.truck_kind, lvl] == _level:
+	if "%s%d/%d" % [Game.truck_kind, lvl, Game.truck_paint] == _level:
 		return
-	_level = "%s%d" % [Game.truck_kind, lvl]
+	_level = "%s%d/%d" % [Game.truck_kind, lvl, Game.truck_paint]
+	_apply_paint()
 	if _extras:
 		_extras.queue_free()
 	_extras = Node3D.new()
@@ -120,10 +121,35 @@ func _refresh_upgrades() -> void:
 	stand_pos.y = 0.0
 
 
+## The body colour you picked (Game.truck_paint), or `orig` if it's the original.
+func _paint_color(orig: String) -> String:
+	var hx: String = Game.VEHICLE_PAINTS[clampi(Game.truck_paint, 0, Game.VEHICLE_PAINTS.size() - 1)][1]
+	return orig if hx == "" else hx
+
+
+## Pickup: recolour its blue body panels.
+func _apply_paint() -> void:
+	if _model == null:
+		return
+	for mi in _model.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		for si in m3.mesh.get_surface_count():
+			var base: Material = m3.mesh.surface_get_material(si)
+			if base == null or base.resource_name != "M_TruckBlue":
+				continue
+			var matte := ModelUtil._matte(base as BaseMaterial3D, {})
+			if Game.truck_paint == 0:
+				m3.set_surface_override_material(si, matte)
+			else:
+				var m := matte.duplicate() as BaseMaterial3D
+				m.albedo_color = Color(_paint_color(""))
+				m3.set_surface_override_material(si, m)
+
+
 ## The box van: a rounded cab up front and a tall cream cargo box with a green stripe.
 func _build_van(root: Node3D) -> void:
 	var body_m := FarmPieces.mat("f3ead8", 0.6)
-	var cab_m := FarmPieces.mat("6aa56a", 0.55)
+	var cab_m := FarmPieces.mat(_paint_color("6aa56a"), 0.55)
 	var stripe := FarmPieces.mat("3f8f2e", 0.6)
 	var dark := FarmPieces.mat("3a3330", 0.8)
 	var glass := FarmPieces.mat("9fd3e8", 0.15)
@@ -154,7 +180,7 @@ func _build_van(root: Node3D) -> void:
 ## little luggage rack with a crate strapped on.
 func _build_roadster(root: Node3D) -> void:
 	var body_m := FarmPieces.mat("efe3c4", 0.35)
-	var wing := FarmPieces.mat("7a2e2a", 0.4)
+	var wing := FarmPieces.mat(_paint_color("7a2e2a"), 0.4)
 	var chrome := FarmPieces.mat("d8d8d8", 0.15)
 	var dark := FarmPieces.mat("2a2624", 0.8)
 	var seat := FarmPieces.mat("b8473a", 0.7)
@@ -211,7 +237,7 @@ func set_layout(path: Array[Vector3], fallback_pos: Vector3, fallback_dir: Vecto
 
 
 func _refresh_crates() -> void:
-	if _level != "" and _level != "%s%d" % [Game.truck_kind, Game.truck_level()]:
+	if _level != "" and _level != "%s%d/%d" % [Game.truck_kind, Game.truck_level(), Game.truck_paint]:
 		_refresh_upgrades()
 	for c in _crates.get_children():
 		c.queue_free()

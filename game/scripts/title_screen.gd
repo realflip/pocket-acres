@@ -100,11 +100,52 @@ func _on_new() -> void:
 	_show_farm_choice()
 
 
+func _fill_look(orow: HBoxContainer, grow: HBoxContainer) -> void:
+	for c in orow.get_children():
+		c.queue_free()
+	for c in grow.get_children():
+		c.queue_free()
+	for o in ["a", "b", "c", "d"]:
+		var b := UiKit.button({"a": "Sprout", "b": "Haru", "c": "Mochi", "d": "Pip"}[o], "green" if Game.next_look.outfit == o else "tan", 20)
+		b.custom_minimum_size = Vector2(100, 50)
+		b.tooltip_text = {"a": "Straw hat and overalls", "b": "Kasa hat, samue jacket and a basket", "c": "Knit beanie, sweater and garden apron", "d": "Rain hat, raincoat and wellies"}[o]
+		b.pressed.connect(func():
+			Game.next_look.outfit = o
+			_fill_look(orow, grow))
+		orow.add_child(b)
+		buttons["look_" + o] = b
+	for g in ["m", "f"]:
+		var b := UiKit.button("Male" if g == "m" else "Female", "green" if Game.next_look.gender == g else "tan", 20)
+		b.custom_minimum_size = Vector2(120, 50)
+		b.pressed.connect(func():
+			Game.next_look.gender = g
+			_fill_look(orow, grow))
+		grow.add_child(b)
+		buttons["gender_" + g] = b
+
+
 ## New farm: lay out your own land, or start on the ready-made farm.
 func _show_farm_choice() -> void:
 	var col: VBoxContainer = buttons["new"].get_parent()
 	for k in buttons:
 		buttons[k].visible = false
+	# Your farmer first: outfit and male / female.
+	if Game.next_look.is_empty():
+		Game.next_look = {"outfit": "a", "gender": "m"}
+	var fq := UiKit.label("Your farmer", 30, Color("fff7e8"))
+	fq.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fq.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	fq.add_theme_constant_override("outline_size", 10)
+	col.add_child(fq)
+	var orow := HBoxContainer.new()
+	orow.alignment = BoxContainer.ALIGNMENT_CENTER
+	orow.add_theme_constant_override("separation", 8)
+	col.add_child(orow)
+	var grow := HBoxContainer.new()
+	grow.alignment = BoxContainer.ALIGNMENT_CENTER
+	grow.add_theme_constant_override("separation", 8)
+	col.add_child(grow)
+	_fill_look(orow, grow)
 	var q := UiKit.label("What kind of farm?", 30, Color("fff7e8"))
 	q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	q.add_theme_color_override("font_outline_color", UiKit.BROWN)

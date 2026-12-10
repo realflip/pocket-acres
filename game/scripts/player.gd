@@ -13,6 +13,10 @@ const SCREEN_RIGHT := Vector3(0.70710678, 0.0, -0.70710678)
 
 var model: Node3D
 var anim: AnimationPlayer
+## The chibi farmer (null with the classic model). Game.look picks which.
+var chibi: Node3D = null
+const ChibiScript := preload("res://scripts/chibi.gd")
+const CHIBI_SCALE := 0.64
 var _current_anim := ""
 var _action_lock := 0.0
 var input_enabled := true
@@ -46,16 +50,42 @@ func _ready() -> void:
 	shape.position.y = 0.55
 	add_child(shape)
 
-	model = load("res://assets/characters/Farmer_m.gltf").instantiate()
-	model.scale = Vector3.ONE * MODEL_SCALE
-	add_child(model)
-	anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
-	if anim:
-		if anim.has_animation("Interact"):
-			anim.get_animation("Interact").loop_mode = Animation.LOOP_NONE
-		for n in ["Idle", "Walk", "Run"]:
-			if anim.has_animation(n):
-				anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	_build_model()
+	Game.look_changed.connect(_build_model)
+
+
+## (Re)build the farmer's model from Game.look: the classic farmer or a chibi outfit.
+func _build_model() -> void:
+	var rot := 0.0
+	var pos := Vector3.ZERO
+	if model:
+		rot = model.rotation.y
+		pos = model.position
+		model.queue_free()
+	anim = null
+	chibi = null
+	_current_anim = ""
+	var look: Dictionary = Game.look
+	if str(look.get("outfit", "a")) == "classic":
+		model = load("res://assets/characters/Farmer_m.gltf").instantiate()
+		model.scale = Vector3.ONE * MODEL_SCALE
+		add_child(model)
+		anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if anim:
+			if anim.has_animation("Interact"):
+				anim.get_animation("Interact").loop_mode = Animation.LOOP_NONE
+			for n in ["Idle", "Walk", "Run"]:
+				if anim.has_animation(n):
+					anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+	else:
+		chibi = ChibiScript.new()
+		chibi.name = "Chibi"
+		chibi.setup(str(look.get("outfit", "a")), str(look.get("gender", "m")))
+		chibi.scale = Vector3.ONE * CHIBI_SCALE
+		model = chibi
+		add_child(model)
+	model.rotation.y = rot
+	model.position = pos
 	_play("Idle")
 
 
@@ -126,6 +156,9 @@ func do_action(face_point: Vector3 = Vector3.INF) -> void:
 			model.rotation.y = atan2(d.x, d.z)
 	_action_lock = 0.35
 	_current_anim = ""
+	if chibi:
+		chibi.action()
+		return
 	_play("Interact")
 
 
@@ -152,6 +185,8 @@ func mount(node: Node3D, speed_mult := RIDE_SPEED, seat := Vector3(-0.25, 0.42, 
 	_ride_speed = speed_mult
 	_ride_seat = seat
 	(_shape.shape as CapsuleShape3D).radius = radius if node else 0.22
+	if chibi:
+		chibi.riding = node != null
 	if node:
 		add_child(node)
 		_seat()
@@ -219,6 +254,9 @@ func facing_point(distance: float = 0.6) -> Vector3:
 
 
 func _play(name: String) -> void:
+	if chibi:
+		chibi.state = name
+		return
 	if anim == null or name == _current_anim or not anim.has_animation(name):
 		return
 	_current_anim = name

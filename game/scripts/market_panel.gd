@@ -19,6 +19,8 @@ var _coins: Label
 var _earned_label: Label
 var earned := 0
 var spent := 0
+## The colour picked in the machine depot (for a vehicle you buy, or a repaint).
+var _pick_paint := -1
 var buttons := {} # for autotest: "sell_all", "sell:<id>", "buy5:<id>", "buy1:<id>", "home"
 
 
@@ -237,6 +239,7 @@ func _refresh() -> void:
 			continue
 		if id == "-depot":
 			_buy_rows = _sections.depot
+			_paint_row()
 			continue
 		if id == "*truck":
 			_truck_row()
@@ -283,7 +286,7 @@ func _refresh() -> void:
 			var ti := Game.trade_in_value()
 			var why := Game.vehicle_block(vk)
 			_offer_row("truck" if vk == "van" else "roadster", vn.name, "%s. Your %s counts %d toward it (list price %d)%s" % [vn.desc, "pickup's bed and trailer" if Game.truck_kind == "pickup" else "old " + str(Game.VEHICLES[Game.truck_kind].name).to_lower(), ti, int(vn.price), ("  · " + why) if why != "" else ""], Game.vehicle_price(vk), vk, func():
-				if Game.buy_vehicle(vk):
+				if Game.buy_vehicle(vk, maxi(_pick_paint, 0)):
 					Game.toast.emit("Your new %s holds %d, and the trip takes %d minutes" % [str(vn.name).to_lower(), Game.truck_capacity, Game.travel_minutes()], "truck")
 					return true
 				return false)
@@ -442,6 +445,58 @@ func _offer_row(icon: String, title: String, desc: String, price: int, key: Stri
 		_refresh())
 	row.add_child(b)
 	buttons[key] = b
+	_buy_rows.add_child(row)
+
+
+## Vehicle colours: pick one, then buy a vehicle in it, or repaint the one you have.
+func _paint_row() -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.add_child(UiKit.icon("paint" if ResourceLoader.exists("res://ui/icons/paint.png") else "truck", 38))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 4)
+	var cur: String = Game.VEHICLE_PAINTS[Game.truck_paint][0]
+	var pick: String = Game.VEHICLE_PAINTS[_pick_paint][0] if _pick_paint >= 0 else "none picked"
+	v.add_child(UiKit.label("Vehicle colour", 21))
+	v.add_child(UiKit.label("Yours: %s · picked: %s. A vehicle you buy comes in the picked colour" % [cur.to_lower(), pick.to_lower()], 15, UiKit.MUTED, false))
+	var sw := HBoxContainer.new()
+	sw.add_theme_constant_override("separation", 6)
+	for i in Game.VEHICLE_PAINTS.size():
+		var hx: String = Game.VEHICLE_PAINTS[i][1]
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(34, 34)
+		b.tooltip_text = Game.VEHICLE_PAINTS[i][0]
+		var st := StyleBoxFlat.new()
+		st.bg_color = Color(hx) if hx != "" else Color("d8cfc0")
+		st.set_corner_radius_all(17)
+		st.border_color = UiKit.DARK if i == _pick_paint else Color(0, 0, 0, 0.15)
+		st.set_border_width_all(3 if i == _pick_paint else 1)
+		for state in ["normal", "hover", "pressed", "focus"]:
+			b.add_theme_stylebox_override(state, st)
+		if hx == "":
+			b.text = "—"
+		var idx := i
+		b.pressed.connect(func():
+			_pick_paint = idx
+			Sfx.play("select", -6.0)
+			_refresh())
+		sw.add_child(b)
+	v.add_child(sw)
+	v.custom_minimum_size.x = 340
+	row.add_child(v)
+	var pl := UiKit.label("%d" % Game.VEHICLE_REPAINT, 19, UiKit.MUTED, false)
+	pl.custom_minimum_size.x = 50
+	row.add_child(pl)
+	var rb := UiKit.button("Repaint", "tan", 18)
+	rb.disabled = _pick_paint < 0 or _pick_paint == Game.truck_paint or Game.coins < Game.VEHICLE_REPAINT
+	rb.pressed.connect(func():
+		if Game.repaint_vehicle(_pick_paint):
+			spent += Game.VEHICLE_REPAINT
+			Sfx.play("water", -4.0)
+			Game.toast.emit("Your %s is %s now" % ["pickup" if Game.truck_kind == "pickup" else str(Game.VEHICLES[Game.truck_kind].name).to_lower(), str(Game.VEHICLE_PAINTS[Game.truck_paint][0]).to_lower()], "truck")
+		_refresh())
+	row.add_child(rb)
+	buttons["repaint"] = rb
 	_buy_rows.add_child(row)
 
 

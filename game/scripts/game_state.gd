@@ -262,6 +262,10 @@ const DECOR := {
 const PAINTS := [["Original", ""], ["Barn red", "b8473a"], ["Sky blue", "6f9fc8"], ["Sage green", "8fb48a"],
 	["Butter yellow", "f0d37a"], ["Chalk white", "f4efe6"], ["Lilac", "b9a3d6"], ["Walnut", "7a5236"]]
 const PAINT_PRICE := 50
+## Vehicle colours: picked when you buy one; the machine depot repaints yours.
+const VEHICLE_PAINTS := [["Original", ""], ["Cherry red", "c4483e"], ["Sky blue", "6f9fc8"], ["Sage green", "8fb48a"],
+	["Butter yellow", "f0d37a"], ["Chalk white", "f4efe6"], ["Lilac", "b9a3d6"], ["Charcoal", "4a4a52"]]
+const VEHICLE_REPAINT := 100
 ## Which colour on each model is its walls (what paint replaces).
 const WALL_HEX := {"barn": "b8473a", "coop": "f0e2c4", "shed": "b27a48", "stable": "9a5a3a",
 	"cottage": "f1e2c2", "farmhouse": "f4efe6"}
@@ -340,7 +344,14 @@ var coins := 500
 var inventory := {"seed_turnip": 15, "seed_carrot": 10}
 var cargo := {}
 var truck_capacity := 30
+## Your farmer: outfit "a"-"d" (chibi Sprout, Haru, Mochi, Pip) or "classic"; gender "m"/"f".
+var look := {"outfit": "a", "gender": "m"}
+## Picked on the title screen for the next new farm.
+var next_look := {}
+signal look_changed
 var truck_kind := "pickup"
+## Your vehicle's colour (index into VEHICLE_PAINTS; 0 = as it came).
+var truck_paint := 0
 ## {} until you buy one; then {"x", "z", "rot" (parked spot; x = INF: not placed yet), "fuel",
 ## "att" (attachment in use), "atts" (owned), "hopper" (crop -> n)}.
 var tractor := {}
@@ -575,6 +586,25 @@ func _all_full(f: String) -> bool:
 	return true
 
 
+## What to call a pen in messages: "the coop pen", "the barn pen", "pen 3"...
+func pen_name(key: String) -> String:
+	if farm_mode != "blank" or pens().size() <= 1:
+		return "the pen"
+	var homes := pen_homes(key)
+	var kinds: Array = homes.map(func(q): return str(q.kind))
+	var same := pens().filter(func(q): return pen_homes(str(int(q.id))).map(func(h): return str(h.kind)) == kinds)
+	var word := "pen"
+	if kinds.size() == 1:
+		word = {"coop": "coop pen", "barn": "barn pen", "stable": "stable pen"}.get(kinds[0], "pen")
+	if same.size() > 1 or kinds.size() != 1:
+		var idx := 0
+		for k in pens().size():
+			if str(int(pens()[k].id)) == key:
+				idx = k
+		return "%s %d" % [word, idx + 1]
+	return "the " + word
+
+
 ## Is some pen with animals out of hay (or water)?
 func any_pen_empty(f: String) -> bool:
 	for k in pen_keys():
@@ -779,6 +809,14 @@ func animals_overnight() -> Dictionary:
 		var st := pen(key) if key != "" else {"hay": 0, "water": 0, "eggs": 0}
 		var ate := int(st.hay) > 0
 		var drank := int(st.water) > 0
+		if not report.has("pens"):
+			report["pens"] = {}
+		if not report.pens.has(key):
+			report.pens[key] = {"hungry": 0, "thirsty": 0}
+		if not drank:
+			report.pens[key].thirsty += 1
+		if not ate:
+			report.pens[key].hungry += 1
 		if ate:
 			st.hay = int(st.hay) - 1
 		if drank:
@@ -1123,12 +1161,28 @@ func vehicle_block(kind: String) -> String:
 	return ""
 
 
-func buy_vehicle(kind: String) -> bool:
+func buy_vehicle(kind: String, paint := 0) -> bool:
 	if vehicle_block(kind) != "" or coins < vehicle_price(kind):
 		return false
 	add_coins(-vehicle_price(kind))
 	truck_kind = kind
+	truck_paint = clampi(paint, 0, VEHICLE_PAINTS.size() - 1)
 	truck_capacity = int(VEHICLES[kind].cap)
+	cargo_changed.emit()
+	return true
+
+
+func set_look(outfit: String, gender: String) -> void:
+	look = {"outfit": outfit, "gender": gender}
+	look_changed.emit()
+
+
+## A new coat for the vehicle you have.
+func repaint_vehicle(paint: int) -> bool:
+	if paint == truck_paint or coins < VEHICLE_REPAINT:
+		return false
+	add_coins(-VEHICLE_REPAINT)
+	truck_paint = clampi(paint, 0, VEHICLE_PAINTS.size() - 1)
 	cargo_changed.emit()
 	return true
 
@@ -1551,7 +1605,7 @@ func _pen_state_out() -> Dictionary:
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
 		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
-		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "tractor": tractor,
+		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
 		"hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
@@ -1590,6 +1644,9 @@ func load_game() -> Dictionary:
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
 	truck_kind = str(data.get("truck_kind", "pickup"))
+	truck_paint = int(data.get("truck_paint", 0))
+	var lk: Dictionary = data.get("look", {})
+	look = {"outfit": str(lk.get("outfit", "a")), "gender": str(lk.get("gender", "m"))}
 	tractor = data.get("tractor", {})
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))
@@ -1683,6 +1740,8 @@ func reset_all(mode: String = "starter") -> void:
 	cargo = {}
 	truck_capacity = 30
 	truck_kind = "pickup"
+	truck_paint = 0
+	look = next_look.duplicate() if not next_look.is_empty() else {"outfit": "a", "gender": "m"}
 	tractor = {}
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}

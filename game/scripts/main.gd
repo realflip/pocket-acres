@@ -1692,11 +1692,24 @@ func sleep(passed_out: bool) -> void:
 		Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
 	if passed_out:
 		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
-	if report.thirsty > 0:
-		Game.toast.emit(("1 animal had no water" if report.thirsty == 1 else "%d animals had no water" % report.thirsty) + ". Refill the trough!", "water")
-	if report.hungry > 0:
-		Game.toast.emit(("1 animal went hungry" if report.hungry == 1 else "%d animals went hungry" % report.hungry) + ". Fill the hay feeder!", "hay")
-	elif report.fed > 0:
+	# One message per pen that went short, naming it ("the barn pen: 2 went hungry").
+	var per: Dictionary = report.get("pens", {})
+	var short := false
+	for pk in per:
+		var th: int = per[pk].thirsty
+		var hu: int = per[pk].hungry
+		if th == 0 and hu == 0:
+			continue
+		var where := Game.pen_name(pk)
+		var parts := PackedStringArray()
+		if hu > 0:
+			parts.append("%d went hungry" % hu)
+		if th > 0:
+			parts.append("%d had no water" % th)
+		var fix := "fill its hay feeder" if th == 0 else ("refill its trough" if hu == 0 else "fill its feeder and trough")
+		Game.toast.emit("%s: %s. %s!" % [where[0].to_upper() + where.substr(1), " and ".join(parts), fix[0].to_upper() + fix.substr(1)], "hay" if hu > 0 else "water")
+		short = true
+	if not short and report.fed > 0:
 		Game.toast.emit("Your animals ate well last night", "heart")
 	Game.clock_running = true
 	player.input_enabled = true

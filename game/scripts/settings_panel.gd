@@ -83,6 +83,7 @@ func _ready() -> void:
 			buttons["season_%d" % n] = b
 		var note := UiKit.label("Crops grow faster in shorter seasons.", 16, UiKit.MUTED, false)
 		body.add_child(note)
+		_look_rows(body)
 
 	var gap := Control.new()
 	gap.custom_minimum_size.y = 6
@@ -117,6 +118,50 @@ func _ready() -> void:
 func _section(text: String) -> Label:
 	var l := UiKit.label(text.to_upper(), 18, UiKit.MUTED)
 	return l
+
+
+## Your farmer: outfit and male / female (changes right away).
+func _look_rows(body: VBoxContainer) -> void:
+	var orow := _row(body, "heart", "Farmer")
+	var og := HBoxContainer.new()
+	og.add_theme_constant_override("separation", 6)
+	orow.add_child(og)
+	var grow := _row(body, "heart", "")
+	var gg := HBoxContainer.new()
+	gg.add_theme_constant_override("separation", 6)
+	grow.add_child(gg)
+	_fill_look(og, gg)
+
+
+func _fill_look(og: HBoxContainer, gg: HBoxContainer) -> void:
+	for c in og.get_children():
+		c.queue_free()
+	for c in gg.get_children():
+		c.queue_free()
+	var cur: Dictionary = Game.look
+	for o in ["a", "b", "c", "d", "classic"]:
+		var nm: String = "Classic" if o == "classic" else ChibiNames.get(o, o)
+		var b := UiKit.button(nm, "green" if cur.outfit == o else "tan", 17)
+		b.custom_minimum_size = Vector2(78, 44)
+		b.pressed.connect(func():
+			Game.set_look(o, str(Game.look.gender))
+			Sfx.play("select", -4.0)
+			_fill_look(og, gg))
+		og.add_child(b)
+		buttons["look_" + o] = b
+	for g in ["m", "f"]:
+		var b := UiKit.button("Male" if g == "m" else "Female", "green" if cur.gender == g else "tan", 17)
+		b.custom_minimum_size = Vector2(96, 44)
+		b.disabled = cur.outfit == "classic"
+		b.pressed.connect(func():
+			Game.set_look(str(Game.look.outfit), g)
+			Sfx.play("select", -4.0)
+			_fill_look(og, gg))
+		gg.add_child(b)
+		buttons["gender_" + g] = b
+
+
+const ChibiNames := {"a": "Sprout", "b": "Haru", "c": "Mochi", "d": "Pip"}
 
 
 func _row(body: VBoxContainer, icon: String, text: String) -> HBoxContainer:
