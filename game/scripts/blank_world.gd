@@ -29,6 +29,11 @@ var track_z := 0.0
 var road_z_world := 0.0
 var village_houses: Array = [] # world positions
 var mailbox_pos := Vector3.INF
+## The village notice board beside the lane, next to your mailbox (click either one).
+var notice_pos := Vector3.INF
+var _notes: Node3D
+var _notice_mark: Label3D
+var _notes_sig := ""
 var _decor: Node3D
 var _decor_queued := false
 ## The fields for sale share a few materials so the seasons can recolour them in one go.
@@ -411,10 +416,13 @@ func _process(delta: float) -> void:
 	# Windmill sails turn.
 	for n in get_tree().get_nodes_in_group("spin"):
 		(n as Node3D).rotate_object_local(Vector3.BACK, delta * 0.7)
+	if _notice_mark and _notice_mark.visible:
+		_notice_mark.position.y = 1.62 + sin(Time.get_ticks_msec() / 260.0) * 0.06
 	_lamp_t -= delta
 	if _lamp_t > 0.0 or _ornaments == null:
 		return
 	_lamp_t = 1.0
+	refresh_notice_board()
 	var h := Game.hour()
 	var on := 1.4 if (h >= 18.5 or h < 6.0) else 0.0
 	for l in _ornaments.find_children("LampLight", "OmniLight3D", true, false):
@@ -923,6 +931,75 @@ func _draw_worn(tiles: Dictionary) -> void:
 		_paint_paths()
 
 
+# ---------- the village notice board ----------
+func _build_notice_board(parent: Node3D) -> void:
+	# On the edge of the lane, a step past the mailbox, facing the lane.
+	notice_pos = Game.tile_world(Game.LANE_X, Game.GATE.y + 2) + Vector3(-0.46, 0, 0.1)
+	var b := Node3D.new()
+	b.name = "NoticeBoard"
+	b.position = notice_pos
+	b.rotation.y = PI / 2.0
+	parent.add_child(b)
+	var wood := FarmPieces.mat("8a5a36")
+	for sx in [-0.42, 0.42]:
+		FarmPieces._box(b, Vector3(0.08, 1.25, 0.08), Vector3(sx, 0.625, 0), wood)
+	FarmPieces._box(b, Vector3(0.92, 0.62, 0.06), Vector3(0, 0.86, 0), FarmPieces.mat("c99a62"))
+	FarmPieces._box(b, Vector3(1.0, 0.06, 0.1), Vector3(0, 0.53, 0.0), wood)
+	FarmPieces._box(b, Vector3(1.0, 0.06, 0.1), Vector3(0, 1.19, 0.0), wood)
+	# a little pitched roof
+	for side in [-1.0, 1.0]:
+		var r := FarmPieces._box(b, Vector3(1.12, 0.05, 0.22), Vector3(0, 1.3, side * 0.08), FarmPieces.mat("5d5650"))
+		r.rotation.x = side * 0.55
+	_notes = Node3D.new()
+	_notes.position = Vector3(0, 0, 0.035)
+	b.add_child(_notes)
+	_notice_mark = Label3D.new()
+	_notice_mark.text = "!"
+	_notice_mark.font = UiKit.font(true)
+	_notice_mark.font_size = 120
+	_notice_mark.pixel_size = 0.005
+	_notice_mark.outline_size = 22
+	_notice_mark.modulate = Color("ffd43b")
+	_notice_mark.outline_modulate = Color("7a4a1e")
+	_notice_mark.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_notice_mark.no_depth_test = true
+	_notice_mark.position = Vector3(0, 1.62, 0)
+	b.add_child(_notice_mark)
+	_notes_sig = "-"
+	refresh_notice_board()
+
+
+## Pin a paper note for each neighbour's request (a coloured poster when a festival is near),
+## and bob a "!" over the board while there's something to read.
+func refresh_notice_board() -> void:
+	if _notes == null or not Game.has_village():
+		return
+	var reqs := []
+	for id in Game.VILLAGERS:
+		if not Game.villager(id).request.is_empty():
+			reqs.append(id)
+	var dt := Game.days_to_festival()
+	var fest := dt >= 0 and dt <= 3 and Game.festival_entered != Game.festival_key()
+	var sig := "%s|%s" % [reqs, fest]
+	if sig == _notes_sig:
+		return
+	_notes_sig = sig
+	for c in _notes.get_children():
+		c.queue_free()
+	var spots := [Vector3(-0.27, 0.95, 0), Vector3(0.0, 0.98, 0), Vector3(0.26, 0.94, 0)]
+	for k in reqs.size():
+		var paper := FarmPieces._box(_notes, Vector3(0.2, 0.24, 0.01), spots[k % 3], FarmPieces.mat("fff6e0"))
+		paper.rotation.z = [0.08, -0.05, 0.1][k % 3]
+		FarmPieces._box(_notes, Vector3(0.04, 0.04, 0.02), spots[k % 3] + Vector3(0, 0.1, 0.01), FarmPieces.mat("d23a32"))
+		for line in 3:
+			FarmPieces._box(_notes, Vector3(0.13, 0.012, 0.012), spots[k % 3] + Vector3(0, 0.03 - line * 0.05, 0.008), FarmPieces.mat("9a8a72"))
+	if fest:
+		var poster := FarmPieces._box(_notes, Vector3(0.26, 0.2, 0.01), Vector3(0.1, 0.7, 0), FarmPieces.mat("f2c14e"))
+		poster.rotation.z = -0.06
+		FarmPieces._box(_notes, Vector3(0.18, 0.05, 0.012), Vector3(0.1, 0.73, 0.008), FarmPieces.mat("d9574a"))
+	_notice_mark.visible = not reqs.is_empty() or fest
+
+
 # ---------- countryside around your land (looks only) ----------
 func _build_countryside() -> void:
 	var cs := Node3D.new()
@@ -983,6 +1060,7 @@ func _build_countryside() -> void:
 	FarmPieces._box(cs, Vector3(0.07, 0.7, 0.07), mailbox_pos + Vector3(0, 0.35, 0), FarmPieces.mat("8a5a36"))
 	FarmPieces._box(cs, Vector3(0.18, 0.16, 0.3), mailbox_pos + Vector3(0, 0.76, 0), FarmPieces.mat("c4483e", 0.5))
 	FarmPieces._box(cs, Vector3(0.02, 0.1, 0.05), mailbox_pos + Vector3(0.1, 0.86, -0.08), FarmPieces.mat("f0d37a"))
+	_build_notice_board(cs)
 	# Trees scattered around the outer edge, thicker towards the rim.
 	for i in range(-RING, size + RING):
 		for j in range(-RING, size + RING):

@@ -247,7 +247,6 @@ func _build_status(root: Control) -> void:
 	bp.add_theme_stylebox_override("panel", UiKit.kraft(true, 16, 10))
 	bp.size_flags_horizontal = Control.SIZE_SHRINK_END
 	bp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	bp.modulate.a = 0.0
 	col.add_child(bp)
 	_bag_panel = bp
 	basket_box = VBoxContainer.new()
@@ -265,7 +264,8 @@ func _show_bag(secs: float) -> void:
 func _tick_bag() -> void:
 	if _bag_panel == null:
 		return
-	var want := 1.0 if (_strip_hover or Time.get_ticks_msec() / 1000.0 < _bag_until) else 0.0
+	# Always shown (hiding it until something changed was confusing in playtests).
+	var want := 1.0
 	_bag_panel.modulate.a = move_toward(_bag_panel.modulate.a, want, get_process_delta_time() * 5.0)
 
 

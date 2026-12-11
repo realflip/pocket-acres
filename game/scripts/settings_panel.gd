@@ -13,32 +13,51 @@ var sliders := {}
 
 
 func _ready() -> void:
-	var parts := UiKit.modal("Paused" if in_game else "Settings", 620)
+	var parts := UiKit.modal("Paused" if in_game else "Settings", 1200 if in_game else 600)
 	var root: Control = parts[0]
 	var body: VBoxContainer = parts[1]
 	add_child(root)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# Two columns side by side, so it all fits on screen: sound and display on the left,
+	# playing and your farm on the right.
+	var cols := HBoxContainer.new()
+	cols.add_theme_constant_override("separation", 28)
+	body.add_child(cols)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(left)
+	var right := left
+	if in_game:
+		var div := ColorRect.new()
+		div.color = Color("e2cfae")
+		div.custom_minimum_size.x = 2
+		cols.add_child(div)
+		right = VBoxContainer.new()
+		right.add_theme_constant_override("separation", 8)
+		right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cols.add_child(right)
 
-	body.add_child(_section("Sound"))
-	_slider(body, "master", "Volume", "volume")
-	_slider(body, "music", "Music", "music")
-	_slider(body, "sfx", "Sound effects", "sound")
-	_slider(body, "ambience", "Birds & animals", "nature")
+	left.add_child(_section("Sound"))
+	_slider(left, "master", "Volume", "volume")
+	_slider(left, "music", "Music", "music")
+	_slider(left, "sfx", "Sound effects", "sound")
+	_slider(left, "ambience", "Birds & animals", "nature")
 
-	body.add_child(_section("Display & controls"))
+	left.add_child(_section("Display"))
 	if not OS.has_feature("mobile"):
-		var fs := _row(body, "screen", "Fullscreen")
-		var fb := UiKit.button("On" if Settings.fullscreen else "Off", "green" if Settings.fullscreen else "tan", 22)
-		fb.custom_minimum_size = Vector2(150, 50)
+		var fs := _row(left, "screen", "Fullscreen")
+		var fb := UiKit.button("On" if Settings.fullscreen else "Off", "green" if Settings.fullscreen else "tan", 19)
+		fb.custom_minimum_size = Vector2(96, 46)
 		fb.pressed.connect(func():
 			Settings.set_value("fullscreen", not Settings.fullscreen)
 			fb.text = "On" if Settings.fullscreen else "Off")
 		fs.add_child(fb)
 		buttons["fullscreen"] = fb
-	var tr := _row(body, "phone", "Touch controls")
-	var tb := UiKit.button(Settings.touch_mode.capitalize(), "tan", 22)
-	tb.custom_minimum_size = Vector2(150, 50)
+	var tr := _row(left, "phone", "Touch controls")
+	var tb := UiKit.button(Settings.touch_mode.capitalize(), "tan", 19)
+	tb.custom_minimum_size = Vector2(96, 46)
 	tb.tooltip_text = "Auto shows the on-screen joystick on touch screens"
 	tb.pressed.connect(func():
 		var i: int = (Settings.TOUCH_MODES.find(Settings.touch_mode) + 1) % Settings.TOUCH_MODES.size()
@@ -47,12 +66,13 @@ func _ready() -> void:
 	tr.add_child(tb)
 	buttons["touch"] = tb
 
-	var gr := _row(body, "clock", "Game speed")
+	right.add_child(_section("Playing"))
+	var gr := _row(right, "clock", "Game speed")
 	var gh := HBoxContainer.new()
 	gh.add_theme_constant_override("separation", 6)
 	gr.add_child(gh)
 	_speed_buttons(gh)
-	var cbr := _row(body, "field", "Crop progress bars")
+	var cbr := _row(right, "field", "Crop progress bars")
 	var cb := UiKit.button("On" if Settings.crop_bars else "Off", "tan", 19)
 	cb.custom_minimum_size = Vector2(96, 46)
 	cb.pressed.connect(func():
@@ -61,7 +81,7 @@ func _ready() -> void:
 		Sfx.play("select", -4.0))
 	cbr.add_child(cb)
 	buttons["crop_bars"] = cb
-	var mbr := _row(body, "sun", "Miniature blur")
+	var mbr := _row(left, "sun", "Miniature blur")
 	var mb := UiKit.button("On" if Settings.miniature else "Off", "tan", 19)
 	mb.custom_minimum_size = Vector2(96, 46)
 	mb.tooltip_text = "A soft blur at the edges, like a tiny model farm"
@@ -71,7 +91,7 @@ func _ready() -> void:
 		Sfx.play("select", -4.0))
 	mbr.add_child(mb)
 	buttons["miniature"] = mb
-	var gfx_row := _row(body, "sun", "Graphics")
+	var gfx_row := _row(left, "sun", "Graphics")
 	var gfx_btn := UiKit.button(Settings.graphics.capitalize(), "tan", 19)
 	gfx_btn.custom_minimum_size = Vector2(96, 46)
 	gfx_btn.tooltip_text = "Auto: full lighting on PC, lighter on phones. Low helps slow computers"
@@ -84,8 +104,7 @@ func _ready() -> void:
 	buttons["graphics"] = gfx_btn
 
 	if in_game:
-		body.add_child(_section("Farm"))
-		var sr := _row(body, "sun", "Season length")
+		var sr := _row(right, "sun", "Season length")
 		var sh := HBoxContainer.new()
 		sh.add_theme_constant_override("separation", 6)
 		sr.add_child(sh)
@@ -102,10 +121,11 @@ func _ready() -> void:
 				Sfx.play("select", -4.0))
 			sh.add_child(b)
 			buttons["season_%d" % n] = b
-		var note := UiKit.label("Crops grow faster in shorter seasons.", 16, UiKit.MUTED, false)
-		body.add_child(note)
-		_look_rows(body)
-		var prow := _row(body, "heart", "Farm pet")
+		var note := UiKit.label("Crops grow faster in shorter seasons.", 15, UiKit.MUTED, false)
+		right.add_child(note)
+		right.add_child(_section("Your farm"))
+		_look_rows(right)
+		var prow := _row(right, "heart", "Farm pet")
 		var pg := HBoxContainer.new()
 		pg.add_theme_constant_override("separation", 6)
 		prow.add_child(pg)
@@ -129,10 +149,10 @@ func _ready() -> void:
 		buttons["quit"] = q
 	if in_game and OS.is_debug_build():
 		# Testing only: never shows in exported release builds.
-		var dbg := UiKit.button("Debug: skip to next season (F9)", "gold", 18)
-		dbg.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var dbg := UiKit.button("Next season (F9)", "gold", 18)
+		dbg.tooltip_text = "Debug builds only: skip to the next season"
 		dbg.pressed.connect(func(): debug_next_season.emit())
-		body.add_child(dbg)
+		row.add_child(dbg)
 		buttons["debug_season"] = dbg
 	var done := UiKit.button("Resume" if in_game else "Done", "green", 24)
 	done.custom_minimum_size.x = 170
@@ -152,7 +172,7 @@ func _look_rows(body: VBoxContainer) -> void:
 	var og := HBoxContainer.new()
 	og.add_theme_constant_override("separation", 6)
 	orow.add_child(og)
-	var grow := _row(body, "heart", "")
+	var grow := _row(body, "heart", "Farmer is")
 	var gg := HBoxContainer.new()
 	gg.add_theme_constant_override("separation", 6)
 	grow.add_child(gg)
@@ -168,7 +188,7 @@ func _fill_look(og: HBoxContainer, gg: HBoxContainer) -> void:
 	for o in ["a", "b", "c", "d", "classic"]:
 		var nm: String = "Classic" if o == "classic" else ChibiNames.get(o, o)
 		var b := UiKit.button(nm, "green" if cur.outfit == o else "tan", 17)
-		b.custom_minimum_size = Vector2(78, 44)
+		b.custom_minimum_size = Vector2(70, 44)
 		b.pressed.connect(func():
 			Game.set_look(o, str(Game.look.gender))
 			Sfx.play("select", -4.0)
@@ -206,10 +226,10 @@ const ChibiNames := {"a": "Sprout", "b": "Haru", "c": "Mochi", "d": "Pip"}
 
 func _row(body: VBoxContainer, icon: String, text: String) -> HBoxContainer:
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 12)
-	h.add_child(UiKit.icon(icon, 36))
-	var l := UiKit.label(text, 24)
-	l.custom_minimum_size.x = 220
+	h.add_theme_constant_override("separation", 10)
+	h.add_child(UiKit.icon(icon, 30))
+	var l := UiKit.label(text, 21)
+	l.custom_minimum_size.x = 150
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(l)
 	body.add_child(h)
@@ -223,7 +243,7 @@ func _slider(body: VBoxContainer, key: String, text: String, icon: String) -> vo
 	s.max_value = 1.0
 	s.step = 0.05
 	s.value = Settings.get(key)
-	s.custom_minimum_size = Vector2(260, 44)
+	s.custom_minimum_size = Vector2(220, 40)
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	s.focus_mode = Control.FOCUS_NONE
 	var track := UiKit.box(Color("ecdcc4"), UiKit.BROWN, 10, 3, false, 0)

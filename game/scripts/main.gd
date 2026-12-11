@@ -1140,7 +1140,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 		return {"kind": "hana", "id": ""}
 	if countryside and countryside.visitor_hit(p) != "":
 		return {"kind": "villager", "id": countryside.visitor_hit(p)}
-	if world and Game.has_village() and world.mailbox_pos != Vector3.INF and _flat(p - world.mailbox_pos) < 0.4:
+	if world and Game.has_village() and world.mailbox_pos != Vector3.INF and (_flat(p - world.mailbox_pos) < 0.4 \
+			or (world.notice_pos != Vector3.INF and _flat(p - world.notice_pos) < 0.55)):
 		return {"kind": "mailbox", "id": ""}
 	if pet and pet.hit(p) and not truck.hit(p):
 		return {"kind": "pet", "id": ""}

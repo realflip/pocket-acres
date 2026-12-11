@@ -63,9 +63,16 @@ static func _burst(parent: Node, pos: Vector3, color: Color, amount: int, size: 
 	if box != Vector3.ZERO:
 		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 		p.emission_box_extents = box
+	# Place it before it joins the scene: particles moved after they start can flash a puff
+	# at the middle of the world for a frame.
+	if parent is Node3D and (parent as Node3D).is_inside_tree():
+		p.position = (parent as Node3D).global_transform.affine_inverse() * pos
+	else:
+		p.position = pos
+	p.emitting = false
 	parent.add_child(p)
 	p.global_position = pos
-	p.emitting = true
+	p.restart()
 	p.get_tree().create_timer(life + 0.3).timeout.connect(p.queue_free)
 	return p
 

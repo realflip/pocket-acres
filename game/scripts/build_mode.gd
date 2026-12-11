@@ -714,6 +714,9 @@ func _house_problem(t: Vector2i) -> String:
 	var h := {"x": t.x, "z": t.y, "rot": house_rot}
 	var occ: Dictionary = world.occupancy("house", false)
 	var reserved := _truck_spot_tiles()
+	var stuck := _stuck_prop(world.house_tiles(h))
+	if stuck != "":
+		return stuck
 	for c in world.house_tiles(h):
 		if not Game.owned(c):
 			return "That's not your land (yet)."
@@ -1079,6 +1082,9 @@ func _field_problem(r: Rect2i) -> String:
 		return "That's %d fields: the most you can have for now. Make one bigger instead." % FIELDS_MAX
 	var occ: Dictionary = world.occupancy("field:%d" % _zone_idx, false)
 	var reserved := _truck_spot_tiles()
+	var stuck := _stuck_prop(_rect_tiles(r))
+	if stuck != "":
+		return stuck
 	for i in r.size.x:
 		for j in r.size.y:
 			var t := r.position + Vector2i(i, j)
@@ -1277,6 +1283,9 @@ func _pen_problem(r: Rect2i) -> String:
 				return "That's not your land (yet)."
 			if occ.has(t) and not (mine.has(t) and occ[t] == "coop"):
 				return "Something's in the way (%s)." % occ[t]
+	var stuck := _stuck_prop(_rect_tiles(r))
+	if stuck != "":
+		return stuck
 	var pen := {"id": pid, "x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y, "gate": int(cur.get("gate", -1))}
 	for p in own:
 		var why := _piece_fits(p, pen, pieces, mine)
@@ -1371,6 +1380,11 @@ func _count_kind(kind: String) -> int:
 
 ## Is piece p OK with this pen and these pieces? `ignore` = tiles we don't count as in the way.
 func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) -> String:
+	# Things on the land that building can't just clear away (the old well, while it's your
+	# only water) are in the way.
+	var stuck := _stuck_prop(world.piece_tiles(p))
+	if stuck != "":
+		return stuck
 	if p.kind in ["shed", "silo", "greenhouse", "preserves", "mill", "press", "well"]:
 		var socc: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)), false)
 		for t in world.piece_tiles(p):
@@ -1548,6 +1562,24 @@ func _place_piece(t: Vector2i) -> void:
 
 
 # ---------- clearing what's in the way ----------
+## Something on these tiles that building can't clear away (the old well while it's your only
+## water): the reason, or "".
+func _stuck_prop(tiles: Array) -> String:
+	for t in tiles:
+		var pk := _prop_at(t)
+		if pk != "" and pk != "weed" and not _clearable(pk):
+			var nm: String = Game.CLEARING[pk].name if Game.CLEARING.has(pk) else pk
+			return "The %s is in the way%s." % [nm, " (it's your only water until you build a new well)" if pk == "well" else ""]
+	return ""
+
+
+func _prop_at(t: Vector2i) -> String:
+	for q in Game.layout.get("props", []):
+		if int(q.x) == t.x and int(q.z) == t.y:
+			return str(q.kind)
+	return ""
+
+
 static func _clearable(kind: String) -> bool:
 	# The old well stays until you've built another (it's where your water comes from).
 	return Game.CLEARING.has(kind) and kind != "weed" and (kind != "well" or Game.built_wells() > 0 or not Game.can_needs_water())

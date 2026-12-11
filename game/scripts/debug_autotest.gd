@@ -1776,6 +1776,9 @@ func _test_decor(b) -> void:
 			if Game.owned(t) and not occ.has(t):
 				free.append(t)
 	_log("decor: %d free tiles" % free.size())
+	var wl: Array = Game.layout.get("props", []).filter(func(q): return q.kind == "well")
+	if not wl.is_empty():
+		_log("shed over the old well: '%s'" % b._piece_fits({"kind": "shed", "x": int(wl[0].x), "z": int(wl[0].z), "rot": 0, "id": -5}, {}, []))
 	var kinds := ["flowers", "flowers", "hedge", "bench", "lamp", "scarecrow", "birdbath", "sapling", "apple", "windpump", "watertower"]
 	var c0 := Game.coins
 	for k in mini(kinds.size(), free.size()):
@@ -2143,6 +2146,16 @@ func _test_playtest_fixes(b) -> void:
 				spot = Vector2i(i, j)
 	if spot.x >= 0:
 		b._show_piece_ghost(spot)
+		_focus(Game.tile_world(spot.x, spot.y), 6.0)
+		await _frames(10)
+		await _shot("b48_shed_ghost_ok")
+		var wl2: Array = Game.layout.get("props", []).filter(func(q): return q.kind == "well")
+		if not wl2.is_empty():
+			b._show_piece_ghost(Vector2i(int(wl2[0].x), int(wl2[0].z)))
+			_focus(Game.tile_world(int(wl2[0].x), int(wl2[0].z)), 6.0)
+			await _frames(10)
+			await _shot("b49_shed_ghost_on_well")
+		b._show_piece_ghost(spot)
 		b._place_piece(spot)
 	b.exit()
 	await _frames(5)
@@ -2411,7 +2424,8 @@ func _test_ambience() -> void:
 			Game.add_item(rq.item, int(rq.n))
 			var coins0 := Game.coins
 			_focus(main.world.mailbox_pos, 7.0)
-			await _frames(10)
+			await _frames(30)
+			await _shot("v_board")
 			_log("mailbox under the click: %s" % main._thing_at(main.world.mailbox_pos))
 			await _click_world(main.world.mailbox_pos)
 			await _wait_modal()

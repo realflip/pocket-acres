@@ -1391,15 +1391,83 @@ static func rock(v: int) -> Node3D:
 
 # ---------- build-mode helpers ----------
 ## A see-through copy of a model for placement previews.
+## A blueprint: the building in its own colours, see-through and lightly tinted green (fits)
+## or red (doesn't), standing on a bright plate showing the ground it will take.
 static func ghostify(n: Node, ok: bool) -> void:
-	var m := StandardMaterial3D.new()
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.albedo_color = Color(0.45, 0.9, 0.45, 0.45) if ok else Color(0.95, 0.35, 0.3, 0.45)
+	var tint := Color(0.35, 0.95, 0.45) if ok else Color(1.0, 0.3, 0.25)
+	var cache := {}
+	var lo := Vector3(INF, 0, INF)
+	var hi := Vector3(-INF, 0, -INF)
 	for mi in n.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).material_override = m
+		var m3 := mi as MeshInstance3D
+		if m3.mesh == null:
+			continue
+		var src: Material = m3.material_override
+		if src == null and m3.mesh.get_surface_count() > 0:
+			src = m3.get_surface_override_material(0) if m3.get_surface_override_material(0) else m3.mesh.surface_get_material(0)
+		var key := src.get_instance_id() if src else 0
+		if not cache.has(key):
+			var g := StandardMaterial3D.new()
+			var base := Color(0.85, 0.8, 0.72)
+			if src is StandardMaterial3D:
+				base = (src as StandardMaterial3D).albedo_color
+				g.albedo_texture = (src as StandardMaterial3D).albedo_texture
+				g.uv1_triplanar = (src as StandardMaterial3D).uv1_triplanar
+				g.uv1_scale = (src as StandardMaterial3D).uv1_scale
+			var c := base.lerp(tint, 0.28)
+			c.a = 0.72
+			g.albedo_color = c
+			g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+			g.emission_enabled = true
+			g.emission = tint * 0.18
+			g.cull_mode = BaseMaterial3D.CULL_BACK
+			cache[key] = g
+		m3.material_override = cache[key]
+		m3.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# Footprint: the mesh's box in n's space.
+		var xf := m3.transform
+		var par := m3.get_parent()
+		while par and par != n:
+			if par is Node3D:
+				xf = (par as Node3D).transform * xf
+			par = par.get_parent()
+		var bb: AABB = xf * m3.mesh.get_aabb()
+		if bb.size.y < 0.02:
+			continue
+		lo = Vector3(minf(lo.x, bb.position.x), 0, minf(lo.z, bb.position.z))
+		hi = Vector3(maxf(hi.x, bb.end.x), 0, maxf(hi.z, bb.end.z))
 	for b in n.find_children("*", "CollisionObject3D", true, false):
 		b.queue_free()
+	if lo.x < hi.x and n is Node3D:
+		var sc := (n as Node3D).scale
+		var plate := MeshInstance3D.new()
+		plate.name = "GhostPlate"
+		var pm := PlaneMesh.new()
+		pm.size = Vector2(hi.x - lo.x + 0.12, hi.z - lo.z + 0.12)
+		plate.mesh = pm
+		plate.position = Vector3((lo.x + hi.x) * 0.5, 0.035 / maxf(sc.y, 0.01), (lo.z + hi.z) * 0.5)
+		var sm := ShaderMaterial.new()
+		sm.shader = FarmLook._shader(PLATE_SHADER)
+		sm.set_shader_parameter("tint", tint)
+		plate.material_override = sm
+		plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		n.add_child(plate)
+
+
+## The blueprint's ground plate: a soft fill with a bright dashed border.
+const PLATE_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never;
+uniform vec3 tint : source_color;
+void fragment() {
+	vec2 d = min(UV, 1.0 - UV);
+	float e = min(d.x, d.y);
+	float border = 1.0 - smoothstep(0.015, 0.03, e);
+	float dash = step(0.5, fract((UV.x + UV.y) * 14.0 - TIME * 0.6));
+	ALBEDO = mix(tint, vec3(1.0), border * 0.4);
+	ALPHA = 0.22 + border * mix(0.55, 0.9, dash);
+}
+"""
 
 
 const GRID_SHADER := """

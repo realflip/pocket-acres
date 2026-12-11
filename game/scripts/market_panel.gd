@@ -355,7 +355,7 @@ func _refresh() -> void:
 		var tl := UiKit.label("in truck %d" % in_truck if in_truck > 0 else "", 17, UiKit.MUTED, false)
 		tl.custom_minimum_size.x = 80
 		row.add_child(tl)
-		var qtys := [5, 10] if id in Game.MATERIALS else [1, 5]
+		var qtys := [1, 5, 10] if id in Game.MATERIALS else [1, 5]
 		for qty in qtys:
 			var b := UiKit.button("+%d" % qty, "green" if qty == qtys[1] else "tan", 18)
 			b.disabled = Game.coins < price * qty or Game.cargo_free() < qty
