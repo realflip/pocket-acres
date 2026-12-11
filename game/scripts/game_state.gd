@@ -260,6 +260,9 @@ const DECOR := {
 	"scarecrow": {"name": "Scarecrow", "price": 120, "solid": true},
 	"birdbath": {"name": "Birdbath", "price": 180, "solid": true},
 	"sapling": {"name": "Cherry tree", "price": 100, "solid": true},
+	"apple": {"name": "Apple tree", "price": 160, "solid": true},
+	"windpump": {"name": "Windpump", "price": 600, "solid": true},
+	"watertower": {"name": "Water tower", "price": 800, "solid": true},
 }
 ## Paint for the house and buildings (Decor → Paint, 50 coins a coat). 0 = the original colour.
 const PAINTS := [["Original", ""], ["Barn red", "b8473a"], ["Sky blue", "6f9fc8"], ["Sage green", "8fb48a"],

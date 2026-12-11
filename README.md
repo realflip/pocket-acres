@@ -24,4 +24,4 @@ Controls: WASD / left stick to walk, Shift to run, mouse wheel or +/- to zoom.
 `Godot --path game -- --autotest=<folder>` walks the farmer around, saves screenshots and a position log, then quits.
 
 ## Credits
-3D assets: Kenney (Nature Kit, CC0) and Quaternius (Ultimate Modular characters, Animals, CC0). See `game/assets/licenses/`.
+3D assets: Kenney (Nature Kit, CC0) and Quaternius (Ultimate Modular characters, Animals, LowPoly Farm Buildings; all CC0), retextured with our own textures (`tools/make_textures.py`). Everything else (chibis, truck, UI skin, crops in the fields, sounds) is made for this project. See `game/assets/licenses/`.

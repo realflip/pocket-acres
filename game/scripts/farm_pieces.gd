@@ -41,6 +41,12 @@ static func apply_paint(root: Node, wall_hex: String, new_hex: String) -> void:
 		if not (m is StandardMaterial3D):
 			continue
 		var sm := m as StandardMaterial3D
+		if sm.has_meta("paint"):
+			# A Quaternius building's walls: keep the planks, tint them (darker parts stay darker).
+			var t := sm.duplicate() as StandardMaterial3D
+			t.albedo_color = Color(new_hex).darkened(1.0 - float(sm.get_meta("paint")))
+			n.material_override = t
+			continue
 		var hit := false
 		if wall_hex == "siding":
 			hit = sm.albedo_texture != null and sm.resource_name.contains("Siding")
@@ -57,6 +63,99 @@ static func apply_paint(root: Node, wall_hex: String, new_hex: String) -> void:
 			n.material_override = use
 		else:
 			n.material = use
+
+
+# ---------- Quaternius farm buildings (CC0), retextured ----------
+## The models come with one flat colour per part (named LightRed, DarkRed, White, RoofBlack,
+## Brown, Grey...). Each part gets one of our own tileable textures (planks, shingles,
+## plaster; made by tools/make_textures.py), tinted, mapped by position (triplanar), so no
+## UVs are needed. Walls keep a "paint" tag so Build mode's paint can recolour them.
+const Q_DIR := "res://assets/buildings/"
+static var _q_mats := {}
+
+
+static func _q_tex(name: String) -> Texture2D:
+	var path := "res://assets/textures/%s.png" % name
+	return load(path) if ResourceLoader.exists(path) else null
+
+
+static func q_material(part: String, wall_hex: String) -> StandardMaterial3D:
+	var base := part.get_slice(".", 0)
+	var key := base + wall_hex
+	if _q_mats.has(key):
+		return _q_mats[key]
+	var tex := "planks"
+	var col := Color("9a6a42")
+	var paint := -1.0
+	match base:
+		"LightRed":
+			col = Color(wall_hex)
+			paint = 1.0
+		"DarkRed":
+			col = Color(wall_hex).darkened(0.22)
+			paint = 0.78
+		"White":
+			col = Color("f2ebdd")
+			tex = "plaster"
+		"RoofBlack":
+			col = Color("5d5650")
+			tex = "shingles"
+		"Brown", "LightBrown":
+			col = Color("a8774b")
+		"DarkBrown":
+			col = Color("7a5232")
+		"Grey":
+			col = Color("a7a39b")
+			tex = "plaster"
+		"DarkGrey":
+			col = Color("77736c")
+			tex = "plaster"
+		"Black":
+			col = Color("3d3936")
+			tex = "plaster"
+	var m := StandardMaterial3D.new()
+	m.albedo_color = col
+	m.albedo_texture = _q_tex(tex)
+	m.uv1_triplanar = true
+	m.uv1_triplanar_sharpness = 4.0
+	m.uv1_scale = Vector3.ONE * (0.45 if tex == "shingles" else 0.36)
+	m.roughness = 0.88
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.resource_name = "Q_" + base
+	if paint > 0.0:
+		m.set_meta("paint", paint)
+	_q_mats[key] = m
+	return m
+
+
+## Load a Quaternius building, scaled; parts named "Blades" turn (see the "spin" group).
+## Returns null if the model isn't there (the hand-made one is used instead).
+static func q_model(file: String, s: float, wall_hex: String = "b8473a") -> Node3D:
+	var path := Q_DIR + file
+	if not ResourceLoader.exists(path):
+		return null
+	var m := (load(path) as PackedScene).instantiate() as Node3D
+	m.scale = Vector3.ONE * s
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		var m3 := mi as MeshInstance3D
+		if m3.mesh == null or m3.mesh.get_surface_count() == 0:
+			continue
+		var src := m3.mesh.surface_get_material(0)
+		m3.material_override = q_material(src.resource_name if src else "Brown", wall_hex)
+		if m3.name.begins_with("Blades"):
+			# Spin round the middle of the sails.
+			var c := m3.mesh.get_aabb().get_center()
+			var pivot := Node3D.new()
+			pivot.name = "BladesPivot"
+			pivot.transform = Transform3D(m3.transform.basis, m3.transform * c)
+			var par := m3.get_parent()
+			par.add_child(pivot)
+			m3.owner = null
+			par.remove_child(m3)
+			pivot.add_child(m3)
+			m3.transform = Transform3D(Basis(), -c)
+			pivot.add_to_group("spin")
+	return m
 
 
 static func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
@@ -411,6 +510,13 @@ static func hay_bale(parent: Node3D, pos: Vector3, rot := 0.0, r := 0.3) -> void
 
 ## An old stone well with a little roof and a bucket. Sits on one build tile.
 static func well() -> Node3D:
+	var q := q_model("q_well.glb", 0.56, "b8473a")
+	if q:
+		var r := Node3D.new()
+		r.name = "Well"
+		r.add_child(q)
+		_body(r, Vector3(0.75, 0.8, 0.75), Vector3(0, 0.4, 0))
+		return r
 	var root := Node3D.new()
 	root.name = "Well"
 	var stone := mat("a39b90", 0.95)
@@ -522,6 +628,14 @@ static func greenhouse() -> Node3D:
 ## Stable (2 x 2): a little red-brown wooden stable with a Dutch door, a hay rack and a
 ## lantern; door at the front (+Z).
 static func stable() -> Node3D:
+	var q := q_model("q_openbarn.glb", 0.28, "9a5a3a")
+	if q:
+		var r := Node3D.new()
+		r.name = "Stable"
+		r.add_child(q)
+		hay_bale(r, Vector3(0.55, 0, 0.2), 0.2, 0.22)
+		_body(r, Vector3(1.6, 1.4, 1.6), Vector3(0, 0.7, -0.05))
+		return r
 	var root := Node3D.new()
 	root.name = "Stable"
 	var wall := mat("9a5a3a")
@@ -582,6 +696,14 @@ static func preserves() -> Node3D:
 
 ## Mill (2 x 2): a round stone tower with a cap and four canvas sails.
 static func mill() -> Node3D:
+	var q := q_model("q_towerwindmill.glb", 0.3, "b8473a")
+	if q:
+		var r := Node3D.new()
+		r.name = "Mill"
+		r.add_child(q)
+		_box(r, Vector3(0.5, 0.3, 0.3), Vector3(0.75, 0.15, 0.75), mat("e8d6a4")) # flour sacks
+		_body(r, Vector3(1.5, 1.6, 1.5), Vector3(0, 0.8, 0))
+		return r
 	var root := Node3D.new()
 	root.name = "Mill"
 	var stone := mat("d8cfc0", 0.95)
@@ -642,6 +764,24 @@ static func ornament(kind: String, seed_v: int) -> Node3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
 	match kind:
+		"windpump":
+			var q := q_model("q_windmill.glb", 0.24)
+			if q:
+				root.add_child(q)
+		"watertower":
+			var q := q_model("q_watertower.glb", 0.3)
+			if q:
+				root.add_child(q)
+		"apple":
+			var t := tree(1)
+			t.scale = Vector3.ONE * 0.8
+			root.add_child(t)
+			var red := mat("d23a32", 0.5)
+			for k in 9:
+				var a := rng.randf() * TAU
+				var y := rng.randf_range(0.82, 1.25)
+				var rr := rng.randf_range(0.42, 0.5)
+				_ball(root, 0.06, Vector3(cos(a) * rr, y, sin(a) * rr), red)
 		"flowers":
 			_box(root, Vector3(0.86, 0.08, 0.86), Vector3(0, 0.04, 0), mat("6e4a30", 0.98))
 			var cols := ["e86a8a", "f2c94c", "f6f1e7", "b78ad6", "f28b2c"]
@@ -752,6 +892,14 @@ static func sprinkler(quality: bool) -> Node3D:
 ## A farm silo: a tall round tower on a stone footing, banded, with a dome and a ladder
 ## (2 x 2 tiles).
 static func silo() -> Node3D:
+	var q := q_model("q_silo.glb", 0.36, "b8473a")
+	if q:
+		var r := Node3D.new()
+		r.name = "Silo"
+		r.add_child(q)
+		hay_bale(r, Vector3(-0.6, 0, 0.75), 0.5, 0.2)
+		_body(r, Vector3(1.3, 2.5, 1.3), Vector3(0, 1.25, 0))
+		return r
 	var root := Node3D.new()
 	root.name = "Silo"
 	_cyl(root, 0.78, 0.82, 0.16, Vector3(0, 0.08, 0), mat("a39b90", 0.95))
@@ -836,6 +984,15 @@ static func weed(v: int) -> Node3D:
 
 ## Storage shed: a plank shed with a lean-to roof and a double door (2 x 2 tiles, door faces +Z).
 static func shed() -> Node3D:
+	var q := q_model("q_smallbarn.glb", 0.27, "b27a48")
+	if q:
+		var r := Node3D.new()
+		r.name = "Shed"
+		r.add_child(q)
+		barrel(r, Vector3(0.68, 0, 0.92), 0.12)
+		crate(r, Vector3(-0.7, 0, 0.95), 0.22, 0.3)
+		_body(r, Vector3(1.6, 1.4, 1.65), Vector3(0, 0.7, 0))
+		return r
 	var root := Node3D.new()
 	root.name = "Shed"
 	var wall := mat("b27a48")
@@ -871,6 +1028,13 @@ static func shed() -> Node3D:
 
 ## Chicken coop: a little raised hen house with a ramp (2 x 2 tiles, door faces local +Z).
 static func coop() -> Node3D:
+	var q := q_model("q_chickencoop.glb", 0.56, "f0e2c4")
+	if q:
+		var r := Node3D.new()
+		r.name = "Coop"
+		r.add_child(q)
+		_body(r, Vector3(1.25, 1.1, 1.1), Vector3(0, 0.55, 0))
+		return r
 	var root := Node3D.new()
 	root.name = "Coop"
 	var wood := mat("8a5a36")
@@ -914,6 +1078,15 @@ static func coop() -> Node3D:
 
 ## A red gambrel-roof barn with a big X-braced door (3 x 3 tiles, door faces local +Z).
 static func barn() -> Node3D:
+	var q := q_model("q_barn.glb", 0.33, "b8473a")
+	if q:
+		var r := Node3D.new()
+		r.name = "Barn"
+		r.add_child(q)
+		hay_bale(r, Vector3(-1.05, 0, 1.6), 0.4, 0.24)
+		hay_bale(r, Vector3(-0.6, 0, 1.75), -0.3, 0.22)
+		_body(r, Vector3(2.6, 1.6, 2.5), Vector3(0, 0.8, 0))
+		return r
 	var root := Node3D.new()
 	root.name = "Barn"
 	var red := mat("b8473a")

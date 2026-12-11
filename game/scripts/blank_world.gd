@@ -400,6 +400,9 @@ func refresh_ornaments() -> void:
 
 ## Lamp posts light up in the evening.
 func _process(delta: float) -> void:
+	# Windmill sails turn.
+	for n in get_tree().get_nodes_in_group("spin"):
+		(n as Node3D).rotate_object_local(Vector3.BACK, delta * 0.7)
 	_lamp_t -= delta
 	if _lamp_t > 0.0 or _ornaments == null:
 		return

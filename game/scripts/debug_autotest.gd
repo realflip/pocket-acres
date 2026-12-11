@@ -1776,7 +1776,7 @@ func _test_decor(b) -> void:
 			if Game.owned(t) and not occ.has(t):
 				free.append(t)
 	_log("decor: %d free tiles" % free.size())
-	var kinds := ["flowers", "flowers", "hedge", "bench", "lamp", "scarecrow", "birdbath", "sapling"]
+	var kinds := ["flowers", "flowers", "hedge", "bench", "lamp", "scarecrow", "birdbath", "sapling", "apple", "windpump", "watertower"]
 	var c0 := Game.coins
 	for k in mini(kinds.size(), free.size()):
 		b.select_tool("deco_" + kinds[k])

@@ -32,6 +32,9 @@ var TOOLS: Array = [
 	["deco_scarecrow", "scarecrow", "Scarecrow", "A friendly scarecrow: %d coins." % Game.DECOR.scarecrow.price],
 	["deco_birdbath", "birdbath", "Birdbath", "A stone birdbath: %d coins." % Game.DECOR.birdbath.price],
 	["deco_sapling", "sapling", "Tree", "An ornamental cherry tree: %d coins." % Game.DECOR.sapling.price],
+	["deco_apple", "apple", "Apple tree", "An apple tree for an orchard row: %d coins." % Game.DECOR.apple.price],
+	["deco_windpump", "windpump", "Windpump", "A tall farm windpump, its wheel turning in the breeze: %d coins." % Game.DECOR.windpump.price],
+	["deco_watertower", "watertower", "Water tower", "A wooden water tower: %d coins." % Game.DECOR.watertower.price],
 	["paint", "paint", "Paint", "Click your house, barn, coop, shed or stable to give it a new coat (%d coins each): it goes through the colours in turn." % Game.PAINT_PRICE],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a wheat or rice field for sale, then Buy."],
@@ -45,7 +48,7 @@ const GROUPS := [
 	["pen", "Pen", "pen", ["pen"]],
 	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable", "well"]],
 	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
-	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "paint", "erase"]],
+	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "deco_apple", "deco_windpump", "deco_watertower", "paint", "erase"]],
 	["stop", "Truck stop", "truck_stop", ["stop"]],
 	["land", "Land", "land", ["land"]],
 ]
