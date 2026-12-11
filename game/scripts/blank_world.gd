@@ -156,28 +156,36 @@ func _add_parcel(pc: Dictionary) -> void:
 	_parcels.add_child(root)
 	var w := float(r.size.x)
 	var h := float(r.size.y)
+	# The crop sits inside a grass verge (meadow between the plots) and a low fence.
+	const INSET := 0.45
+	var cw := w - INSET * 2
+	var ch := h - INSET * 2
+	var plot := Node3D.new()
+	plot.position = Vector3(INSET, 0, INSET)
+	root.add_child(plot)
+	FarmPieces.plot_fence(plot, Vector3(-0.1, 0, -0.1), cw + 0.2, ch + 0.2, false)
 	if pc.kind == "wheat":
 		# Rows of wheat over bare soil (the soil shows between the rows, and all winter).
-		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), _pmat("soil"))
+		FarmPieces._box(plot, Vector3(cw, 0.05, ch), Vector3(cw * 0.5, 0.025, ch * 0.5), _pmat("soil"))
 		var along_x: bool = pc.id % 2 == 0
 		# Rows of full, tall wheat: clumps of stalks with ears, swaying.
-		var crop := CropFields.plant_rows("wheat", w, h, along_x, pc.id * 977, Settings.high_graphics())
+		var crop := CropFields.plant_rows("wheat", cw, ch, along_x, pc.id * 977, Settings.high_graphics())
 		crop.position.y = 0.04
-		root.add_child(crop)
+		plot.add_child(crop)
 		_crop_nodes.append(crop)
 		# A couple of round bales left on the headland.
 		if pc.id % 3 != 1:
 			var hb := Node3D.new()
 			hb.name = "A_crops_wheatStage_bales" # hidden in winter like the decorative wheat
 			root.add_child(hb)
-			FarmPieces.hay_bale(hb, Vector3(0.35, 0, 0.35), 0.3)
-			FarmPieces.hay_bale(hb, Vector3(0.85, 0, 0.3), -0.2, 0.27)
+			FarmPieces.hay_bale(hb, Vector3(0.22, 0, h * 0.5), 0.3, 0.2)
+			FarmPieces.hay_bale(hb, Vector3(0.24, 0, h * 0.5 + 0.45), -0.2, 0.19)
 	else:
 		# A cornfield: tall plants in rows over furrowed soil.
-		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), _pmat("soil"))
-		var crop := CropFields.plant_rows("corn", w, h, pc.id % 2 == 1, pc.id * 613, Settings.high_graphics())
+		FarmPieces._box(plot, Vector3(cw, 0.05, ch), Vector3(cw * 0.5, 0.025, ch * 0.5), _pmat("soil"))
+		var crop := CropFields.plant_rows("corn", cw, ch, pc.id % 2 == 1, pc.id * 613, Settings.high_graphics())
 		crop.position.y = 0.04
-		root.add_child(crop)
+		plot.add_child(crop)
 		_crop_nodes.append(crop)
 	# You can't walk into land you don't own.
 	FarmPieces._body(root, Vector3(w, 1.4, h), Vector3(w * 0.5, 0.7, h * 0.5))

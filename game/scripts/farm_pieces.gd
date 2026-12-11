@@ -1222,16 +1222,57 @@ static func field_bed(w: int, h: int) -> Node3D:
 		mi.material_override = clod
 		mi.position = Vector3(rng.randf_range(0.1, w - 0.1), 0.09, rng.randf_range(0.1, h - 0.1))
 		root.add_child(mi)
-	var plank := mat("a8754a")
-	var top := mat("c08a58")
-	for e in [[Vector3(w + 0.16, 0.2, 0.1), Vector3(w * 0.5, 0.1, -0.03)], [Vector3(w + 0.16, 0.2, 0.1), Vector3(w * 0.5, 0.1, h + 0.03)],
-			[Vector3(0.1, 0.2, h), Vector3(-0.03, 0.1, h * 0.5)], [Vector3(0.1, 0.2, h), Vector3(w + 0.03, 0.1, h * 0.5)]]:
-		_box(root, e[0], e[1], plank)
-		_box(root, e[0] * Vector3(1, 0, 1) + Vector3(0.02, 0.03, 0.02), e[1] + Vector3(0, 0.11, 0), top)
-	for cx in [-0.04, w + 0.04]:
-		for cz in [-0.04, h + 0.04]:
-			_box(root, Vector3(0.16, 0.32, 0.16), Vector3(cx, 0.16, cz), mat("8a5a36"))
+	# A low split-rail fence all round, with an opening in the middle of the front.
+	plot_fence(root, Vector3(-0.06, 0, -0.06), w + 0.12, h + 0.12, true)
 	return root
+
+
+## A low wooden fence round a w x h plot (from corner c): posts about a tile apart, two rails.
+## gap: leave an opening in the middle of the front (+z) side.
+static func plot_fence(parent: Node3D, c: Vector3, w: float, h: float, gap: bool, hex := "9a6a42") -> void:
+	var post_m := mat(hex)
+	var rail_m := mat(Color(hex).lightened(0.12).to_html(false))
+	var posts: Array[Transform3D] = []
+	var rails: Array[Transform3D] = []
+	var sides := [[c, Vector3(1, 0, 0), w], [c + Vector3(0, 0, h), Vector3(1, 0, 0), w], [c, Vector3(0, 0, 1), h], [c + Vector3(w, 0, 0), Vector3(0, 0, 1), h]]
+	for k in sides.size():
+		var start: Vector3 = sides[k][0]
+		var dir: Vector3 = sides[k][1]
+		var length: float = sides[k][2]
+		var n := maxi(1, int(round(length)))
+		var seg := length / n
+		var mid := n / 2
+		for i in n + 1:
+			if k >= 2 and (i == 0 or i == n):
+				continue # corners already have a post
+			posts.append(Transform3D(Basis(), start + dir * (i * seg) + Vector3(0, 0.21, 0)))
+		for i in n:
+			if gap and k == 1 and n >= 2 and i == mid:
+				continue
+			var centre := start + dir * ((i + 0.5) * seg)
+			var b := Basis.from_scale(Vector3(seg, 1, 1))
+			if dir.x == 0.0:
+				b = Basis(Vector3.UP, PI / 2.0) * b
+			for y in [0.16, 0.32]:
+				rails.append(Transform3D(b, centre + Vector3(0, y, 0)))
+	var pm := BoxMesh.new()
+	pm.size = Vector3(0.07, 0.42, 0.07)
+	pm.material = post_m
+	var rm := BoxMesh.new()
+	rm.size = Vector3(1.0, 0.05, 0.035)
+	rm.material = rail_m
+	for pair in [[pm, posts], [rm, rails]]:
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = pair[0]
+		var items: Array = pair[1]
+		mm.instance_count = items.size()
+		for i in items.size():
+			mm.set_instance_transform(i, items[i])
+		var mmi := MultiMeshInstance3D.new()
+		mmi.multimesh = mm
+		mmi.name = "PlotFence"
+		parent.add_child(mmi)
 
 
 # ---------- ground ----------
