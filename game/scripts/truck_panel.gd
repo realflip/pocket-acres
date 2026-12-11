@@ -112,7 +112,7 @@ func _refresh() -> void:
 	var why := Game.market_open_reason()
 	_drive_btn.disabled = why != ""
 	var carry := "%s %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity()]
-	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\n" + carry + ("" if Game.barrow.held else "  ·  Heavy things (hay, pumpkins) need the wheelbarrow")
+	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\n" + carry + ("" if Game.barrow.held else "  ·  By hand: one heavy thing (hay, pumpkin) at a time")
 
 
 func _load_all(id: String) -> void:

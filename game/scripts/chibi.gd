@@ -105,7 +105,7 @@ func emote(kind: String, queue := false) -> void:
 			_queued = kind
 		return
 	_emote = kind
-	_emote_t = {"stretch": 1.6, "wipe": 1.2, "yawn": 1.8, "happy": 0.9}.get(kind, 1.0)
+	_emote_t = {"stretch": 1.6, "wipe": 1.2, "yawn": 1.8, "happy": 0.9, "wave": 1.5}.get(kind, 1.0)
 
 
 func is_emoting() -> bool:
@@ -178,6 +178,10 @@ func _process(delta: float) -> void:
 				arm_l_side = 0.4
 				head_x = -0.25
 				breathe = 1.05
+			"wave":
+				arm_r = -2.7
+				arm_r_side = 0.35 + sin(_t * 12.0) * 0.35
+				head_z = 0.08
 			"happy":
 				bob = absf(sin(_emote_t * 10.0)) * 0.12
 				arm_l = -2.6

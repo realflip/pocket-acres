@@ -193,7 +193,9 @@ const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "see
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk",
 	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
-const HEAVY := ["pumpkin", "melon", "hay"] # can only be carried in the wheelbarrow
+const HEAVY := ["pumpkin", "melon", "hay"] # by hand: one at a time (and walking tires you faster)
+const HAND_HEAVY := 1 # heavy things you can carry by hand at once
+const HEAVY_WALK := 5.0 # by hand, every this many units walked with a heavy thing costs 1 energy
 const MATERIALS := ["lumber", "stone", "glass", "fuel"] # don't count toward what you carry
 const PLACEABLES := ["sprinkler", "sprinkler_q"] # hotbar items you put on the field (don't count either)
 const SILO_CAP := 100
@@ -550,6 +552,10 @@ static func piece_herd(p: Dictionary, with_incoming := true) -> Dictionary:
 	return out
 
 
+## How often each animal eats and drinks (nights): small ones last longer.
+const EAT_EVERY := {"chicken": 3, "duck": 3, "cow": 2, "sheep": 2, "horse": 2}
+
+
 ## Now and then a well-fed pair has a baby overnight (if the building and the pen have room).
 ## Babies grow up in BABY_DAYS days; until then they don't lay or give milk.
 const BABY_DAYS := 5
@@ -751,11 +757,24 @@ func buy_barrow_tray() -> bool:
 func can_carry(id: String, n: int = 1) -> String:
 	if id.begins_with("seed_") or id in MATERIALS or MEALS.has(id):
 		return ""
-	if id in HEAVY and not barrow.held:
-		return "%s is too heavy to carry by hand. Fetch the wheelbarrow!" % item_name(id)
+	if id in HEAVY and not barrow.held and heavy_carried() + n > HAND_HEAVY:
+		return "You can carry one %s at a time by hand. The wheelbarrow carries more" % item_name(id).to_lower()
 	if carried_count() + n > carry_capacity():
 		return "The wheelbarrow is full!" if barrow.held else "Your hands are full. Fetch the wheelbarrow, or load the truck."
 	return ""
+
+
+## Heavy things (hay, pumpkins, melons) you're carrying.
+func heavy_carried() -> int:
+	var n := 0
+	for id in HEAVY:
+		n += count(id)
+	return n
+
+
+## Is this something you carry (as opposed to seeds, materials, sprinklers, meals in the bag)?
+static func is_carried_item(id: String) -> bool:
+	return not id.begins_with("seed_") and not id in MATERIALS and not id in PLACEABLES and not MEALS.has(id)
 
 
 func carry_room() -> int:
@@ -769,8 +788,9 @@ func park_barrow(x: float, z: float, rot: float) -> int:
 	barrow.z = z
 	barrow.rot = rot
 	var load: Dictionary = barrow.get("load", {})
+	# Only what you carry goes in: seeds, materials, sprinklers and meals stay in your bag.
 	for id in inventory.keys():
-		if not str(id).begins_with("seed_") and int(inventory[id]) > 0:
+		if is_carried_item(str(id)) and int(inventory[id]) > 0:
 			load[id] = int(load.get(id, 0)) + int(inventory[id])
 			inventory.erase(id)
 	barrow.load = load
@@ -863,8 +883,18 @@ func animals_overnight() -> Dictionary:
 		var a: Dictionary = animals[id]
 		var key := animal_pen(id)
 		var st := pen(key) if key != "" else {"hay": 0, "water": 0, "eggs": 0}
-		var ate := int(st.hay) > 0
-		var drank := int(st.water) > 0
+		# Small animals eat and drink every 3 days, big ones every 2 (one hay, one water).
+		a["meal"] = int(a.get("meal", 0)) + 1
+		var due: bool = int(a.meal) >= int(EAT_EVERY.get(a.kind, 2))
+		var ate := not due or int(st.hay) > 0
+		var drank := not due or int(st.water) > 0
+		if due:
+			if int(st.hay) > 0:
+				st.hay = int(st.hay) - 1
+			if int(st.water) > 0:
+				st.water = int(st.water) - 1
+			if ate and drank:
+				a.meal = 0
 		if not report.has("pens"):
 			report["pens"] = {}
 		if not report.pens.has(key):
@@ -873,10 +903,6 @@ func animals_overnight() -> Dictionary:
 			report.pens[key].thirsty += 1
 		if not ate:
 			report.pens[key].hungry += 1
-		if ate:
-			st.hay = int(st.hay) - 1
-		if drank:
-			st.water = int(st.water) - 1
 		if not drank:
 			report.thirsty += 1
 		if int(a.get("baby", 0)) > 0:
@@ -1746,6 +1772,8 @@ func load_game() -> Dictionary:
 				animals[id]["baby"] = int(a.baby)
 			if a.has("grow"):
 				animals[id]["grow"] = int(a.grow)
+			if a.has("meal"):
+				animals[id]["meal"] = int(a.meal)
 			animals[id].hearts = int(a.get("hearts", 10))
 			animals[id].fed = bool(a.get("fed", false))
 			animals[id].petted = bool(a.get("petted", false))
@@ -1768,6 +1796,11 @@ func load_game() -> Dictionary:
 		"load": _int_dict(b.get("load", {}))}
 	shed = _int_dict(data.get("shed", {}))
 	shed_level = int(data.get("shed_level", 1))
+	# Older saves: sprinklers, materials or seeds that got parked in the wheelbarrow go back in the bag.
+	for id in barrow.load.keys():
+		if not is_carried_item(str(id)):
+			inventory[id] = int(inventory.get(id, 0)) + int(barrow.load[id])
+			barrow.load.erase(id)
 	silo_hay = int(data.get("silo_hay", 0))
 	season_days = int(data.get("season_days", DAYS_PER_SEASON))
 	if not season_days in SEASON_LENGTHS:

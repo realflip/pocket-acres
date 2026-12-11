@@ -15,6 +15,7 @@ var model: Node3D
 var anim: AnimationPlayer
 ## The chibi farmer (null with the classic model). Game.look picks which.
 var chibi: Node3D = null
+var _heavy_walk := 0.0
 const ChibiScript := preload("res://scripts/chibi.gd")
 const CHIBI_SCALE := 0.64
 var _current_anim := ""
@@ -116,8 +117,17 @@ func _physics_process(delta: float) -> void:
 			if _stuck_time > 0.35:
 				_try_detour(to / dist)
 	var speed := RUN_SPEED if running else WALK_SPEED
+	var heavy_by_hand: bool = not Game.barrow.held and not ride and Game.heavy_carried() > 0
 	if Game.barrow.held:
 		speed *= 0.85
+	elif heavy_by_hand:
+		speed *= 0.8
+		# Lugging hay or a pumpkin by hand tires you as you walk.
+		if dir != Vector3.ZERO:
+			_heavy_walk += speed * delta
+			if _heavy_walk >= Game.HEAVY_WALK:
+				_heavy_walk = 0.0
+				Game.use_energy(1)
 	if ride:
 		speed = WALK_SPEED * _ride_speed
 

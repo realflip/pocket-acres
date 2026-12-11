@@ -981,7 +981,7 @@ func _build_countryside() -> void:
 		cs.add_child(vh)
 		village_houses.append(vp)
 	# Your mailbox, just outside the gate.
-	mailbox_pos = Game.tile_world(Game.LANE_X, Game.GATE.y + 1) + Vector3(0.62, 0, 0.1)
+	mailbox_pos = Game.tile_world(Game.LANE_X, Game.GATE.y + 1) + Vector3(0.44, 0, -0.1)
 	FarmPieces._box(cs, Vector3(0.07, 0.7, 0.07), mailbox_pos + Vector3(0, 0.35, 0), FarmPieces.mat("8a5a36"))
 	FarmPieces._box(cs, Vector3(0.18, 0.16, 0.3), mailbox_pos + Vector3(0, 0.76, 0), FarmPieces.mat("c4483e", 0.5))
 	FarmPieces._box(cs, Vector3(0.02, 0.1, 0.05), mailbox_pos + Vector3(0.1, 0.86, -0.08), FarmPieces.mat("f0d37a"))

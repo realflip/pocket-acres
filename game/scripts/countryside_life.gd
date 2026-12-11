@@ -109,7 +109,7 @@ func _update_mail(delta: float) -> void:
 			_mail_day = Game.day
 			var pts := _road_points(true)
 			var lane := Vector3(Game.tile_world(Game.LANE_X, 0).x, 0, world.road_z_world - 0.3)
-			var box: Vector3 = world.mailbox_pos + Vector3(-0.35, 0, 0.2)
+			var box: Vector3 = world.mailbox_pos + Vector3(-0.1, 0, 0.45)
 			var n := _person("a", "f" if Game.day % 2 == 0 else "m", 0.56)
 			# A satchel, so you can tell it's the mail.
 			var bag := MeshInstance3D.new()

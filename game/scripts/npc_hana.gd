@@ -6,7 +6,7 @@ const SPOT := Vector3(0.45, 0.0, 3.75)
 const STAND := Vector3(0.75, 0.0, 3.05) # where the farmer stands to talk
 const VISIT_FROM := 9 * 60
 const VISIT_TO := 17 * 60
-const TALK_RANGE := 1.15
+const TALK_RANGE := 1.7 # she waits outside the gate: talk to her over the fence
 
 var model: Node3D
 var anim: AnimationPlayer
@@ -16,21 +16,14 @@ var _waving := 0.0
 
 ## Where she stands; blank-canvas farms move it next to the truck stop.
 var spot := SPOT
+## Where you stand to talk to her (inside the fence, when she waits outside it); INF: by her.
+var talk_spot := Vector3.INF
 
 
 func _ready() -> void:
 	position = spot
-	model = ModelUtil.load_model(MODEL)
-	model.scale = Vector3.ONE * 0.58
-	add_child(model)
-	anim = model.find_child("AnimationPlayer", true, false)
-	if anim:
-		for n in ["Idle", "Idle_Neutral"]:
-			if anim.has_animation(n):
-				anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
-		if anim.has_animation("Wave"):
-			anim.get_animation("Wave").loop_mode = Animation.LOOP_NONE
-		anim.play("Idle_Neutral" if anim.has_animation("Idle_Neutral") else "Idle")
+	_build_model()
+	Game.look_changed.connect(_build_model)
 	_body = StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var cap := CapsuleShape3D.new()
@@ -44,87 +37,51 @@ func _ready() -> void:
 	_update_presence()
 
 
-# ---------- strolling ----------
-## She wanders the farm while she's here: by the field, the pen gate, your porch, and back
-## to her spot by the truck stop. She stops and turns to you when you come close.
-const WALK_SPEED := 0.85
-var _path: Array[Vector3] = []
-var _pause := 5.0
-var _walk_anim := false
-var _rng := RandomNumberGenerator.new()
+## Hana matches your farmer: a chibi (in her own outfit) when you play a chibi, the classic
+## look otherwise.
+const ChibiScript := preload("res://scripts/chibi.gd")
+var chibi: Node3D = null
 
 
-func _route_points() -> Array[Vector3]:
-	var out: Array[Vector3] = [spot]
-	var m := get_parent()
-	var w = m.get("world") if m else null
-	if w:
-		var fl: Array = Game.fields()
-		if not fl.is_empty():
-			var f: Dictionary = fl[0]
-			out.append(w.field_origin(f) + Vector3(f.w * 0.5, -0.1, -0.45))
-		var pp: Dictionary = w.pen_parts()
-		if not pp.is_empty():
-			var go: Vector2i = pp.gate_out
-			out.append(Game.tile_world(go.x, go.y))
-		if not Game.layout.get("house", {}).is_empty():
-			out.append(w.door_point() + Vector3(1.1, 0, 0.5))
+func _build_model() -> void:
+	var rot := 0.0
+	if model:
+		rot = model.rotation.y
+		model.queue_free()
+	anim = null
+	chibi = null
+	var look: Dictionary = Game.look
+	if str(look.get("outfit", "a")) == "classic":
+		model = ModelUtil.load_model(MODEL)
+		model.scale = Vector3.ONE * 0.58
+		add_child(model)
+		anim = model.find_child("AnimationPlayer", true, false)
+		if anim:
+			for n in ["Idle", "Idle_Neutral"]:
+				if anim.has_animation(n):
+					anim.get_animation(n).loop_mode = Animation.LOOP_LINEAR
+			if anim.has_animation("Wave"):
+				anim.get_animation("Wave").loop_mode = Animation.LOOP_NONE
+			anim.play("Idle_Neutral" if anim.has_animation("Idle_Neutral") else "Idle")
 	else:
-		for o in [Vector3(1.0, 0, 0.6), Vector3(-0.9, 0, 0.4), Vector3(0.4, 0, -0.9)]:
-			out.append(spot + o)
-	return out
-
-
-func _set_anim(walking: bool) -> void:
-	if walking == _walk_anim or anim == null or _waving > 0.0:
-		return
-	_walk_anim = walking
-	if walking and anim.has_animation("Walk"):
-		anim.get_animation("Walk").loop_mode = Animation.LOOP_LINEAR
-		anim.play("Walk", 0.2)
-	elif not walking:
-		anim.play("Idle_Neutral" if anim.has_animation("Idle_Neutral") else "Idle", 0.25)
-
-
-func _stroll(delta: float) -> void:
-	if not is_here():
-		position = spot
-		_path.clear()
-		return
-	var m := get_parent()
-	var p: Node3D = m.get("player") if m else null
-	if p and Vector2(p.global_position.x - position.x, p.global_position.z - position.z).length() < 1.8:
-		_set_anim(false)
-		look_toward(p.global_position)
-		return
-	if _path.is_empty():
-		_set_anim(false)
-		_pause -= delta
-		if _pause > 0.0:
-			return
-		_pause = _rng.randf_range(7.0, 15.0)
-		var pts := _route_points()
-		var goal: Vector3 = spot if Game.minutes > VISIT_TO - 40 else pts[_rng.randi() % pts.size()]
-		var w = m.get("world") if m else null
-		if w:
-			_path = w.find_path(position, goal)
-		else:
-			_path.clear()
-			_path.append(goal)
-		return
-	var to := _path[0] - position
-	to.y = 0
-	if to.length() < 0.06:
-		_path.remove_at(0)
-		return
-	_set_anim(true)
-	position += to.normalized() * minf(to.length(), WALK_SPEED * delta)
-	model.rotation.y = lerp_angle(model.rotation.y, atan2(to.x, to.z), delta * 8.0)
+		# Her own outfit: Mochi (knit beanie and apron), or Pip if you're wearing Mochi.
+		var o := "d" if str(look.get("outfit", "a")) == "c" else "c"
+		chibi = ChibiScript.new()
+		chibi.setup(o, "f")
+		chibi.scale = Vector3.ONE * 0.6
+		model = chibi
+		add_child(model)
+	model.rotation.y = rot
 
 
 func _process(delta: float) -> void:
 	_update_presence()
-	_stroll(delta)
+	# Turn to the farmer when they come over.
+	var m := get_parent()
+	var p: Node3D = m.get("player") if m else null
+	if visible and p and Vector2(p.global_position.x - position.x, p.global_position.z - position.z).length() < 2.5:
+		var d := p.global_position - position
+		model.rotation.y = lerp_angle(model.rotation.y, atan2(d.x, d.z), minf(1.0, delta * 6.0))
 	if _waving > 0.0:
 		_waving -= delta
 		if _waving <= 0.0 and anim:
@@ -157,6 +114,9 @@ func look_toward(p: Vector3) -> void:
 
 
 func wave() -> void:
+	if chibi:
+		chibi.emote("wave")
+		return
 	if anim and anim.has_animation("Wave"):
 		anim.play("Wave", 0.2)
 		_waving = 1.6
@@ -175,7 +135,7 @@ func conversation() -> Dictionary:
 		gift = {"seed_carrot": 6}
 	elif not h.met:
 		lines.append("Oh, hello! You must be the new farmer. I'm Hana, from the house down the road.")
-		lines.append("Your animals need hay and water every day: one each per animal, so six of each for your little herd.")
+		lines.append("Your animals need hay and water: hens and ducks every 3 days, cows, sheep and horses every 2. One of each per animal in the feeder and trough lasts them that long.")
 		lines.append("I put 12 hay in your truck! Hay is heavy, so grab the wheelbarrow by the wheat field, unload it from the truck, and fill the hay feeder by the west fence of the pen.")
 		lines.append("And keep the water trough just inside the gate topped up. Click it to refill it. More hay is at the village market!")
 		gift = {"hay": 12}

@@ -468,19 +468,19 @@ func apply_layout() -> int:
 		world.refresh_pen()
 	# The parked truck is in the way: walk around it.
 	_update_truck_blocker()
-	var fwd := Vector3(cos(truck.rotation.y), 0, -sin(truck.rotation.y))
-	var side := Vector3(-fwd.z, 0, fwd.x)
-	# Hana stands beside the truck, on your side of the fence and out of the way.
-	var spot: Vector3 = truck.park_pos + side * 1.3 - fwd * 0.4
-	var occ: Dictionary = world.occupancy()
-	for cand in [truck.park_pos + side * 1.3, truck.park_pos - side * 1.3, truck.park_pos - fwd * 1.6, truck.park_pos + side * 1.3 - fwd * 1.2]:
-		var t := Game.world_tile(cand)
-		if Game.owned(t) and not occ.get(t, "") in ["house", "field", "tree", "rock", "well", "stump", "pen", "coop", "barn", "shed", "silo"]:
-			spot = cand
-			break
+	# Hana waits outside the gate, beside your mailbox (she doesn't come onto the farm).
+	var spot: Vector3 = Game.tile_world(Game.LANE_X, Game.GATE.y + 1) + Vector3(-0.44, 0, -0.18)
 	spot.y = 0.0
 	hana.spot = spot
 	hana.position = spot
+	hana.look_toward(spot + Vector3(0.7, 0, 1.0)) # half toward the lane, half toward you
+	# You talk to her over the fence, from just inside it.
+	hana.talk_spot = Vector3.INF
+	var occ: Dictionary = world.occupancy()
+	for c in [Vector2i(Game.LANE_X - 1, Game.GATE.y), Vector2i(Game.LANE_X + 1, Game.GATE.y), Vector2i(Game.LANE_X - 1, Game.GATE.y - 1), Game.GATE]:
+		if Game.owned(c) and not occ.has(c):
+			hana.talk_spot = Game.tile_world(c.x, c.y) + Vector3(0, 0, 0.25)
+			break
 	var half := Game.LAND_SIZE * 0.5 - 1.0
 	camera.bounds = Rect2(-half, -half, half * 2.0, half * 2.0)
 	return lost
@@ -598,6 +598,7 @@ func _process(delta: float) -> void:
 	if player.ride and ride_kind == "tractor":
 		_tractor_work()
 	_greenhouse_see_through()
+	_xray_buildings(delta)
 	_update_target()
 
 
@@ -1302,7 +1303,7 @@ func _slot_key(item: String) -> String:
 
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
-		"hana": return hana.position
+		"hana": return hana.talk_spot if hana.talk_spot != Vector3.INF else hana.position
 		"pet": return pet.position if pet else player.global_position
 		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
@@ -1324,7 +1325,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
-		"hana": return hana.TALK_RANGE
+		"hana": return 0.45 if hana.talk_spot != Vector3.INF else hana.TALK_RANGE
 		"pet": return 0.7
 		"animal": return {"cow": 0.85, "sheep": 0.75, "horse": 0.9}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85
@@ -1673,7 +1674,7 @@ func drive_home() -> void:
 		Game.toast.emit("Unloaded %d %s" % [moved[id], Game.item_name(id)], id)
 	for id in Game.HEAVY:
 		if Game.cargo_count(id) > 0 and not id in Game.PRODUCE:
-			Game.toast.emit("%d %s is waiting in the truck. Bring the wheelbarrow" % [Game.cargo_count(id), Game.item_name(id)], "wheelbarrow")
+			Game.toast.emit("%d %s is waiting in the truck: carry it one at a time, or bring the wheelbarrow" % [Game.cargo_count(id), Game.item_name(id)], "wheelbarrow")
 	if earned > 0:
 		Game.toast.emit("Market trip: earned %d coins" % earned, "coin")
 	Game.clock_running = true
@@ -2014,6 +2015,65 @@ func fill_can_at(pos: Vector3) -> void:
 
 
 ## While you're inside the greenhouse its walls and roof go away, so you can see the beds.
+## Buildings fade out when they hide you, or the feeder / trough / eggs near you, or what's
+## under the pointer, so you can always see what you're doing.
+func _xray_buildings(delta: float) -> void:
+	if world == null or camera == null or player == null:
+		return
+	var cam_pos := camera.global_position
+	var fwd := -camera.global_transform.basis.z
+	var targets: Array[Vector3] = [player.global_position + Vector3(0, 0.45, 0)]
+	for h in herds:
+		if h.active:
+			for p in [h.FEEDER, h.TROUGH, h.COOP_EGGS]:
+				if p != Vector3.INF and p.distance_to(player.global_position) < 7.0:
+					targets.append(p + Vector3(0, 0.25, 0))
+	if _mouse_ground != Vector3.INF:
+		targets.append(_mouse_ground + Vector3(0, 0.15, 0))
+	var nodes: Array = world._piece_nodes.values()
+	if world.house_node:
+		nodes.append(world.house_node)
+	var gh: Dictionary = Game.done_piece("greenhouse")
+	for n in nodes:
+		if n == null or not is_instance_valid(n) or not n.is_inside_tree():
+			continue
+		if not gh.is_empty() and world._piece_nodes.get(int(gh.id)) == n:
+			continue # the greenhouse opens its roof instead
+		if not n.has_meta("xr_aabb"):
+			var box := AABB()
+			var first := true
+			var geo: Array = []
+			for mi in n.find_children("*", "GeometryInstance3D", true, false):
+				geo.append(mi)
+				if mi is VisualInstance3D:
+					var b: AABB = (mi as VisualInstance3D).global_transform * (mi as VisualInstance3D).get_aabb()
+					box = b if first else box.merge(b)
+					first = false
+			n.set_meta("xr_aabb", box)
+			n.set_meta("xr_geo", geo)
+			n.set_meta("xr_a", 0.0)
+		var aabb: AABB = n.get_meta("xr_aabb")
+		if aabb.size == Vector3.ZERO:
+			continue
+		var rect := Rect2(camera.unproject_position(aabb.position), Vector2.ZERO)
+		for i in 8:
+			rect = rect.expand(camera.unproject_position(aabb.get_endpoint(i)))
+		var depth := (aabb.get_center() - cam_pos).dot(fwd)
+		var hides := false
+		for t in targets:
+			if aabb.grow(0.05).has_point(t):
+				continue
+			if rect.has_point(camera.unproject_position(t)) and (t - cam_pos).dot(fwd) > depth:
+				hides = true
+				break
+		var a: float = move_toward(float(n.get_meta("xr_a")), 0.7 if hides else 0.0, delta * 3.0)
+		if a != float(n.get_meta("xr_a")):
+			n.set_meta("xr_a", a)
+			for g in n.get_meta("xr_geo"):
+				if is_instance_valid(g):
+					(g as GeometryInstance3D).transparency = a
+
+
 func _greenhouse_see_through() -> void:
 	if world == null:
 		return

@@ -81,6 +81,7 @@ func _run() -> void:
 	await _frames(10)
 	_log("hana gift -> truck cargo=%s carried=%d" % [Game.cargo, Game.carried_count()])
 	_log("pumpkin by hand: '%s'" % Game.can_carry("pumpkin"))
+	_log("two pumpkins by hand: '%s'" % Game.can_carry("pumpkin", 2))
 
 	# Grab the wheelbarrow by the wheat field.
 	await _click_world(main.barrow.position)
@@ -2310,6 +2311,29 @@ func _test_ambience() -> void:
 	await _frames(5)
 	_log("births: %s" % [births])
 	Game.minutes = m0
+	# Buildings fade when they hide a feeder you're at.
+	var faded := []
+	for h in main.herds:
+		if h.active:
+			main.player.global_position = h.FEEDER + Vector3(0, 0.05, 0)
+			await _frames(40)
+			var mx := 0.0
+			for n in main.world._piece_nodes.values():
+				mx = maxf(mx, float(n.get_meta("xr_a", 0.0)))
+			faded.append("%s:%.2f" % [h.pen_key, mx])
+	_log("x-ray at each feeder (max building fade): %s" % [faded])
+	await _shot("d_xray_feeder")
+	# Feeding cadence: hens every 3 nights, big animals every 2.
+	for k in Game.pen_keys():
+		Game.pen(k).hay = Game.herd(k).size()
+		Game.pen(k).water = Game.herd(k).size()
+	for id in Game.animals:
+		Game.animals[id].meal = 0
+	var hay_left := []
+	for night in 3:
+		Game.animals_overnight()
+		hay_left.append(Game.pen_keys().map(func(k): return int(Game.pen(k).hay)))
+	_log("hay after nights 1-3 per pen (full=%s): %s" % [Game.pen_keys().map(func(k): return Game.herd(k).size()), hay_left])
 	# Beyond the fence: Hana strolls, villagers on the road, the mail, the train, the boat.
 	var cl = main.countryside
 	if cl:
@@ -2317,10 +2341,29 @@ func _test_ambience() -> void:
 		cl._next_walker = 0.0
 		cl._next_train = 0.0
 		var h0: Vector3 = main.hana.position
-		main.hana._pause = 0.0
 		main.player.global_position = Game.tile_world(3, 3) + Vector3(0, 0.05, 0)
 		await _frames(150)
-		_log("beyond: walkers=%d mail=%s train=%s boat=%s hana moved=%.2f village=%d" % [cl._walkers.size(), not cl._mail.is_empty(), cl._train.visible, cl._boat != null and cl._boat.visible, main.hana.position.distance_to(h0), main.world.village_houses.size()])
+		_log("beyond: walkers=%d mail=%s train=%s boat=%s hana by the mailbox=%.2f (outside the farm=%s) village=%d" % [cl._walkers.size(), not cl._mail.is_empty(), cl._train.visible, cl._boat != null and cl._boat.visible, main.hana.position.distance_to(main.world.mailbox_pos), not Game.owned(Game.world_tile(main.hana.position)), main.world.village_houses.size()])
+		# Talk to Hana by the mailbox, from inside the gate.
+		main.player.global_position = Game.tile_world(10, 14) + Vector3(0, 0.05, 0)
+		main.camera.target = main.player
+		_focus(main.hana.position, 7.0)
+		await _frames(20)
+		_log("hana thing under the click: %s talk spot=%s" % [main._thing_at(main.hana.position), main.hana.talk_spot])
+		await _click_world(main.hana.position)
+		await _wait_modal()
+		var talked: bool = main.hud.is_modal_open()
+		for i in 6:
+			if main.hud.is_modal_open() and main.hud.modal.buttons.has("next"):
+				main.hud.modal.buttons["next"].pressed.emit()
+				await _frames(5)
+		if main.hud.is_modal_open() and main.hud.modal.buttons.has("close"):
+			main.hud.modal.buttons["close"].pressed.emit()
+		await _frames(5)
+		_log("talked to Hana at the mailbox: %s, player stayed on the farm=%s (%.2f from her)" % [talked, Game.owned(Game.world_tile(main.player.global_position)), Vector2(main.player.global_position.x - main.hana.position.x, main.player.global_position.z - main.hana.position.z).length()])
+		_focus(main.hana.position, 4.0)
+		await _frames(15)
+		await _shot("d_hana_mailbox")
 		_focus(Vector3(4.0, 0, 13.5), 9.0)
 		await _frames(20)
 		await _shot("d_alive_village_road")
