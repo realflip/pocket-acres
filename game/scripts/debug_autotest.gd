@@ -2394,6 +2394,102 @@ func _test_ambience() -> void:
 			main.hud.modal.buttons["close"].pressed.emit()
 		await _frames(5)
 		_log("talked to Hana at the mailbox: %s, player stayed on the farm=%s (%.2f from her)" % [talked, Game.owned(Game.world_tile(main.player.global_position)), Vector2(main.player.global_position.x - main.hana.position.x, main.player.global_position.z - main.hana.position.z).length()])
+		# The village: a request on the notice board, delivered from the mailbox.
+		var vrng := RandomNumberGenerator.new()
+		vrng.seed = 7
+		for i in 6:
+			Game.village_morning(vrng)
+		var vid := ""
+		for id in Game.VILLAGERS:
+			if not Game.villager(id).request.is_empty():
+				vid = id
+				break
+		_log("village requests: %s" % [Game.VILLAGERS.keys().map(func(id): return [id, Game.villager(id).request])])
+		if vid != "":
+			var rq: Dictionary = Game.villager(vid).request
+			Game.add_item(rq.item, int(rq.n))
+			var coins0 := Game.coins
+			_focus(main.world.mailbox_pos, 7.0)
+			await _frames(10)
+			_log("mailbox under the click: %s" % main._thing_at(main.world.mailbox_pos))
+			await _click_world(main.world.mailbox_pos)
+			await _wait_modal()
+			await _shot("v_notice_board")
+			var vp = main.hud.modal if main.hud.is_modal_open() else null
+			if vp and vp.buttons.has("deliver:" + vid):
+				vp.buttons["deliver:" + vid].pressed.emit()
+				await _frames(5)
+			_log("delivered to %s: +%d coins, pts=%d, request now %s" % [vid, Game.coins - coins0, int(Game.villager(vid).pts), Game.villager(vid).request])
+			if main.hud.is_modal_open() and main.hud.modal.buttons.has("close"):
+				main.hud.modal.buttons["close"].pressed.emit()
+			await _frames(5)
+		# A neighbour drops by: talk over the fence.
+		cl.start_visit("aiko")
+		cl._visit.node.position = cl._visit_spot() + Vector3(0, 0, 0.8)
+		cl._visit.path = [cl._visit_spot()]
+		for i in 400:
+			await _frames(1)
+			if cl.visitor_id() != "":
+				break
+		var vpos: Vector3 = cl._visit.node.position if not cl._visit.is_empty() else Vector3.ZERO
+		_focus(vpos, 7.0)
+		await _frames(10)
+		var pts0 := int(Game.villager("aiko").pts)
+		_log("visitor waiting=%s under the click: %s" % [cl.visitor_id(), main._thing_at(vpos)])
+		await _click_world(vpos)
+		await _wait_modal()
+		await _shot("v_visitor_talk")
+		for i in 6:
+			if main.hud.is_modal_open() and main.hud.modal.buttons.has("next"):
+				main.hud.modal.buttons["next"].pressed.emit()
+				await _frames(5)
+		await _frames(5)
+		_log("talked to Aiko over the fence: pts %d -> %d" % [pts0, int(Game.villager("aiko").pts)])
+		# Hearts and gifts.
+		var seeds0 := Game.count("seed_wheat")
+		var g := Game.befriend("aiko", 30)
+		_log("aiko hearts=%d gifts=%s seed_wheat +%d" % [Game.villager_hearts("aiko"), g, Game.count("seed_wheat") - seeds0])
+		# Festival day: decorations, the crowd, and a basket.
+		var vday0 := Game.day
+		Game.day = vday0 - Game.day_of_season() + Game.festival_day()
+		Game.minutes = 11 * 60
+		await _frames(20)
+		_log("festival day=%s (%s) deco=%s crowd=%d" % [Game.is_festival_day(), Game.festival().name, cl._fest_deco != null, cl._fest_people.size()])
+		_focus(main.world.mailbox_pos + Vector3(0, 0, 1.0), 6.0)
+		await _frames(10)
+		await _shot("v_festival")
+		var fav: String = Game.festival().favor[0]
+		Game.add_item(fav, 6)
+		Game.add_item("egg", 4)
+		await _click_world(main.world.mailbox_pos)
+		await _wait_modal()
+		var fp = main.hud.modal if main.hud.is_modal_open() else null
+		if fp:
+			for i in 6:
+				if fp.buttons.has("plus:" + fav):
+					fp.buttons["plus:" + fav].pressed.emit()
+					await _frames(3)
+			for i in 4:
+				if fp.buttons.has("plus:egg"):
+					fp.buttons["plus:egg"].pressed.emit()
+					await _frames(3)
+			await _shot("v_festival_basket")
+			var c1 := Game.coins
+			if fp.buttons.has("enter"):
+				fp.buttons["enter"].pressed.emit()
+				await _frames(5)
+			_log("festival basket: +%d coins ribbons=%s entered=%s" % [Game.coins - c1, Game.ribbons, Game.festival_entered])
+			if main.hud.is_modal_open() and main.hud.modal.buttons.has("close"):
+				main.hud.modal.buttons["close"].pressed.emit()
+			await _frames(5)
+		if Game.season() == "summer":
+			Game.minutes = 21 * 60
+			await _frames(60)
+			await _shot("v_fireworks")
+		Game.day = vday0
+		Game.minutes = 10 * 60
+		await _frames(10)
+		_log("after the festival: deco=%s crowd=%d" % [cl._fest_deco != null, cl._fest_people.size()])
 		_focus(main.hana.position, 4.0)
 		await _frames(15)
 		await _shot("d_hana_mailbox")

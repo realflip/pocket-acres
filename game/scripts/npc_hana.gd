@@ -43,6 +43,14 @@ const ChibiScript := preload("res://scripts/chibi.gd")
 var chibi: Node3D = null
 
 
+## Her dialogue portrait, matching the model she's wearing.
+func portrait_name() -> String:
+	var o := str(Game.look.get("outfit", "a"))
+	if o == "classic":
+		return "portrait_hana"
+	return "portrait_hana_chibi_d" if o == "c" else "portrait_hana_chibi"
+
+
 func _build_model() -> void:
 	var rot := 0.0
 	if model:

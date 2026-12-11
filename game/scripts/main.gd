@@ -12,6 +12,7 @@ const CursorScript := preload("res://scripts/tile_cursor.gd")
 const HudScript := preload("res://scripts/hud.gd")
 const TruckScript := preload("res://scripts/truck.gd")
 const ShedPanelScript := preload("res://scripts/shed_panel.gd")
+const VillagePanelScript := preload("res://scripts/village_panel.gd")
 const HousePanelScript := preload("res://scripts/house_panel.gd")
 const TractorScript := preload("res://scripts/tractor.gd")
 const TractorPanelScript := preload("res://scripts/tractor_panel.gd")
@@ -1136,6 +1137,10 @@ func _thing_at(p: Vector3) -> Dictionary:
 		return {"kind": "barrow", "id": ""}
 	if hana.hit(p):
 		return {"kind": "hana", "id": ""}
+	if countryside and countryside.visitor_hit(p) != "":
+		return {"kind": "villager", "id": countryside.visitor_hit(p)}
+	if world and Game.has_village() and world.mailbox_pos != Vector3.INF and _flat(p - world.mailbox_pos) < 0.4:
+		return {"kind": "mailbox", "id": ""}
 	if pet and pet.hit(p) and not truck.hit(p):
 		return {"kind": "pet", "id": ""}
 	var a: String = _herd_animal_at(p)
@@ -1181,6 +1186,14 @@ func _thing_prompt(t: Dictionary) -> String:
 	match t.kind:
 		"hana":
 			return "Talk to Hana"
+		"villager":
+			return "Talk to %s  (%d/10 hearts)" % [Game.VILLAGERS[t.id].name, Game.villager_hearts(t.id)]
+		"mailbox":
+			var n := 0
+			for id in Game.VILLAGERS:
+				if not Game.villager(id).request.is_empty():
+					n += 1
+			return "Village notice board" + ("  (%d request%s)" % [n, "" if n == 1 else "s"] if n > 0 else "") + ("  · festival today!" if Game.is_festival_day() else "")
 		"pet":
 			return "Pat %s" % str(Game.pet.get("name", "your pet"))
 		"animal":
@@ -1304,6 +1317,7 @@ func _slot_key(item: String) -> String:
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
 		"hana": return hana.talk_spot if hana.talk_spot != Vector3.INF else hana.position
+		"villager", "mailbox": return hana.talk_spot if hana.talk_spot != Vector3.INF else player.global_position
 		"pet": return pet.position if pet else player.global_position
 		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
@@ -1326,6 +1340,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return 0.45 if hana.talk_spot != Vector3.INF else hana.TALK_RANGE
+		"villager", "mailbox": return 0.45
 		"pet": return 0.7
 		"animal": return {"cow": 0.85, "sheep": 0.75, "horse": 0.9}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85
@@ -1430,6 +1445,12 @@ func _do_interact(t: Dictionary) -> void:
 			return
 		"hana":
 			open_dialogue()
+			return
+		"villager":
+			talk_to_villager(t.id)
+			return
+		"mailbox":
+			open_village()
 			return
 		"animal":
 			var a: Dictionary = Game.animals[t.id]
@@ -1572,10 +1593,57 @@ func open_dialogue() -> void:
 	hana.look_toward(player.global_position)
 	hana.wave()
 	var d := DialogueScript.new()
+	d.portrait = hana.portrait_name()
 	d.lines.assign(conv.lines)
 	d.hearts = int(Game.hana.hearts) / 10
 	d.finished.connect(func(): _end_dialogue(conv))
 	hud.open_modal(d)
+	player.input_enabled = false
+
+
+## A neighbour dropped by your mailbox: a few words over the fence (a little friendship, once a day).
+func talk_to_villager(id: String) -> void:
+	var info: Dictionary = Game.VILLAGERS[id]
+	var v := Game.villager(id)
+	if countryside:
+		countryside.visitor_greet(player.global_position)
+	var lines: Array[String] = []
+	var pool: Array = info.lines
+	lines.append(str(pool[(Game.day + Game.villager_hearts(id)) % pool.size()]))
+	var r: Dictionary = v.request
+	if not r.is_empty():
+		if Game.count(r.item) >= int(r.n):
+			lines.append("Oh! Is that %s? Could I have it? I'll pay %d coins." % [Game.count_text(r.item, int(r.n)), int(r.reward)])
+		else:
+			lines.append("If you have %s to spare, I pinned a note on your mailbox." % Game.count_text(r.item, int(r.n)))
+	if Game.has_village() and Game.days_to_festival() >= 0 and Game.days_to_festival() <= 5:
+		lines.append("Are you coming to %s %s? Bring your best basket!" % [Game.festival().name, "today" if Game.days_to_festival() == 0 else "in %d day%s" % [Game.days_to_festival(), "" if Game.days_to_festival() == 1 else "s"]])
+	var d := DialogueScript.new()
+	d.speaker = info.name
+	d.portrait = "portrait_" + id
+	d.lines.assign(lines)
+	d.hearts = Game.villager_hearts(id) / 2
+	d.finished.connect(func():
+		close_panels()
+		if not r.is_empty() and Game.count(r.item) >= int(r.n):
+			var pay := Game.deliver_village(id)
+			if pay > 0:
+				Sfx.play("coin", -2.0)
+				Game.toast.emit("%s paid you %d coins" % [info.name, pay], "coin")
+		if Game.greet_villager(id):
+			Game.toast.emit("%s enjoyed your chat" % info.name, "heart")
+		save_game())
+	hud.open_modal(d)
+	player.input_enabled = false
+	Game.action_done.emit("talk", 1)
+
+
+func open_village() -> void:
+	var p := VillagePanelScript.new()
+	p.closed.connect(func():
+		close_panels()
+		save_game())
+	hud.open_modal(p)
 	player.input_enabled = false
 
 
@@ -1703,6 +1771,7 @@ func sleep(passed_out: bool) -> void:
 	var births: Array = Game.animal_births(_birth_rng)
 	Game.start_next_day()
 	Game.clock_running = false
+	var posted: Array = Game.village_morning(_birth_rng)
 	var new_season := Game.day_of_season() == 1
 	var morning: Dictionary = plot.morning_update(new_season)
 	if not births.is_empty():
@@ -1756,6 +1825,15 @@ func sleep(passed_out: bool) -> void:
 					Game.toast.emit("New in Build mode: the greenhouse. Anything grows inside, even in winter", "greenhouse")
 		if morning.withered > 0:
 			Game.toast.emit("%d crop%s withered: they can't grow in %s. Clear them with the sickle" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
+	for id in posted:
+		var rq: Dictionary = Game.villager(id).request
+		Game.toast.emit("%s pinned a note on your mailbox: %s, please!" % [Game.VILLAGERS[id].name, Game.count_text(rq.item, int(rq.n))], rq.item)
+	if Game.has_village():
+		var dt := Game.days_to_festival()
+		if dt == 0:
+			Game.toast.emit("It's %s! Bring a basket of your best to the mailbox (until 6 pm)" % Game.festival().name, "heart")
+		elif dt == 3 or dt == 1:
+			Game.toast.emit("%s is in %d day%s. Start saving your best produce!" % [Game.festival().name, dt, "" if dt == 1 else "s"], "heart")
 	if dried > 0:
 		Game.toast.emit("%d crop%s dried out after %d days without water" % [dried, "" if dried == 1 else "s", plot.DRY_DAYS], "sickle")
 	var thirsty: int = plot.thirsty_count()

@@ -1450,6 +1450,224 @@ func _log_shipped(id: String, n: int, coins_got: int) -> void:
 			toast.emit("Shipping log: %s! +%d coins" % [m[1], m[3]], "journal")
 
 
+# ---------- the village: neighbours, their requests, festivals ----------
+## Your neighbours from the village across the road. They post requests on the notice board
+## by your mailbox, drop by the mailbox now and then (talk to them over the fence), and
+## become friends: 10 points a heart, 10 hearts. Gifts at 3, 6 and 10 hearts.
+const VILLAGERS := {
+	"aiko": {"name": "Aiko", "role": "the baker", "outfit": "a", "gender": "f",
+		"likes": ["wheat", "flour", "egg", "milk", "pumpkin"],
+		"gifts": [{"seed_wheat": 10}, {"pancakes": 2}, {"coins": 600}],
+		"lines": ["Morning! The oven's been on since five.", "Your eggs make the fluffiest cakes, you know.", "Come by the bakery sometime. I'll save you a bun."]},
+	"kenji": {"name": "Kenji", "role": "the fisherman", "outfit": "b", "gender": "m",
+		"likes": ["corn", "potato", "tomato", "cheese", "carrot"],
+		"gifts": [{"seed_corn": 8}, {"sprinkler": 2}, {"coins": 600}],
+		"lines": ["Quiet on the pond today. Just how I like it.", "A good harvest and a good catch. That's a fine week.", "If you ever want to learn to fish, you know where I am."]},
+	"taro": {"name": "Taro", "role": "the schoolboy", "outfit": "d", "gender": "m",
+		"likes": ["carrot", "melon", "turnip", "tomato", "egg"],
+		"gifts": [{"seed_melon": 6}, {"omelette": 2}, {"coins": 600}],
+		"lines": ["Hi! Is that your dog? He's SO fluffy!", "I counted twelve butterflies on the way here!", "When I grow up I'm going to have a farm too."]},
+}
+const HEART_PTS := 10
+const VILLAGE_REQUEST_DAYS := 4
+## Neighbours: id -> {"pts", "greeted" (day), "request" {item, n, reward, due}, "done", "gifts" (hearts given at)}
+var village := {}
+
+
+func villager(id: String) -> Dictionary:
+	if not village.has(id):
+		village[id] = {"pts": 0, "greeted": -1, "request": {}, "done": 0, "gifts": []}
+	return village[id]
+
+
+func villager_hearts(id: String) -> int:
+	return int(villager(id).pts) / HEART_PTS
+
+
+## The village only exists beyond a blank-canvas farm's fence (the road, the mailbox).
+func has_village() -> bool:
+	return is_blank()
+
+
+## Something this neighbour would like that you could make now: [item, n] or [].
+func _villager_pick(id: String, rng: RandomNumberGenerator) -> Array:
+	var have := []
+	var can := {}
+	for sid in season_seeds():
+		can[CROPS[ITEMS[sid].plants].item] = true
+	if not done_piece("coop").is_empty():
+		can["egg"] = true
+	if not done_piece("barn").is_empty():
+		can["milk"] = true
+	if not done_piece("mill").is_empty():
+		can["flour"] = true
+	if not done_piece("press").is_empty():
+		can["cheese"] = true
+	for it in VILLAGERS[id].likes:
+		if can.has(it):
+			have.append(it)
+	if have.is_empty():
+		return []
+	var item: String = have[rng.randi() % have.size()]
+	var n := 1 if int(ITEMS[item].sell) >= 100 else rng.randi_range(2, 4)
+	return [item, n]
+
+
+## Each morning, neighbours without a request may post one on the notice board.
+func village_morning(rng: RandomNumberGenerator) -> Array:
+	var posted := []
+	if not has_village():
+		return posted
+	for id in VILLAGERS:
+		var v := villager(id)
+		var r: Dictionary = v.request
+		if not r.is_empty() and day > int(r.due):
+			v.request = {}
+			r = {}
+		if r.is_empty() and rng.randf() < 0.45:
+			var pk := _villager_pick(id, rng)
+			if not pk.is_empty():
+				v.request = {"item": pk[0], "n": pk[1], "reward": request_reward(pk[0], pk[1]), "due": day + VILLAGE_REQUEST_DAYS}
+				posted.append(id)
+	return posted
+
+
+## Add friendship points; returns the gifts this unlocked ([{item: n}]).
+func befriend(id: String, pts: int) -> Array:
+	var v := villager(id)
+	var before := villager_hearts(id)
+	v.pts = mini(10 * HEART_PTS, int(v.pts) + pts)
+	var after := villager_hearts(id)
+	var got := []
+	for k in [3, 6, 10].size():
+		var h: int = [3, 6, 10][k]
+		if before < h and after >= h and not h in v.gifts:
+			v.gifts.append(h)
+			var g: Dictionary = VILLAGERS[id].gifts[k]
+			for item in g:
+				if item == "coins":
+					add_coins(int(g[item]))
+				else:
+					add_item(item, int(g[item]))
+			got.append(g)
+	return got
+
+
+## Hand a neighbour what they asked for (from what you carry). Returns coins paid (0 = can't).
+func deliver_village(id: String) -> int:
+	var v := villager(id)
+	var r: Dictionary = v.request
+	if r.is_empty() or count(r.item) < int(r.n):
+		return 0
+	remove_item(r.item, int(r.n))
+	var pay := int(r.reward)
+	add_coins(pay)
+	v.done = int(v.done) + 1
+	v.request = {}
+	var gifts := befriend(id, HEART_PTS)
+	for g in gifts:
+		toast.emit("%s gave you %s" % [VILLAGERS[id].name, gift_text(g)], "heart")
+	return pay
+
+
+func gift_text(g: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for item in g:
+		parts.append("%d coins" % int(g[item]) if item == "coins" else count_text(item, int(g[item])))
+	return ", ".join(parts)
+
+
+## Say hello (once a day): a little friendship.
+func greet_villager(id: String) -> bool:
+	var v := villager(id)
+	if int(v.greeted) == day:
+		return false
+	v.greeted = day
+	for g in befriend(id, 2):
+		toast.emit("%s gave you %s" % [VILLAGERS[id].name, gift_text(g)], "heart")
+	return true
+
+
+# Festivals: one a season. Bring a basket to the mailbox on the day (6 am to 6 pm).
+const FESTIVALS := {
+	"spring": {"name": "Blossom Day", "favor": ["turnip", "carrot", "potato", "egg"],
+		"blurb": "The village celebrates the cherry blossom. Bring a basket of your best spring produce."},
+	"summer": {"name": "Firefly Festival", "favor": ["tomato", "melon", "corn", "milk"],
+		"blurb": "Lanterns on the lane and fireworks after dark. Bring a basket of summer produce."},
+	"autumn": {"name": "Harvest Fair", "favor": ["pumpkin", "wheat", "corn", "flour"],
+		"blurb": "The biggest day of the year: who has the finest harvest? Bring your best basket."},
+	"winter": {"name": "Lantern Night", "favor": ["cheese", "flour", "egg", "milk"],
+		"blurb": "Paper lanterns light the snowy lane. Bring a basket of good things for the winter feast."},
+}
+const FESTIVAL_PRIZES := [[800, "gold", 500], [400, "silver", 250], [150, "bronze", 100]] # score, ribbon, coins
+const FESTIVAL_BASKET := 10
+var ribbons := [] # [{"fest", "year", "ribbon"}]
+var festival_entered := "" # "<year>-<season>" when you've entered this season's
+
+
+## Which day of the season the festival is on.
+func festival_day() -> int:
+	return maxi(2, season_days * 2 / 3)
+
+
+func is_festival_day(d: int = -1) -> bool:
+	return has_village() and day_of_season(d) == festival_day()
+
+
+func festival() -> Dictionary:
+	return FESTIVALS[season()]
+
+
+func festival_key() -> String:
+	return "%d-%s" % [year(), season()]
+
+
+## Days until this season's festival (negative once it's passed).
+func days_to_festival() -> int:
+	return festival_day() - day_of_season()
+
+
+## Score a basket (item -> n): what it would sell for, favourites of the season count double.
+func basket_score(basket: Dictionary) -> int:
+	var sc := 0
+	for id in basket:
+		var v: int = int(ITEMS.get(id, {}).get("sell", 0)) * int(basket[id])
+		if id in festival().favor or (str(id).begins_with("jar_") and "jar" in festival().favor):
+			v *= 2
+		sc += v
+	# A little bonus for variety.
+	return int(sc * (1.0 + 0.1 * maxi(0, basket.size() - 1)))
+
+
+## Enter a basket from what you carry. Returns {"score", "ribbon", "coins"} or {} if you can't.
+func enter_festival(basket: Dictionary) -> Dictionary:
+	if not is_festival_day() or festival_entered == festival_key() or hour() >= 18.0 or hour() < 6.0:
+		return {}
+	var n := 0
+	for id in basket:
+		if count(id) < int(basket[id]):
+			return {}
+		n += int(basket[id])
+	if n == 0 or n > FESTIVAL_BASKET:
+		return {}
+	for id in basket:
+		remove_item(id, int(basket[id]))
+	festival_entered = festival_key()
+	var sc := basket_score(basket)
+	var res := {"score": sc, "ribbon": "", "coins": 0}
+	for pz in FESTIVAL_PRIZES:
+		if sc >= int(pz[0]):
+			res.ribbon = pz[1]
+			res.coins = pz[2]
+			break
+	if res.coins > 0:
+		add_coins(int(res.coins))
+		ribbons.append({"fest": festival().name, "year": year(), "ribbon": res.ribbon})
+	for id in VILLAGERS:
+		befriend(id, 5)
+	return res
+
+
 # ---------- Hana's requests ----------
 const REQUEST_HEARTS := 20 # she starts asking at 2 hearts
 const REQUEST_DAYS := 3
@@ -1714,7 +1932,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
-		"hana": hana, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -1824,6 +2042,19 @@ func load_game() -> Dictionary:
 	tutorial_step = int(data.get("tutorial", -1)) # older saves: no tutorial
 	weather = str(data.get("weather", roll_weather(day)))
 	weather_tomorrow = str(data.get("weather_tomorrow", roll_weather(day + 1)))
+	village = {}
+	var vd: Dictionary = data.get("village", {})
+	for id in vd:
+		if VILLAGERS.has(id):
+			var v: Dictionary = vd[id]
+			var rq: Dictionary = v.get("request", {})
+			village[id] = {"pts": int(v.get("pts", 0)), "greeted": int(v.get("greeted", -1)),
+				"request": {} if rq.is_empty() else {"item": str(rq.item), "n": int(rq.n), "reward": int(rq.reward), "due": int(rq.due)},
+				"done": int(v.get("done", 0)), "gifts": (v.get("gifts", []) as Array).map(func(x): return int(x))}
+	ribbons = []
+	for rb in data.get("ribbons", []):
+		ribbons.append({"fest": str(rb.get("fest", "")), "year": int(rb.get("year", 1)), "ribbon": str(rb.get("ribbon", ""))})
+	festival_entered = str(data.get("festival_entered", ""))
 	var h: Dictionary = data.get("hana", {})
 	hana = {"hearts": int(h.get("hearts", 0)), "talked": bool(h.get("talked", false)),
 		"gift_given": bool(h.get("gift_given", false)), "met": bool(h.get("met", false)),
@@ -1867,6 +2098,9 @@ func reset_all(mode: String = "starter") -> void:
 	tractor = {}
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}
+	village = {}
+	ribbons = []
+	festival_entered = ""
 	tutorial_step = 0
 	weather = "sunny"
 	weather_tomorrow = roll_weather(2)

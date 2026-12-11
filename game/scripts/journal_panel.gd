@@ -32,6 +32,25 @@ func _ready() -> void:
 		rt += "  Requests done: %d." % int(Game.hana.done)
 	body.add_child(_para(rt))
 
+	# The village: neighbours and festivals.
+	if Game.has_village():
+		body.add_child(UiKit.label("The village", 22))
+		var parts2 := PackedStringArray()
+		for id in Game.VILLAGERS:
+			var h := Game.villager_hearts(id)
+			var rq: Dictionary = Game.villager(id).request
+			parts2.append("%s %s%s" % [Game.VILLAGERS[id].name, "♥".repeat(h) if h > 0 else "(new)",
+				"" if rq.is_empty() else ", wants " + Game.count_text(rq.item, int(rq.n))])
+		body.add_child(_para("  ·  ".join(parts2) + ". Requests are pinned on your mailbox; click it to deliver."))
+		var dt := Game.days_to_festival()
+		var ft := "%s: day %d of %s" % [Game.festival().name, Game.festival_day(), Game.season()]
+		ft += " (today!)" if dt == 0 else (" (in %d day%s)" % [dt, "" if dt == 1 else "s"] if dt > 0 else " (over for this season)")
+		var rb := PackedStringArray()
+		for r2 in Game.ribbons:
+			rb.append("%s %s (year %d)" % [str(r2.ribbon).capitalize(), r2.fest, int(r2.year)])
+		ft += ".  Ribbons: " + (", ".join(rb) if not rb.is_empty() else "none yet.")
+		body.add_child(_para(ft))
+
 	# Shipping log.
 	body.add_child(UiKit.label("Shipping log", 22))
 	body.add_child(_para("Sold %d things at the market for %d coins in all." % [Game.shipped_total(), Game.earned_total]))

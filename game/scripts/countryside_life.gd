@@ -19,6 +19,13 @@ var _next_train := 25.0
 var _train_smoke: CPUParticles3D
 var _boat: Node3D
 var _boat_t := 0.0
+# A neighbour dropping by your mailbox (one a day), and festival days.
+var _visit: Dictionary = {}
+var _visit_day := -1
+var _fest_key := ""
+var _fest_deco: Node3D = null
+var _fest_people := {} # villager id -> chibi
+var _next_firework := 0.0
 
 
 func setup(m: Node3D) -> void:
@@ -248,11 +255,214 @@ func _update_boat(delta: float) -> void:
 	_boat.rotation.z = sin(_t * 1.3) * 0.04
 
 
+# ---------- neighbours ----------
+const VISIT_WAIT := 75.0 # seconds a visitor lingers by the mailbox
+
+
+func _villager_scale(id: String) -> float:
+	return 0.46 if id == "taro" else 0.56
+
+
+## Where a visitor stands: on the lane just past your mailbox, facing the farm.
+func _visit_spot() -> Vector3:
+	return Game.tile_world(Game.LANE_X, Game.GATE.y + 1) + Vector3(0.0, 0, 0.42)
+
+
+## Which neighbour drops by today, and when (12:00 to 15:30).
+func visit_plan(d: int) -> Array:
+	var ids := Game.VILLAGERS.keys()
+	return [ids[d % ids.size()], (12 * 60) + ((d * 47) % 8) * 30]
+
+
+func _update_visit(delta: float) -> void:
+	if _visit.is_empty():
+		if not Game.has_village() or _visit_day == Game.day or Game.is_festival_day() or not _calm() \
+				or world.mailbox_pos == Vector3.INF:
+			return
+		var plan := visit_plan(Game.day)
+		if Game.minutes < int(plan[1]) or Game.minutes > 17 * 60:
+			return
+		_visit_day = Game.day
+		start_visit(str(plan[0]))
+		return
+	var n: Node3D = _visit.node
+	if _visit.stage == "wait":
+		_visit.wait = float(_visit.wait) - delta
+		n.state = "Idle"
+		var p: Node3D = main.player
+		var face := Vector3(n.position.x, 0, n.position.z - 1.0)
+		if p and p.global_position.distance_to(n.position) < 3.0:
+			face = p.global_position
+		var to := face - n.position
+		n.rotation.y = lerp_angle(n.rotation.y, atan2(to.x, to.z), delta * 5.0)
+		if float(_visit.wait) <= 0.0:
+			_visit.stage = "out"
+			_visit.path = _visit.back
+		return
+	if _step(_visit, delta):
+		if _visit.stage == "in":
+			_visit.stage = "wait"
+			_visit.wait = VISIT_WAIT
+			Game.toast.emit("%s dropped by your mailbox. Say hello over the fence!" % Game.VILLAGERS[_visit.id].name, "heart")
+		else:
+			n.queue_free()
+			_visit = {}
+
+
+func start_visit(id: String) -> void:
+	if not _visit.is_empty():
+		(_visit.node as Node3D).queue_free()
+	var info: Dictionary = Game.VILLAGERS[id]
+	var from_east := Game.day % 2 == 0
+	var pts := _road_points(from_east)
+	var lane := Vector3(Game.tile_world(Game.LANE_X, 0).x, 0, world.road_z_world - 0.3)
+	var n := _person(info.outfit, info.gender, _villager_scale(id))
+	n.position = pts[0]
+	_visit = {"node": n, "id": id, "stage": "in", "path": [lane, _visit_spot()], "back": [lane, pts[1]], "speed": 1.0, "wait": 0.0}
+
+
+## The neighbour you just spoke to stays a little longer and waves.
+func visitor_greet(_from: Vector3) -> void:
+	if not _visit.is_empty() and _visit.stage == "wait":
+		_visit.wait = maxf(float(_visit.wait), 12.0)
+		if _visit.node.has_method("emote"):
+			_visit.node.emote("wave")
+
+
+func visitor_id() -> String:
+	return "" if _visit.is_empty() or _visit.stage != "wait" else str(_visit.id)
+
+
+## A neighbour under the click (a visitor by the mailbox, or the festival crowd), or "".
+func visitor_hit(p: Vector3) -> String:
+	var flat := func(a: Vector3) -> float: return Vector2(a.x - p.x, a.z - p.z).length()
+	if visitor_id() != "" and flat.call((_visit.node as Node3D).position) < 0.38:
+		return visitor_id()
+	for id in _fest_people:
+		if flat.call((_fest_people[id] as Node3D).position) < 0.38:
+			return id
+	return ""
+
+
+# ---------- festival days ----------
+const FEST_COLORS := {
+	"spring": ["f4a6c0", "fff3f6", "f7c6d6", "b5e0a0"],
+	"summer": ["f2c14e", "e8604c", "6fa8c8", "fff7e8"],
+	"autumn": ["e08a3c", "c4483e", "f2c14e", "8a5a36"],
+	"winter": ["e8604c", "fff7e8", "6fa8c8", "f2c14e"],
+}
+
+
+func _update_festival(delta: float) -> void:
+	var on := Game.is_festival_day()
+	var key := Game.festival_key() if on else ""
+	if key != _fest_key:
+		_fest_key = key
+		_clear_festival()
+		if on:
+			_build_festival()
+	if not on:
+		return
+	# The village gathers on the lane from 8 am to 6 pm.
+	var h := Game.hour()
+	var crowd := h >= 8.0 and h < 18.0
+	for id in _fest_people:
+		(_fest_people[id] as Node3D).visible = crowd
+	if crowd:
+		var p: Node3D = main.player
+		for id in _fest_people:
+			var c: Node3D = _fest_people[id]
+			var face := Vector3(c.position.x, 0, c.position.z - 1.0)
+			if p and p.global_position.distance_to(c.position) < 3.0:
+				face = p.global_position
+			var to := face - c.position
+			c.rotation.y = lerp_angle(c.rotation.y, atan2(to.x, to.z), delta * 4.0)
+	# Fireworks on the night of the Firefly Festival.
+	if Game.season() == "summer" and h >= 19.5 and h < 23.5:
+		_next_firework -= delta
+		if _next_firework <= 0.0:
+			_next_firework = _rng.randf_range(0.9, 1.8)
+			var at := Vector3(_rng.randf_range(-7.0, 7.0), _rng.randf_range(5.0, 7.0), world.road_z_world + _rng.randf_range(3.0, 7.0))
+			var cols: Array = FEST_COLORS.summer
+			Vfx.sparkle(self, at, Color(cols[_rng.randi() % cols.size()]), 46)
+
+
+func _clear_festival() -> void:
+	if _fest_deco:
+		_fest_deco.queue_free()
+		_fest_deco = null
+	for id in _fest_people:
+		(_fest_people[id] as Node3D).queue_free()
+	_fest_people.clear()
+
+
+func _build_festival() -> void:
+	_fest_deco = Node3D.new()
+	_fest_deco.name = "FestivalDeco"
+	add_child(_fest_deco)
+	var cols: Array = FEST_COLORS.get(Game.season(), FEST_COLORS.spring)
+	var x := Game.tile_world(Game.LANE_X, 0).x
+	var pole_m := FarmPieces.mat("8a5a36")
+	# Two banner arches across the lane, with bunting and paper lanterns.
+	for row in [Game.GATE.y + 2, Game.GATE.y + 5]:
+		var z := Game.tile_world(Game.LANE_X, row).z
+		if z > world.road_z_world - 0.6:
+			continue
+		for sx in [-0.62, 0.62]:
+			FarmPieces._box(_fest_deco, Vector3(0.07, 1.6, 0.07), Vector3(x + sx, 0.8, z), pole_m)
+		var n := 9
+		for k in n:
+			var t := float(k) / float(n - 1)
+			var px := lerpf(x - 0.62, x + 0.62, t)
+			var sag := 1.52 - sin(t * PI) * 0.16
+			var flag := MeshInstance3D.new()
+			var pm := PrismMesh.new()
+			pm.size = Vector3(0.12, 0.14, 0.01)
+			flag.mesh = pm
+			flag.rotation.z = PI
+			flag.position = Vector3(px, sag - 0.07, z)
+			var fm := StandardMaterial3D.new()
+			fm.albedo_color = Color(cols[k % cols.size()])
+			flag.material_override = fm
+			_fest_deco.add_child(flag)
+		for sx in [-0.62, 0.62]:
+			var lan := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.09
+			sm.height = 0.2
+			lan.mesh = sm
+			lan.position = Vector3(x + sx, 1.38, z + 0.08)
+			var lm := StandardMaterial3D.new()
+			lm.albedo_color = Color("ffb04a") if Game.season() != "spring" else Color("f7c6d6")
+			lm.emission_enabled = true
+			lm.emission = lm.albedo_color
+			lm.emission_energy_multiplier = 1.4
+			lan.material_override = lm
+			_fest_deco.add_child(lan)
+	# A table with a cloth by the mailbox, where baskets are judged.
+	var tc := Game.tile_world(Game.LANE_X, Game.GATE.y + 3) + Vector3(0.55, 0, 0)
+	FarmPieces._box(_fest_deco, Vector3(0.5, 0.36, 0.34), tc + Vector3(0, 0.18, 0), FarmPieces.mat("a37a50"))
+	FarmPieces._box(_fest_deco, Vector3(0.54, 0.03, 0.38), tc + Vector3(0, 0.375, 0), FarmPieces.mat(str(cols[0])))
+	# The neighbours, gathered on the lane.
+	var ids := Game.VILLAGERS.keys()
+	var spots := [Vector3(-0.42, 0, 0.0), Vector3(0.05, 0, 0.25), Vector3(-0.1, 0, 0.75)]
+	for i in ids.size():
+		var id: String = ids[i]
+		var info: Dictionary = Game.VILLAGERS[id]
+		var c := _person(info.outfit, info.gender, _villager_scale(id))
+		c.state = "Idle"
+		c.position = Game.tile_world(Game.LANE_X, Game.GATE.y + 2) + spots[i % spots.size()]
+		c.rotation.y = PI
+		_fest_people[id] = c
+
+
 func _process(delta: float) -> void:
 	if world == null:
 		return
 	_t += delta
 	_update_walkers(delta)
 	_update_mail(delta)
+	_update_visit(delta)
+	_update_festival(delta)
 	_update_train(delta)
 	_update_boat(delta)
