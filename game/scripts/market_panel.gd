@@ -31,9 +31,17 @@ func _ready() -> void:
 	var body: VBoxContainer = parts[1]
 	add_child(root)
 
+	# A striped awning over the stalls.
+	var aw := UiKit.awning(46)
+	body.add_child(aw)
+	body.move_child(aw, 0)
+	var topp := PanelContainer.new()
+	topp.add_theme_stylebox_override("panel", UiKit.kraft(true, 22, 8))
+	topp.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 14)
 	top.alignment = BoxContainer.ALIGNMENT_CENTER
+	topp.add_child(top)
 	top.add_child(UiKit.icon("coin", 40))
 	_coins = UiKit.label("", 30)
 	top.add_child(_coins)
@@ -45,7 +53,7 @@ func _ready() -> void:
 	top.add_child(_meter)
 	_meter_label = UiKit.label("", 24)
 	top.add_child(_meter_label)
-	body.add_child(top)
+	body.add_child(topp)
 
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 26)
@@ -53,9 +61,10 @@ func _ready() -> void:
 	cols.add_child(_column("Sell your harvest", "Prices today", true))
 	cols.add_child(_column("Seed stall", "Goes into your truck", false))
 
-	_earned_label = UiKit.label("", 22, UiKit.GOLD)
-	_earned_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	body.add_child(_earned_label)
+	var ep := UiKit.price_tag("", 20)
+	ep.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_earned_label = ep.get_child(0)
+	body.add_child(ep)
 
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -70,21 +79,38 @@ func _ready() -> void:
 	_refresh()
 
 
+## Each shop row sits on its own little paper card.
+func _card(row: Control) -> PanelContainer:
+	var c := PanelContainer.new()
+	c.add_theme_stylebox_override("panel", UiKit.box(Color("fffaf0"), Color("dcc39c"), 12, 2, false, 10))
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	(row as BoxContainer).alignment = BoxContainer.ALIGNMENT_BEGIN
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	c.add_child(row)
+	return c
+
+
+## A price on a little chalkboard.
+func _price(text: String) -> Control:
+	var t := UiKit.price_tag(text, 17)
+	t.custom_minimum_size.x = 78
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	return t
+
+
 func _on_coins(_c: int) -> void:
 	_refresh()
 
 
 func _column(title: String, sub: String, sell: bool) -> Control:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiKit.box(Color("fdf0da"), Color("e2c79f"), 18, 3, false, 18))
+	p.add_theme_stylebox_override("panel", UiKit.kraft(false, 20, 16))
 	p.custom_minimum_size = Vector2(540, 380)
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
-	var h := HBoxContainer.new()
-	h.add_child(UiKit.icon("coin" if sell else "market", 34))
-	var tl := UiKit.label(title, 26)
-	h.add_child(tl)
+	var h := UiKit.title_sign(title, 24)
+	var tl: Label = h.get_child(0)
 	v.add_child(h)
 	var sl := UiKit.label(sub, 17, UiKit.MUTED, false)
 	v.add_child(sl)
@@ -160,7 +186,10 @@ func _refresh() -> void:
 	_meter.max_value = Game.truck_capacity
 	_meter.value = Game.cargo_used()
 	_meter_label.text = "%d / %d" % [Game.cargo_used(), Game.truck_capacity]
-	_earned_label.text = "" if earned == 0 and spent == 0 else "Earned %d   ·   Spent %d" % [earned, spent]
+	var worth := 0
+	for id in Game.PRODUCE:
+		worth += Game.cargo_count(id) * int(Game.ITEMS[id].sell)
+	_earned_label.text = "In the truck: worth %d   ·   Earned %d   ·   Spent %d" % [worth, earned, spent]
 
 	for c in _sell_rows.get_children():
 		c.queue_free()
@@ -173,18 +202,16 @@ func _refresh() -> void:
 		var price: int = Game.ITEMS[id].sell
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		row.add_child(UiKit.icon(id, 38))
+		row.add_child(UiKit.icon(id, 46))
 		var nl := UiKit.label("%s ×%d" % [Game.item_name(id), n], 22)
 		nl.custom_minimum_size.x = 200
 		row.add_child(nl)
-		var pl := UiKit.label("%d each" % price, 19, UiKit.MUTED, false)
-		pl.custom_minimum_size.x = 100
-		row.add_child(pl)
+		row.add_child(_price("%d each" % price))
 		var b := UiKit.button("Sell  +%d" % (price * n), "gold", 18)
 		b.pressed.connect(func(): _sell(id, n))
 		row.add_child(b)
 		buttons["sell:" + id] = b
-		_sell_rows.add_child(row)
+		_sell_rows.add_child(_card(row))
 	if not any:
 		_sell_rows.add_child(UiKit.label("Your truck has no produce.", 20, UiKit.MUTED, false))
 	buttons["sell_all"].disabled = not any
@@ -319,13 +346,11 @@ func _refresh() -> void:
 		var price: int = Game.ITEMS[id].buy
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
-		row.add_child(UiKit.icon(id, 38))
+		row.add_child(UiKit.icon(id, 46))
 		var nl := UiKit.label(Game.item_name(id), 22)
 		nl.custom_minimum_size.x = 170
 		row.add_child(nl)
-		var pl := UiKit.label("%d each" % price, 19, UiKit.MUTED, false)
-		pl.custom_minimum_size.x = 90
-		row.add_child(pl)
+		row.add_child(_price("%d each" % price))
 		var in_truck := Game.cargo_count(id)
 		var tl := UiKit.label("in truck %d" % in_truck if in_truck > 0 else "", 17, UiKit.MUTED, false)
 		tl.custom_minimum_size.x = 80
@@ -337,7 +362,7 @@ func _refresh() -> void:
 			b.pressed.connect(func(): _buy(id, qty))
 			row.add_child(b)
 			buttons["buy%d:%s" % [qty, id]] = b
-		_buy_rows.add_child(row)
+		_buy_rows.add_child(_card(row))
 	_refresh_tabs()
 
 
@@ -370,7 +395,7 @@ func _upgrade_row(tool: String) -> void:
 	var metal: String = Game.TOOL_METALS[Game.tool_level(tool) + 1]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiKit.icon(metal + "_" + tool, 38))
+	row.add_child(UiKit.icon(metal + "_" + tool, 46))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	var nl := UiKit.label(info.name, 21)
@@ -378,9 +403,7 @@ func _upgrade_row(tool: String) -> void:
 	v.add_child(UiKit.label(info.desc, 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)
-	var pl := UiKit.label("%d" % info.price, 19, UiKit.MUTED, false)
-	pl.custom_minimum_size.x = 70
-	row.add_child(pl)
+	row.add_child(_price("%d" % info.price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = Game.coins < int(info.price)
 	b.pressed.connect(func():
@@ -391,23 +414,21 @@ func _upgrade_row(tool: String) -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["upgrade:" + tool] = b
-	_buy_rows.add_child(row)
+	_buy_rows.add_child(_card(row))
 
 
 func _truck_row() -> void:
 	var up: Dictionary = Game.TRUCK_UPGRADES[Game.truck_level()]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiKit.icon(up.icon, 38))
+	row.add_child(UiKit.icon(up.icon, 46))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	v.add_child(UiKit.label(up.name, 21))
 	v.add_child(UiKit.label(up.desc, 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)
-	var pl := UiKit.label("%d" % up.price, 19, UiKit.MUTED, false)
-	pl.custom_minimum_size.x = 70
-	row.add_child(pl)
+	row.add_child(_price("%d" % up.price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = Game.coins < int(up.price)
 	b.pressed.connect(func():
@@ -418,7 +439,7 @@ func _truck_row() -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["truck_upgrade"] = b
-	_buy_rows.add_child(row)
+	_buy_rows.add_child(_card(row))
 
 
 ## A one-off purchase row: icon, name, a line of detail, price and a Buy button.
@@ -426,16 +447,14 @@ func _truck_row() -> void:
 func _offer_row(icon: String, title: String, desc: String, price: int, key: String, buy: Callable) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiKit.icon(icon, 38))
+	row.add_child(UiKit.icon(icon, 46))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	v.add_child(UiKit.label(title, 21))
 	v.add_child(UiKit.label(desc, 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)
-	var pl := UiKit.label("%d" % price, 19, UiKit.MUTED, false)
-	pl.custom_minimum_size.x = 70
-	row.add_child(pl)
+	row.add_child(_price("%d" % price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = Game.coins < price
 	b.pressed.connect(func():
@@ -445,7 +464,7 @@ func _offer_row(icon: String, title: String, desc: String, price: int, key: Stri
 		_refresh())
 	row.add_child(b)
 	buttons[key] = b
-	_buy_rows.add_child(row)
+	_buy_rows.add_child(_card(row))
 
 
 ## Vehicle colours: pick one, then buy a vehicle in it, or repaint the one you have.
@@ -484,9 +503,7 @@ func _paint_row() -> void:
 	v.add_child(sw)
 	v.custom_minimum_size.x = 340
 	row.add_child(v)
-	var pl := UiKit.label("%d" % Game.VEHICLE_REPAINT, 19, UiKit.MUTED, false)
-	pl.custom_minimum_size.x = 50
-	row.add_child(pl)
+	row.add_child(_price("%d" % Game.VEHICLE_REPAINT))
 	var rb := UiKit.button("Repaint", "tan", 18)
 	rb.disabled = _pick_paint < 0 or _pick_paint == Game.truck_paint or Game.coins < Game.VEHICLE_REPAINT
 	rb.pressed.connect(func():
@@ -497,23 +514,21 @@ func _paint_row() -> void:
 		_refresh())
 	row.add_child(rb)
 	buttons["repaint"] = rb
-	_buy_rows.add_child(row)
+	_buy_rows.add_child(_card(row))
 
 
 ## The depot buys a trailer or a sprinkler back at half what it cost.
 func _sell_back_row(id: String, title: String, back: int) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiKit.icon(id, 38))
+	row.add_child(UiKit.icon(id, 46))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	v.add_child(UiKit.label("Sell back: " + title, 21))
 	v.add_child(UiKit.label("The depot pays half what it cost" + (" (you have %d)" % Game.count(id) if id != "trailer" else ""), 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)
-	var pl := UiKit.label("+%d" % back, 19, UiKit.MUTED, false)
-	pl.custom_minimum_size.x = 70
-	row.add_child(pl)
+	row.add_child(_price("+%d" % back))
 	var b := UiKit.button("Sell", "tan", 18)
 	b.pressed.connect(func():
 		if Game.sell_back(id):
@@ -523,14 +538,14 @@ func _sell_back_row(id: String, title: String, back: int) -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["sell_back:" + id] = b
-	_buy_rows.add_child(row)
+	_buy_rows.add_child(_card(row))
 
 
 func _animal_row(kind: String) -> void:
 	var info: Dictionary = Game.RANCH[kind]
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 10)
-	row.add_child(UiKit.icon(kind, 38))
+	row.add_child(UiKit.icon(kind, 46))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 0)
 	v.add_child(UiKit.label(info.name, 21))
@@ -547,9 +562,7 @@ func _animal_row(kind: String) -> void:
 	v.add_child(UiKit.label(room_text, 15, UiKit.MUTED, false))
 	v.custom_minimum_size.x = 260
 	row.add_child(v)
-	var pl := UiKit.label("%d" % info.price, 19, UiKit.MUTED, false)
-	pl.custom_minimum_size.x = 70
-	row.add_child(pl)
+	row.add_child(_price("%d" % info.price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = home.is_empty() or Game.coins < int(info.price)
 	b.pressed.connect(func():
@@ -563,4 +576,4 @@ func _animal_row(kind: String) -> void:
 		_refresh())
 	row.add_child(b)
 	buttons["animal:" + kind] = b
-	_buy_rows.add_child(row)
+	_buy_rows.add_child(_card(row))

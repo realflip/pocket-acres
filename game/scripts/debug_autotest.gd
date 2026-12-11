@@ -1457,6 +1457,7 @@ func _wait_modal() -> void:
 	while not main.hud.is_modal_open() and guard < 900:
 		guard += 1
 		await _frames(1)
+	await _frames(15) # let the window's pop-in finish
 
 
 func _wait_interact() -> void:

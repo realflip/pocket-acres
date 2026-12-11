@@ -1827,13 +1827,13 @@ func sleep(passed_out: bool) -> void:
 			Game.toast.emit("%d crop%s withered: they can't grow in %s. Clear them with the sickle" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
 	for id in posted:
 		var rq: Dictionary = Game.villager(id).request
-		Game.toast.emit("%s pinned a note on your mailbox: %s, please!" % [Game.VILLAGERS[id].name, Game.count_text(rq.item, int(rq.n))], rq.item)
+		hud.show_postcard("A note from %s" % Game.VILLAGERS[id].name, "Could you bring me %s? It's pinned on your mailbox." % Game.count_text(rq.item, int(rq.n)), rq.item)
 	if Game.has_village():
 		var dt := Game.days_to_festival()
 		if dt == 0:
-			Game.toast.emit("It's %s! Bring a basket of your best to the mailbox (until 6 pm)" % Game.festival().name, "heart")
+			hud.show_postcard("It's %s!" % Game.festival().name, "Bring a basket of your best to the mailbox before 6 pm.", "heart")
 		elif dt == 3 or dt == 1:
-			Game.toast.emit("%s is in %d day%s. Start saving your best produce!" % [Game.festival().name, dt, "" if dt == 1 else "s"], "heart")
+			hud.show_postcard("%s in %d day%s" % [Game.festival().name, dt, "" if dt == 1 else "s"], "Start saving your best produce for the basket contest.", "heart")
 	if dried > 0:
 		Game.toast.emit("%d crop%s dried out after %d days without water" % [dried, "" if dried == 1 else "s", plot.DRY_DAYS], "sickle")
 	var thirsty: int = plot.thirsty_count()
@@ -2000,13 +2000,17 @@ func _swing_at_prop(t: Dictionary) -> void:
 		"rock", "well":
 			Vfx.dust(self, pos, 18, Color("a9a39a"))
 		"weed":
-			if randf() < 0.3:
-				if Game.silo_hay < Game.silo_capacity():
-					Game.silo_hay += 1
-					got.append("+1 Hay (to the silo)")
-				elif Game.can_carry("hay") == "":
-					Game.add_item("hay")
-					got.append("+1 Hay")
+			# Every cut gives something: hay (to the silo if it has room), or a bundle of fibre.
+			var hay := randf() < 0.6
+			if hay and Game.silo_hay < Game.silo_capacity():
+				Game.silo_hay += 1
+				got.append("+1 Hay (to the silo)")
+			elif hay and Game.can_carry("hay") == "":
+				Game.add_item("hay")
+				got.append("+1 Hay")
+			elif Game.can_carry("fibre") == "":
+				Game.add_item("fibre")
+				got.append("+1 Fibre")
 	if not got.is_empty():
 		Vfx.float_text(self, pos, "  ".join(got))
 	save_game()

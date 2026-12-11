@@ -61,7 +61,7 @@ const ITEMS := {
 	"axe": {"name": "Axe", "energy": 2, "desc": "Chops down trees for lumber (3 chops). Leaves a stump to dig out with the shovel."},
 	"pickaxe": {"name": "Pickaxe", "energy": 2, "desc": "Breaks rocks for stone (3 hits), and the old well (5 hits)."},
 	"shovel": {"name": "Shovel", "energy": 1, "desc": "Digs out tree stumps (2 digs) for a little more lumber."},
-	"scythe": {"name": "Scythe", "energy": 1, "desc": "Cuts tall grass and weeds in one swing. Sometimes there's hay in it."},
+	"scythe": {"name": "Scythe", "energy": 1, "desc": "Cuts tall grass and weeds in one swing. Each cut gives hay (to the silo if it has room) or a bundle of fibre."},
 	"seed_turnip": {"name": "Turnip Seeds", "plants": "turnip", "buy": 15},
 	"seed_carrot": {"name": "Carrot Seeds", "plants": "carrot", "buy": 25},
 	"seed_wheat": {"name": "Wheat Seeds", "plants": "wheat", "buy": 20},
@@ -90,6 +90,7 @@ const ITEMS := {
 	"wool": {"name": "Wool", "sell": 220, "desc": "Soft fleece from your sheep, ready every 3 days when they're fed."},
 	"duck_egg": {"name": "Duck Egg", "sell": 45, "desc": "Big and rich. Fed ducks lay one each morning: click a duck to collect it."},
 	"flour": {"name": "Flour", "sell": 80, "desc": "Milled from wheat. Bakers pay well for it."},
+	"fibre": {"name": "Fibre", "sell": 15, "desc": "Tough grass fibre from cutting tall grass with the scythe. The market buys it for weaving."},
 	"cheese": {"name": "Cheese", "sell": 130, "desc": "Pressed from milk. Worth far more than the milk."},
 	"soup": {"name": "Veggie Soup", "desc": "A home-cooked meal: +40 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"omelette": {"name": "Omelette", "desc": "A home-cooked meal: +35 energy. Pick it on the hotbar and press E (or Use) to eat it."},
@@ -191,7 +192,7 @@ const TRUCK_UPGRADES := [
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
 const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk",
-	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg", "fibre"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # by hand: one at a time (and walking tires you faster)
 const HAND_HEAVY := 1 # heavy things you can carry by hand at once

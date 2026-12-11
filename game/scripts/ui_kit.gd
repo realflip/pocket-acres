@@ -1,5 +1,6 @@
 class_name UiKit
-## Shared look for all panels: cream boxes, brown outlines, Fredoka, chunky buttons.
+## Shared look for all panels, "farm market" style: wooden frames round cream paper, kraft
+## seed-packet labels, chalkboard price tags, striped shop awnings; Fredoka, chunky buttons.
 
 const CREAM := Color("fff7e8")
 const BROWN := Color("8a5a36")
@@ -40,11 +41,100 @@ static func box(bg: Color, border: Color, radius: int, bw: int = 4, shadow: bool
 	return s
 
 
+## A 9-patch from res://ui/skin. tex_margin: the frame's width in the texture; pad: room
+## between the frame's outer edge and the content.
+static func skin(name: String, tex_margin: int, pad_x: int, pad_y: int, tile := true) -> StyleBox:
+	var path := "res://ui/skin/%s.png" % name
+	if not ResourceLoader.exists(path):
+		return box(CREAM, BROWN, 18, 4, true, pad_x)
+	var s := StyleBoxTexture.new()
+	s.texture = load(path)
+	s.set_texture_margin_all(tex_margin)
+	s.content_margin_left = pad_x
+	s.content_margin_right = pad_x
+	s.content_margin_top = pad_y
+	s.content_margin_bottom = pad_y + 4
+	if tile:
+		s.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+		s.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE_FIT
+	return s
+
+
+## A big window frame (wood round paper).
+static func wood(margin: int = 30) -> StyleBox:
+	return skin("panel_wood", 40, maxi(margin, 34), maxi(int(margin * 0.8), 30))
+
+
+## A small frame for HUD pieces.
+static func wood_small(pad_x: int = 18, pad_y: int = 12) -> StyleBox:
+	return skin("panel_wood_s", 22, pad_x, pad_y)
+
+
+## Kraft paper with a stitched edge, like a seed packet (section headers, cards, toasts).
+static func kraft(light := false, pad_x: int = 14, pad_y: int = 8) -> StyleBox:
+	return skin("kraft_light" if light else "kraft", 16, pad_x, pad_y)
+
+
 static func panel(radius: int = 22, margin: int = 16) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", box(CREAM, BROWN, radius, 4, true, margin))
+	p.add_theme_stylebox_override("panel", wood(margin) if radius >= 24 else wood_small(maxi(margin, 18), 12))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
+
+
+## A little chalkboard tag, for prices.
+static func price_tag(text: String, size: int = 18) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", skin("chalk", 12, 12, 4, false))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := label(text, size, Color("f4f1e6"))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	p.add_child(l)
+	return p
+
+
+## A section heading on a strip of kraft paper.
+static func heading(text: String, size: int = 20, icon_name: String = "") -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", kraft(false, 16, 6))
+	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	p.add_child(h)
+	if icon_name != "":
+		h.add_child(icon(icon_name, size + 8))
+	h.add_child(label(text, size, DARK))
+	return p
+
+
+## A striped shop awning across the top of a window.
+static func awning(height: int = 46) -> TextureRect:
+	var t := TextureRect.new()
+	var path := "res://ui/skin/awning.png"
+	if ResourceLoader.exists(path):
+		t.texture = load(path)
+	t.stretch_mode = TextureRect.STRETCH_TILE
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.custom_minimum_size = Vector2(0, height)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+
+## A small bounce when something appears (windows, cards).
+static func pop_in(c: Control, from := 0.9, time := 0.2) -> void:
+	var go := func() -> void:
+		c.pivot_offset = c.size * 0.5
+		c.scale = Vector2.ONE * from
+		c.modulate.a = 0.0
+		var tw := c.create_tween().set_parallel(true).set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		tw.tween_property(c, "scale", Vector2.ONE, time).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(c, "modulate:a", 1.0, time * 0.6)
+	if c.is_inside_tree():
+		go.call()
+	else:
+		c.ready.connect(func(): c.get_tree().process_frame.connect(go, CONNECT_ONE_SHOT), CONNECT_ONE_SHOT)
 
 
 static func label(text: String, size: int, color: Color = DARK, bold: bool = true) -> Label:
@@ -103,6 +193,14 @@ static func button(text: String, style: String = "green", size: int = 22, icon_n
 		b.add_theme_color_override(c, fg)
 	b.add_theme_color_override("font_disabled_color", Color("a89a86"))
 	b.pressed.connect(func(): Sfx.play("click", -3.0))
+	# A little squish when pressed.
+	b.resized.connect(func(): b.pivot_offset = b.size * 0.5)
+	b.button_down.connect(func():
+		if b.is_inside_tree() and not b.disabled:
+			b.create_tween().tween_property(b, "scale", Vector2(1.05, 0.9), 0.06))
+	b.button_up.connect(func():
+		if b.is_inside_tree():
+			b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.16).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT))
 	b.mouse_entered.connect(func():
 		if not b.disabled:
 			Sfx.play("hover", -10.0, 0.04, 60))
@@ -132,22 +230,30 @@ static func modal(title: String, width: int) -> Array:
 	center.anchor_bottom = 1.0
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(center)
-	var win := panel(26, 30)
+	var win := PanelContainer.new()
+	win.add_theme_stylebox_override("panel", wood(30))
+	win.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	win.custom_minimum_size = Vector2(width, 0)
 	center.add_child(win)
 	var body := VBoxContainer.new()
 	body.add_theme_constant_override("separation", 12)
 	win.add_child(body)
-	var ribbon := PanelContainer.new()
-	var rs := box(Color("f0a529"), BROWN, 18, 4, true, 26)
-	ribbon.add_theme_stylebox_override("panel", rs)
-	ribbon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	var rl := label(title, 30, Color.WHITE)
-	rl.add_theme_color_override("font_outline_color", Color("b5571a"))
-	rl.add_theme_constant_override("outline_size", 6)
-	ribbon.add_child(rl)
-	body.add_child(ribbon)
+	body.add_child(title_sign(title))
+	pop_in(win)
 	return [root, body]
+
+
+## A wooden sign with the window's title on it.
+static func title_sign(title: String, size: int = 30) -> PanelContainer:
+	var sign := PanelContainer.new()
+	sign.add_theme_stylebox_override("panel", skin("sign", 30, 34, 8, false))
+	sign.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	sign.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rl := label(title, size, Color("fff3dc"))
+	rl.add_theme_color_override("font_outline_color", Color("5a3218"))
+	rl.add_theme_constant_override("outline_size", 7)
+	sign.add_child(rl)
+	return sign
 
 
 static func meter(value: float, max_value: float, w: int = 220, fill: Color = Color("6fa8c8")) -> ProgressBar:

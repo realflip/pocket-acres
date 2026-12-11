@@ -106,9 +106,9 @@ func _box(bg: Color, border: Color, radius: int, bw: int = 4, shadow: bool = tru
 	return s
 
 
-func _panel(radius: int = 22) -> PanelContainer:
+func _panel(_radius: int = 22) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", _box(CREAM, BROWN, radius))
+	p.add_theme_stylebox_override("panel", UiKit.wood_small())
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return p
 
@@ -156,11 +156,16 @@ func _build_clock(root: Control) -> void:
 	var fp := _panel(16)
 	fp.position = Vector2(250, 30)
 	root.add_child(fp)
+	# Sit just right of the clock, whatever its width.
+	p.resized.connect(func(): fp.position = Vector2(p.position.x + p.size.x + 8, p.position.y + 4))
 	attach_tip(fp, func():
 		var names: Array[String] = []
 		for w in Game.forecast():
 			names.append(Game.WEATHER_NAMES.get(w, w))
-		return ["Forecast", "Tomorrow: %s. Then %s, then %s." % names, "Rain waters your crops for you (not in the greenhouse)."])
+		var extra := ""
+		if Game.has_village() and Game.days_to_festival() >= 0:
+			extra = "  %s: %s." % [Game.festival().name, "today" if Game.days_to_festival() == 0 else "in %d day%s" % [Game.days_to_festival(), "" if Game.days_to_festival() == 1 else "s"]]
+		return ["Forecast", "Tomorrow: %s. Then %s, then %s." % names, "Rain waters your crops for you (not in the greenhouse)." + extra])
 	var fv := VBoxContainer.new()
 	fv.add_theme_constant_override("separation", 0)
 	fp.add_child(fv)
@@ -170,39 +175,63 @@ func _build_clock(root: Control) -> void:
 	fv.add_child(_forecast_row)
 
 
+var _strip: HBoxContainer
+var _bag_panel: PanelContainer
+var _bag_until := 0.0
+var _strip_hover := false
+var _coins_shown := -1.0
+
+
+## Top right: one slim strip with coins and energy. What you carry shows just below it for a
+## few seconds when it changes, or while you hover the strip.
 func _build_status(root: Control) -> void:
 	var col := VBoxContainer.new()
 	col.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	col.offset_left = -310
+	col.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	col.offset_left = -28
 	col.offset_right = -28
-	col.offset_top = 28
-	col.custom_minimum_size = Vector2(282, 0)
-	col.add_theme_constant_override("separation", 14)
+	col.offset_top = 24
+	col.alignment = BoxContainer.ALIGNMENT_BEGIN
+	col.add_theme_constant_override("separation", 8)
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(col)
 
-	var cp := _panel(40)
-	cp.size_flags_horizontal = Control.SIZE_SHRINK_END
-	col.add_child(cp)
-	attach_tip(cp, func(): return ["Coins", "Earn coins by driving your harvest to the village market.", "You have %s" % _fmt(Game.coins)])
-	var ch := HBoxContainer.new()
-	ch.add_theme_constant_override("separation", 10)
-	cp.add_child(ch)
-	ch.add_child(_icon("coin", 44))
-	coin_label = _label("500", 30)
-	ch.add_child(coin_label)
-
-	var ep := _panel(32)
-	col.add_child(ep)
-	attach_tip(ep, func(): return ["Energy", "Tools use energy. Sleep to fill it back up.", "Hoe 2 · Watering can 1 · Harvesting is free"])
+	var sp := _panel()
+	sp.size_flags_horizontal = Control.SIZE_SHRINK_END
+	col.add_child(sp)
+	sp.mouse_filter = Control.MOUSE_FILTER_PASS
+	sp.mouse_entered.connect(func():
+		_strip_hover = true
+		_show_bag(0.0))
+	sp.mouse_exited.connect(func():
+		_strip_hover = false
+		_show_bag(0.6))
+	_strip = HBoxContainer.new()
+	_strip.add_theme_constant_override("separation", 10)
+	sp.add_child(_strip)
+	var coins := HBoxContainer.new()
+	coins.add_theme_constant_override("separation", 6)
+	coins.add_child(_icon("coin", 38))
+	coin_label = _label("500", 28)
+	coin_label.custom_minimum_size.x = 96
+	coins.add_child(coin_label)
+	_strip.add_child(coins)
+	attach_tip(coins, func(): return ["Coins", "Earn coins by driving your harvest to the village market.", "You have %s" % _fmt(Game.coins)])
+	var sep := ColorRect.new()
+	sep.color = Color("d8bd95")
+	sep.custom_minimum_size = Vector2(2, 34)
+	sep.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_strip.add_child(sep)
 	var eh := HBoxContainer.new()
-	eh.add_theme_constant_override("separation", 10)
-	ep.add_child(eh)
-	eh.add_child(_icon("bolt", 36))
+	eh.add_theme_constant_override("separation", 6)
+	_strip.add_child(eh)
+	attach_tip(eh, func(): return ["Energy", "Tools use energy. Sleep to fill it back up, or eat a meal.", "Hoe 2 · Watering can 1 · Harvesting is free"])
+	eh.add_child(_icon("bolt", 32))
 	energy_bar = ProgressBar.new()
 	energy_bar.show_percentage = false
-	energy_bar.custom_minimum_size = Vector2(150, 20)
+	energy_bar.custom_minimum_size = Vector2(120, 18)
 	energy_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	energy_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var bg := _box(Color("ecdcc4"), BROWN, 10, 3, false)
 	bg.content_margin_top = 0
 	bg.content_margin_bottom = 0
@@ -210,15 +239,34 @@ func _build_status(root: Control) -> void:
 	energy_bar.add_theme_stylebox_override("background", bg)
 	energy_bar.add_theme_stylebox_override("fill", fill)
 	eh.add_child(energy_bar)
-	energy_label = _label("100", 22)
+	energy_label = _label("100", 21)
+	energy_label.custom_minimum_size.x = 40
 	eh.add_child(energy_label)
 
-	var bp := _panel(22)
+	var bp := PanelContainer.new()
+	bp.add_theme_stylebox_override("panel", UiKit.kraft(true, 16, 10))
+	bp.size_flags_horizontal = Control.SIZE_SHRINK_END
+	bp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bp.modulate.a = 0.0
 	col.add_child(bp)
-	attach_tip(bp, func(): return ["Carrying & truck", "What you're carrying, and how full the farm truck is. By hand you can carry %d things, but only one heavy thing (hay, pumpkin, melon) at a time, and walking with it tires you. The wheelbarrow (Q or click it) carries %d, heavy things included." % [Game.HAND_CAPACITY, Game.barrow_capacity()], "%s: %d/%d  ·  Truck: %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity(), Game.cargo_used(), Game.truck_capacity]])
+	_bag_panel = bp
 	basket_box = VBoxContainer.new()
 	basket_box.add_theme_constant_override("separation", 4)
 	bp.add_child(basket_box)
+
+
+## Show what you carry for a moment (secs = 0: while hovering).
+func _show_bag(secs: float) -> void:
+	if _bag_panel == null:
+		return
+	_bag_until = maxf(_bag_until, Time.get_ticks_msec() / 1000.0 + secs)
+
+
+func _tick_bag() -> void:
+	if _bag_panel == null:
+		return
+	var want := 1.0 if (_strip_hover or Time.get_ticks_msec() / 1000.0 < _bag_until) else 0.0
+	_bag_panel.modulate.a = move_toward(_bag_panel.modulate.a, want, get_process_delta_time() * 5.0)
 
 
 func _build_gear(root: Control) -> void:
@@ -240,7 +288,19 @@ func _build_gear(root: Control) -> void:
 	g.mouse_entered.connect(func(): create_tween().tween_property(g, "scale", Vector2(1.08, 1.08), 0.08))
 	g.mouse_exited.connect(func(): create_tween().tween_property(g, "scale", Vector2.ONE, 0.08))
 	attach_tip(g, func(): return ["Settings", "Volume, fullscreen, touch controls, and save & quit.", "Esc"])
-	root.add_child(g)
+	if _strip:
+		g.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		g.offset_left = 0
+		g.offset_right = 0
+		g.offset_top = 0
+		g.offset_bottom = 0
+		g.custom_minimum_size = Vector2(44, 44)
+		g.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		g.pivot_offset = Vector2(22, 22)
+		_strip.add_child(g)
+		_strip.move_child(g, 0)
+	else:
+		root.add_child(g)
 	var b := TextureButton.new()
 	b.texture_normal = load("res://ui/icons/build_button.png")
 	b.ignore_texture_size = true
@@ -408,7 +468,49 @@ func _build_prompt(root: Control) -> void:
 	h.add_child(prompt_label)
 
 
+var _postcards: VBoxContainer
+
+
+## Bigger news (a neighbour's request, a festival) arrives as a postcard, top centre.
+func show_postcard(title: String, text: String, icon: String = "heart") -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiKit.skin("postcard", 44, 30, 22, false))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.custom_minimum_size.x = 480
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	if ResourceLoader.exists("res://ui/icons/%s.png" % icon):
+		var ic := _icon(icon, 52)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ic)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	h.add_child(v)
+	v.add_child(_label(title, 24, Color("b5571a")))
+	var tl := _label(text, 19, DARK, false)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tl.custom_minimum_size.x = 360
+	v.add_child(tl)
+	_postcards.add_child(p)
+	Sfx.play("pickup", -6.0)
+	UiKit.pop_in(p, 0.8, 0.25)
+	var tw := create_tween()
+	tw.tween_interval(4.5)
+	tw.tween_property(p, "modulate:a", 0.0, 0.5)
+	tw.tween_callback(p.queue_free)
+	while _postcards.get_child_count() > 2:
+		_postcards.get_child(0).free()
+
+
 func _build_toasts(root: Control) -> void:
+	_postcards = VBoxContainer.new()
+	_postcards.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_postcards.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_postcards.offset_top = 120
+	_postcards.add_theme_constant_override("separation", 10)
+	_postcards.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_postcards)
 	toast_box = VBoxContainer.new()
 	toast_box.position = Vector2(28, 430)
 	toast_box.add_theme_constant_override("separation", 8)
@@ -451,7 +553,12 @@ func _update_forecast() -> void:
 		var ic := _icon({"sunny": "sun", "cloudy": "cloudy", "rain": "rain", "storm": "storm", "snow": "snow"}.get(f[k], "sun"), 34)
 		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		cell.add_child(ic)
-		var l := _label(["Tmrw", "Day %d" % Game.day_of_season(Game.day + 2), "Day %d" % Game.day_of_season(Game.day + 3)][k], 13, BROWN, false)
+		var fest := Game.has_village() and Game.day_of_season(Game.day + 1 + k) == Game.festival_day()
+		if fest:
+			var star := _icon("heart", 16)
+			star.position = Vector2(22, -4)
+			ic.add_child(star)
+		var l := _label("Festival" if fest else ["Tmrw", "Day %d" % Game.day_of_season(Game.day + 2), "Day %d" % Game.day_of_season(Game.day + 3)][k], 13, Color("c0392b") if fest else BROWN, fest)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cell.add_child(l)
 		_forecast_row.add_child(cell)
@@ -478,7 +585,18 @@ func _update_energy() -> void:
 
 
 func _update_coins() -> void:
-	coin_label.text = _fmt(Game.coins)
+	if _coins_shown < 0.0 or absf(Game.coins - _coins_shown) > 100000:
+		_coins_shown = Game.coins
+		coin_label.text = _fmt(Game.coins)
+		return
+	var tw := create_tween()
+	tw.tween_method(func(v: float):
+		_coins_shown = v
+		coin_label.text = _fmt(int(round(v))), _coins_shown, float(Game.coins), 0.6).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	coin_label.pivot_offset = coin_label.size * 0.5
+	var bump := create_tween()
+	bump.tween_property(coin_label, "scale", Vector2(1.15, 1.15), 0.08)
+	bump.tween_property(coin_label, "scale", Vector2.ONE, 0.2)
 
 
 var _slot_icons := []
@@ -510,18 +628,24 @@ func set_prompt(text: String, key: String = "E") -> void:
 func show_toast(text: String, icon: String) -> void:
 	if _is_problem(text):
 		Sfx.play("error", -6.0, 0.02, 300)
-	var p := _panel(30)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiKit.kraft(true, 14, 8))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 8)
 	p.add_child(h)
 	if ResourceLoader.exists("res://ui/icons/%s.png" % icon):
-		h.add_child(_icon(icon, 34))
-	h.add_child(_label(text, 24))
+		h.add_child(_icon(icon, 30))
+	var tl := _label(text, 20, Color("c0392b") if _is_problem(text) else DARK)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tl.custom_minimum_size.x = mini(520, 12 * text.length())
+	h.add_child(tl)
 	toast_box.add_child(p)
 	p.modulate.a = 0.0
+	p.position.x = -30
 	var tw := create_tween()
 	tw.tween_property(p, "modulate:a", 1.0, 0.15)
-	tw.tween_interval(1.8)
+	tw.tween_interval(1.6 + minf(1.6, text.length() / 40.0))
 	tw.tween_property(p, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(p.queue_free)
 	while toast_box.get_child_count() > 4:
@@ -573,10 +697,32 @@ func _build_chores(root: Control) -> void:
 	p.add_child(chores_box)
 
 
+var chores_open := true
+
+
 func _update_chores() -> void:
 	for c in chores_box.get_children():
 		c.queue_free()
-	chores_box.add_child(_label("TODAY'S CHORES", 17, Color("a0714a")))
+	var done_n := 0
+	for c in Game.chores:
+		if c.progress >= c.target:
+			done_n += 1
+	# Click the header to fold the card away.
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 8)
+	head.mouse_filter = Control.MOUSE_FILTER_STOP
+	head.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	head.add_child(_label(("▾ " if chores_open else "▸ ") + "TODAY'S CHORES", 17, Color("a0714a")))
+	head.add_child(_label("%d/%d" % [done_n, Game.chores.size()], 17, UiKit.GREEN_DARK if done_n == Game.chores.size() else Color("a0714a")))
+	head.gui_input.connect(func(e: InputEvent):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			chores_open = not chores_open
+			Sfx.play("click", -6.0)
+			_update_chores.call_deferred())
+	chores_box.add_child(head)
+	(chores_box.get_parent() as Control).custom_minimum_size.x = 360 if chores_open else 0
+	if not chores_open:
+		return
 	for c in Game.chores:
 		var done: bool = c.progress >= c.target
 		var row := HBoxContainer.new()
@@ -600,6 +746,7 @@ func _update_chores() -> void:
 
 
 func _update_basket() -> void:
+	_show_bag(3.0)
 	for c in basket_box.get_children():
 		c.queue_free()
 	var row := HBoxContainer.new()
@@ -661,12 +808,7 @@ func is_modal_open() -> bool:
 # ---------- tooltips ----------
 func _build_tooltip(root: Control) -> void:
 	tip = PanelContainer.new()
-	var st := _box(Color("fffaf0"), BROWN, 16, 3)
-	st.content_margin_left = 14
-	st.content_margin_right = 14
-	st.content_margin_top = 10
-	st.content_margin_bottom = 10
-	tip.add_theme_stylebox_override("panel", st)
+	tip.add_theme_stylebox_override("panel", UiKit.kraft(true, 18, 12))
 	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	tip.visible = false
 	var v := VBoxContainer.new()
@@ -731,6 +873,7 @@ func _place_tip() -> void:
 
 
 func _process(_delta: float) -> void:
+	_tick_bag()
 	# Keep live numbers (counts, coins) fresh while hovering.
 	if tip and tip.visible and _tip_owner and is_instance_valid(_tip_owner):
 		_fill_tip()

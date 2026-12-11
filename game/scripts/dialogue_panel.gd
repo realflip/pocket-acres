@@ -18,16 +18,17 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UiKit.box(UiKit.CREAM, UiKit.BROWN, 24, 4, true, 24))
+	box.add_theme_stylebox_override("panel", UiKit.wood(30))
 	box.anchor_left = 0.5
 	box.anchor_right = 0.5
 	box.anchor_top = 1.0
 	box.anchor_bottom = 1.0
 	box.offset_left = -560
 	box.offset_right = 560
-	box.offset_top = -250
+	box.offset_top = -262
 	box.offset_bottom = -30
 	add_child(box)
+	UiKit.pop_in(box, 0.94, 0.18)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 22)
 	box.add_child(h)
@@ -40,10 +41,7 @@ func _ready() -> void:
 	h.add_child(v)
 	var top := HBoxContainer.new()
 	top.add_theme_constant_override("separation", 12)
-	var tag := PanelContainer.new()
-	tag.add_theme_stylebox_override("panel", UiKit.box(UiKit.BROWN, UiKit.BROWN, 12, 0, false, 14))
-	tag.add_child(UiKit.label(speaker, 24, UiKit.CREAM))
-	top.add_child(tag)
+	top.add_child(UiKit.title_sign(speaker, 24))
 	_hearts_row = HBoxContainer.new()
 	for i in 5:
 		_hearts_row.add_child(UiKit.icon("heart" if i < hearts else "box", 24))

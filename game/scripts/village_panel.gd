@@ -28,7 +28,7 @@ func _clear() -> void:
 func _refresh() -> void:
 	_clear()
 	_festival_box()
-	_body.add_child(UiKit.label("Requests from the village", 22))
+	_body.add_child(UiKit.heading("Requests from the village", 20, "heart"))
 	for id in Game.VILLAGERS:
 		_body.add_child(_villager_row(id))
 	var close := UiKit.button("Close", "tan", 24)
@@ -89,7 +89,7 @@ func _villager_row(id: String) -> Control:
 func _festival_box() -> void:
 	var f: Dictionary = Game.festival()
 	var box := PanelContainer.new()
-	box.add_theme_stylebox_override("panel", UiKit.box(Color("fff3d6"), Color("e0a84a"), 16, 3, false, 14))
+	box.add_theme_stylebox_override("panel", UiKit.kraft(true, 22, 16))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 6)
 	box.add_child(v)
