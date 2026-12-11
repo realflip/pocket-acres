@@ -16,3 +16,5 @@ renders/raw_*.png
 builds/
 
 renders/devlog/
+# Scratch renders (files starting with _) in any renders folder
+renders/**/_*.png
