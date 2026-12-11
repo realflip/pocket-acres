@@ -2034,6 +2034,11 @@ func _xray_buildings(delta: float) -> void:
 	if world.house_node:
 		nodes.append(world.house_node)
 	var gh: Dictionary = Game.done_piece("greenhouse")
+	var foot := {} # node -> footprint tiles (standing on it isn't being behind it)
+	for p in Game.layout.get("pieces", []):
+		var pn = world._piece_nodes.get(int(p.id))
+		if pn:
+			foot[pn] = world.piece_tiles(p)
 	for n in nodes:
 		if n == null or not is_instance_valid(n) or not n.is_inside_tree():
 			continue
@@ -2060,8 +2065,11 @@ func _xray_buildings(delta: float) -> void:
 			rect = rect.expand(camera.unproject_position(aabb.get_endpoint(i)))
 		var depth := (aabb.get_center() - cam_pos).dot(fwd)
 		var hides := false
+		var tiles: Array = foot.get(n, [])
 		for t in targets:
-			if aabb.grow(0.05).has_point(t):
+			if not tiles.is_empty() and Game.world_tile(t) in tiles:
+				continue
+			if tiles.is_empty() and Rect2(aabb.position.x + 0.3, aabb.position.z + 0.3, aabb.size.x - 0.6, aabb.size.z - 0.6).has_point(Vector2(t.x, t.z)):
 				continue
 			if rect.has_point(camera.unproject_position(t)) and (t - cam_pos).dot(fwd) > depth:
 				hides = true
@@ -2069,9 +2077,55 @@ func _xray_buildings(delta: float) -> void:
 		var a: float = move_toward(float(n.get_meta("xr_a")), 0.7 if hides else 0.0, delta * 3.0)
 		if a != float(n.get_meta("xr_a")):
 			n.set_meta("xr_a", a)
-			for g in n.get_meta("xr_geo"):
-				if is_instance_valid(g):
-					(g as GeometryInstance3D).transparency = a
+			_xray_set(n, a)
+
+
+## Fade a building: its materials swap for see-through copies while it's faded, and go
+## back to the originals when it's solid again.
+func _xray_set(n: Node3D, a: float) -> void:
+	if a > 0.0 and not n.has_meta("xr_mats"):
+		var saved: Array = [] # [mesh instance, surface, original override]
+		var fades: Array = []
+		for g in n.get_meta("xr_geo"):
+			var mi := g as MeshInstance3D
+			if mi == null or not is_instance_valid(mi) or mi.mesh == null:
+				continue
+			if mi.material_override != null:
+				# One material for the whole mesh (most farm pieces): swap that.
+				var bo := mi.material_override as BaseMaterial3D
+				if bo == null:
+					continue
+				saved.append([mi, -1, bo])
+				var mo := bo.duplicate() as BaseMaterial3D
+				mo.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mi.material_override = mo
+				fades.append(mo)
+				continue
+			for si in mi.mesh.get_surface_count():
+				var base := mi.get_active_material(si) as BaseMaterial3D
+				if base == null:
+					continue
+				saved.append([mi, si, mi.get_surface_override_material(si)])
+				var m := base.duplicate() as BaseMaterial3D
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mi.set_surface_override_material(si, m)
+				fades.append(m)
+		n.set_meta("xr_mats", saved)
+		n.set_meta("xr_fades", fades)
+	if n.has_meta("xr_fades"):
+		for m in n.get_meta("xr_fades"):
+			var c: Color = m.albedo_color
+			c.a = 1.0 - a
+			m.albedo_color = c
+	if a <= 0.0 and n.has_meta("xr_mats"):
+		for e in n.get_meta("xr_mats"):
+			if is_instance_valid(e[0]):
+				if int(e[1]) < 0:
+					(e[0] as MeshInstance3D).material_override = e[2]
+				else:
+					(e[0] as MeshInstance3D).set_surface_override_material(e[1], e[2])
+		n.remove_meta("xr_mats")
+		n.remove_meta("xr_fades")
 
 
 func _greenhouse_see_through() -> void:

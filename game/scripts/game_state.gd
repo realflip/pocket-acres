@@ -777,6 +777,14 @@ static func is_carried_item(id: String) -> bool:
 	return not id.begins_with("seed_") and not id in MATERIALS and not id in PLACEABLES and not MEALS.has(id)
 
 
+## How many of this you can pick up right now (by hand, heavy things one at a time).
+func carry_limit(id: String) -> int:
+	var n := carry_room()
+	if id in HEAVY and not barrow.held:
+		n = mini(n, maxi(0, HAND_HEAVY - heavy_carried()))
+	return n
+
+
 func carry_room() -> int:
 	return maxi(0, carry_capacity() - carried_count())
 
@@ -1368,7 +1376,7 @@ func unload_cargo(id: String, n: int) -> int:
 	if why != "":
 		toast.emit(why, "wheelbarrow")
 		return 0
-	n = mini(n, carry_room())
+	n = mini(n, carry_limit(id))
 	cargo[id] = cargo_count(id) - n
 	if cargo[id] == 0:
 		cargo.erase(id)
@@ -2267,7 +2275,7 @@ func take_from_shed(id: String, n: int) -> int:
 	if why != "":
 		toast.emit(why, "wheelbarrow")
 		return 0
-	n = mini(n, carry_room())
+	n = mini(n, carry_limit(id))
 	if n <= 0:
 		return 0
 	shed[id] = shed_count(id) - n

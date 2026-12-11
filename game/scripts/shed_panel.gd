@@ -80,6 +80,10 @@ func _spacer(w: int, child: Control) -> Control:
 	return child
 
 
+## How many to store / take, per item (the - n + stepper).
+var _amt := {}
+
+
 func _refresh() -> void:
 	if not is_inside_tree():
 		return
@@ -102,14 +106,39 @@ func _refresh() -> void:
 		row.add_child(name_box)
 		row.add_child(_spacer(100, UiKit.label(str(have), 26)))
 		row.add_child(_spacer(80, UiKit.label(str(stored), 26)))
-		var put := UiKit.button("Store all", "green", 18)
+		# How many: - n +, then Store or Take that many.
+		var most := maxi(have, stored)
+		var amt := clampi(int(_amt.get(id, 1)), 1, maxi(1, most))
+		_amt[id] = amt
+		var minus := UiKit.button("-", "tan", 20)
+		minus.custom_minimum_size = Vector2(40, 40)
+		minus.disabled = amt <= 1
+		minus.pressed.connect(func():
+			_amt[id] = maxi(1, int(_amt.get(id, 1)) - 1)
+			_refresh())
+		row.add_child(minus)
+		buttons["minus:" + id] = minus
+		var n_lbl := UiKit.label(str(amt), 24)
+		n_lbl.custom_minimum_size.x = 36
+		n_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(n_lbl)
+		var plus := UiKit.button("+", "tan", 20)
+		plus.custom_minimum_size = Vector2(40, 40)
+		plus.disabled = amt >= most
+		plus.pressed.connect(func():
+			_amt[id] = mini(most, int(_amt.get(id, 1)) + 1)
+			_refresh())
+		row.add_child(plus)
+		buttons["plus:" + id] = plus
+		var put := UiKit.button("Store", "green", 18)
 		put.disabled = have == 0 or room <= 0
-		put.pressed.connect(func(): _store(id))
+		put.pressed.connect(func(): _store(id, mini(amt, have)))
 		row.add_child(put)
+		buttons["store:" + id] = put
 		buttons["store_all:" + id] = put
 		var take := UiKit.button("Take", "tan", 18)
 		take.disabled = stored == 0
-		take.pressed.connect(func(): _take(id))
+		take.pressed.connect(func(): _take(id, mini(amt, stored)))
 		row.add_child(take)
 		buttons["take:" + id] = take
 		_rows.add_child(row)
@@ -144,16 +173,19 @@ func _refresh() -> void:
 	_foot_note.text = "  ·  ".join(notes)
 
 
-func _store(id: String) -> void:
-	var want := Game.count(id)
+func _store(id: String, want := -1) -> void:
+	if want < 0:
+		want = Game.count(id)
 	var n := Game.store_in_shed(id, want)
 	if n < want:
 		Game.toast.emit("The shed is full!", "shed")
 	_refresh()
 
 
-func _take(id: String) -> void:
-	Game.take_from_shed(id, Game.shed_count(id))
+func _take(id: String, want := -1) -> void:
+	if want < 0:
+		want = Game.shed_count(id)
+	Game.take_from_shed(id, want)
 	_refresh()
 
 

@@ -5,6 +5,7 @@ signal settings_pressed
 signal build_pressed
 signal journal_pressed
 var _build_btn: TextureButton
+var _journal_btn: TextureButton
 ## On-screen display: day/time, energy, coins, hotbar, action prompt, toasts, sleep fade.
 
 const CREAM := Color("fff7e8")
@@ -280,6 +281,10 @@ func _build_gear(root: Control) -> void:
 	j.mouse_exited.connect(func(): create_tween().tween_property(j, "scale", Vector2.ONE, 0.08))
 	attach_tip(j, func(): return ["Journal", "Hana's request, and your shipping log: everything you've sold, and milestones that pay a bonus.", "J"])
 	root.add_child(j)
+	_journal_btn = j
+
+
+var _tool_group: Control
 
 
 func show_build_button(on: bool) -> void:
@@ -303,9 +308,34 @@ func _build_hotbar(root: Control) -> void:
 	item_name_label.add_theme_constant_override("outline_size", 10)
 	wrap.add_child(item_name_label)
 
+	# The hotbar row: journal and build buttons grouped at its left, then the slots.
+	var bar := HBoxContainer.new()
+	bar.alignment = BoxContainer.ALIGNMENT_CENTER
+	bar.add_theme_constant_override("separation", 12)
+	bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wrap.add_child(bar)
+	var side := _panel(26)
+	side.mouse_filter = Control.MOUSE_FILTER_STOP
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 8)
+	side.add_child(sh)
+	for btn in [_journal_btn, _build_btn]:
+		if btn == null:
+			continue
+		btn.get_parent().remove_child(btn)
+		btn.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		btn.offset_left = 0
+		btn.offset_right = 0
+		btn.offset_top = 0
+		btn.offset_bottom = 0
+		btn.custom_minimum_size = Vector2(68, 68)
+		btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		sh.add_child(btn)
+	_tool_group = side
+	bar.add_child(side)
 	var p := _panel(26)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP # gaps between slots don't click through either
-	wrap.add_child(p)
+	bar.add_child(p)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)

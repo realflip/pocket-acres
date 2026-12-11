@@ -831,9 +831,18 @@ func _run_build() -> void:
 		await _frames(5)
 		await _shot("b12_shed_panel")
 		_log("stored: turnip=%d egg=%d used=%d/%d carrying=%d" % [Game.shed_count("turnip"), Game.shed_count("egg"), Game.shed_used(), Game.shed_capacity(), Game.carried_count()])
+		sp.buttons["plus:egg"].pressed.emit()
+		await _frames(3)
 		sp.buttons["take:egg"].pressed.emit()
 		await _frames(3)
-		_log("took eggs back: carrying egg=%d shed egg=%d" % [Game.count("egg"), Game.shed_count("egg")])
+		_log("took 2 eggs back (stepper): carrying egg=%d shed egg=%d" % [Game.count("egg"), Game.shed_count("egg")])
+		# Hay by hand: one at a time, even from the shed.
+		Game.shed["hay"] = 4
+		var hay0 := Game.count("hay")
+		Game.take_from_shed("hay", 4)
+		_log("hay from the shed by hand: took %d (barrow held=%s)" % [Game.count("hay") - hay0, Game.barrow.held])
+		Game.store_in_shed("hay", Game.count("hay") - hay0)
+		Game.shed.erase("hay")
 		sp.buttons["upgrade"].pressed.emit()
 		await _frames(120)
 		_log("upgraded: level=%d cap=%d lumber=%d stone=%d" % [Game.shed_level, Game.shed_capacity(), Game.count("lumber"), Game.count("stone")])
@@ -2311,6 +2320,19 @@ func _test_ambience() -> void:
 	await _frames(5)
 	_log("births: %s" % [births])
 	Game.minutes = m0
+	# Hay from the truck by hand: one at a time.
+	var held0: bool = Game.barrow.held
+	Game.barrow.held = false
+	var hay_before := Game.count("hay")
+	for id in Game.HEAVY:
+		Game.inventory.erase(id)
+	Game.cargo["hay"] = 5
+	var got := Game.unload_cargo("hay", 5)
+	var got2 := Game.unload_cargo("hay", 5)
+	_log("hay from the truck by hand: took %d, then %d more (left in truck %d)" % [got, got2, Game.cargo_count("hay")])
+	Game.cargo.erase("hay")
+	Game.inventory["hay"] = hay_before
+	Game.barrow.held = held0
 	# Buildings fade when they hide a feeder you're at.
 	var faded := []
 	for h in main.herds:
@@ -2323,6 +2345,17 @@ func _test_ambience() -> void:
 			faded.append("%s:%.2f" % [h.pen_key, mx])
 	_log("x-ray at each feeder (max building fade): %s" % [faded])
 	await _shot("d_xray_feeder")
+	# Standing right behind the barn (as the camera sees it): the barn fades.
+	var bp: Dictionary = Game.done_piece("barn")
+	if not bp.is_empty():
+		var fwd: Vector3 = -main.camera.global_transform.basis.z
+		var flat := Vector3(fwd.x, 0, fwd.z).normalized()
+		main.camera.target = main.player
+		main.player.global_position = main.world.piece_center(bp) + flat * 1.9 + Vector3(0, 0.05, 0)
+		await _frames(45)
+		var bn = main.world._piece_nodes[int(bp.id)]
+		_log("behind the barn: fade=%.2f see-through materials=%d" % [float(bn.get_meta("xr_a", 0.0)), (bn.get_meta("xr_fades", []) as Array).size()])
+		await _shot("d_xray_behind_barn")
 	# Feeding cadence: hens every 3 nights, big animals every 2.
 	for k in Game.pen_keys():
 		Game.pen(k).hay = Game.herd(k).size()
