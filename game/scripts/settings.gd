@@ -18,6 +18,20 @@ var game_speed := 1.0
 var crop_bars := true
 ## The miniature look: a soft blur near the top and bottom of the screen.
 var miniature := true
+## Graphics: "auto" (full effects on PC, light on phones), "high" or "low".
+const GRAPHICS := ["auto", "high", "low"]
+var graphics := "auto"
+
+
+## Full lighting effects (ambient occlusion, bounce light, soft shadows, haze)? They need the
+## Forward+ renderer, which PCs get; phones run the lighter Mobile renderer.
+func high_graphics() -> bool:
+	for x in OS.get_cmdline_user_args():
+		if x == "--look=old":
+			return false
+	if graphics == "low":
+		return false
+	return RenderingServer.get_current_rendering_method() == "forward_plus"
 
 
 func _enter_tree() -> void:
@@ -44,6 +58,9 @@ func _load() -> void:
 	game_speed = float(c.get_value("game", "speed", game_speed))
 	crop_bars = bool(c.get_value("game", "crop_bars", crop_bars))
 	miniature = bool(c.get_value("display", "miniature", miniature))
+	graphics = str(c.get_value("display", "graphics", graphics))
+	if not graphics in GRAPHICS:
+		graphics = "auto"
 
 
 func save() -> void:
@@ -57,6 +74,7 @@ func save() -> void:
 	c.set_value("game", "speed", game_speed)
 	c.set_value("game", "crop_bars", crop_bars)
 	c.set_value("display", "miniature", miniature)
+	c.set_value("display", "graphics", graphics)
 	c.save(PATH)
 
 

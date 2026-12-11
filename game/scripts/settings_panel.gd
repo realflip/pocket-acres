@@ -71,6 +71,17 @@ func _ready() -> void:
 		Sfx.play("select", -4.0))
 	mbr.add_child(mb)
 	buttons["miniature"] = mb
+	var gfx_row := _row(body, "sun", "Graphics")
+	var gfx_btn := UiKit.button(Settings.graphics.capitalize(), "tan", 19)
+	gfx_btn.custom_minimum_size = Vector2(96, 46)
+	gfx_btn.tooltip_text = "Auto: full lighting on PC, lighter on phones. Low helps slow computers"
+	gfx_btn.pressed.connect(func():
+		var i: int = (Settings.GRAPHICS.find(Settings.graphics) + 1) % Settings.GRAPHICS.size()
+		Settings.set_value("graphics", Settings.GRAPHICS[i])
+		gfx_btn.text = Settings.graphics.capitalize()
+		Sfx.play("select", -4.0))
+	gfx_row.add_child(gfx_btn)
+	buttons["graphics"] = gfx_btn
 
 	if in_game:
 		body.add_child(_section("Farm"))

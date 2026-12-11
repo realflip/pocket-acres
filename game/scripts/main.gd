@@ -1892,7 +1892,58 @@ func _build_environment() -> void:
 	sun.shadow_blur = 1.5
 	sun.directional_shadow_max_distance = 45.0
 	add_child(sun)
+	_apply_graphics()
+	Settings.changed.connect(_apply_graphics)
 	_update_lighting()
+
+
+## The depth pass (PC): soft ambient occlusion where things meet, light bouncing between
+## surfaces, soft shadows that widen with distance, a light haze over the far land and a
+## gentle colour grade. Phones (Mobile renderer) and the Low setting keep the plain look.
+var _hi_look := false
+
+
+func _apply_graphics() -> void:
+	var hi := Settings.high_graphics()
+	env.ssao_enabled = hi
+	env.ssao_radius = 1.6
+	env.ssao_intensity = 3.6
+	env.ssao_power = 1.8
+	env.ssao_detail = 0.8
+	env.ssao_horizon = 0.04
+	env.ssao_sharpness = 0.98
+	env.ssao_light_affect = 0.45
+	env.ssao_ao_channel_affect = 0.0
+	env.ssil_enabled = hi
+	env.ssil_radius = 3.0
+	env.ssil_intensity = 0.9
+	env.ssil_sharpness = 0.98
+	env.ssil_normal_rejection = 1.0
+	# A warm haze over the far side of the land (the camera sits 40 units away).
+	env.fog_enabled = hi
+	env.fog_mode = Environment.FOG_MODE_DEPTH
+	env.fog_light_color = Color("f1e2c6")
+	env.fog_light_energy = 1.0
+	env.fog_density = 0.5
+	env.fog_depth_begin = 38.0
+	env.fog_depth_end = 80.0
+	env.fog_depth_curve = 1.6
+	env.fog_sky_affect = 0.0
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 1.0
+	env.adjustment_contrast = 1.1 if hi else 1.03
+	env.adjustment_saturation = 1.12 if hi else 1.05
+	env.glow_intensity = 0.35 if hi else 0.25
+	env.glow_bloom = 0.04 if hi else 0.0
+	# Soft shadows: a wider sun disc blurs shadow edges further from what casts them.
+	sun.light_angular_distance = 1.8 if hi else 0.0
+	_hi_look = hi
+	if sun:
+		_update_lighting()
+	sun.shadow_blur = 1.0 if hi else 1.5
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if hi else DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.shadow_normal_bias = 1.2
+	sun.shadow_bias = 0.03
 
 
 ## Sun colour/height/brightness follow the clock: morning -> noon -> golden hour -> night.
@@ -1927,8 +1978,11 @@ func _update_lighting() -> void:
 	sun.light_color = (a[1] as Color).lerp(b[1], t).lerp(Color("c9d2de"), grey)
 	sun.light_energy = lerpf(a[2], b[2], t) * lf + fl * 2.5
 	env.ambient_light_color = (a[3] as Color).lerp(b[3], t).lerp(Color("aab4c2"), grey)
+	if _hi_look:
+		# Cooler light in the shade, so the warm sun and the shadows separate shapes.
+		env.ambient_light_color = env.ambient_light_color.lerp(Color("bcd0f0"), 0.35)
 	env.ambient_light_energy = lerpf(a[4], b[4], t) * lerpf(1.0, 0.9, grey) + fl * 0.8
-	var elev := lerpf(a[5], b[5], t)
+	var elev := lerpf(a[5], b[5], t) * (0.78 if _hi_look else 1.0)
 	var dir := Vector3(1.0, -1.0, -0.35).normalized()
 	dir.y = -elev * 1.6
 	sun.look_at_from_position(Vector3.ZERO, dir.normalized(), Vector3.UP)
