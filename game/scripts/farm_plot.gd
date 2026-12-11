@@ -24,8 +24,8 @@ var gh_rows := 0
 ## More fields (blank farms): field k ≥ 1 is laid out from extra[k - 1].origin and its
 ## tiles' x starts at (k + 1) * GH. Field 0 uses origin / cols / rows with x from 0.
 var extra: Array = [] # [{origin, cols, rows}]
-var _mat_tilled: StandardMaterial3D
-var _mat_wet: StandardMaterial3D
+var _mat_tilled: Material
+var _mat_wet: Material
 var _soil_mesh: BoxMesh
 var _seed_mesh: SphereMesh
 var _models := {} # path -> PackedScene
@@ -34,8 +34,9 @@ var _models := {} # path -> PackedScene
 func _ready() -> void:
 	Settings.changed.connect(_on_settings)
 	_bars_shown = Settings.crop_bars
-	_mat_tilled = _mat(COL_TILLED)
-	_mat_wet = _mat(COL_WET)
+	FarmLook._build_table()
+	_mat_tilled = FarmLook.soil_mat(false)
+	_mat_wet = FarmLook.soil_mat(true)
 	_soil_mesh = BoxMesh.new()
 	_soil_mesh.size = Vector3(TILE * 0.9, 0.04, TILE * 0.9)
 	_seed_mesh = SphereMesh.new()

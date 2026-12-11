@@ -579,6 +579,7 @@ func save_game() -> void:
 
 
 func _process(delta: float) -> void:
+	_fit_haze()
 	_update_lighting()
 	if title_layer:
 		_title_t += delta
@@ -1901,6 +1902,17 @@ func _build_environment() -> void:
 ## surfaces, soft shadows that widen with distance, a light haze over the far land and a
 ## gentle colour grade. Phones (Mobile renderer) and the Low setting keep the plain look.
 var _hi_look := false
+
+
+## The haze starts beyond what's in view: further out when the camera zooms out, so a
+## wide view isn't washed out. (The camera sits 40 units from what it looks at.)
+func _fit_haze() -> void:
+	if not _hi_look or env == null or camera == null:
+		return
+	var z: float = camera.size
+	env.fog_depth_begin = 34.0 + z * 0.75
+	env.fog_depth_end = env.fog_depth_begin + 30.0 + z * 2.6
+	env.fog_density = clampf(0.55 - (z - 7.5) * 0.025, 0.3, 0.55)
 
 
 func _apply_graphics() -> void:

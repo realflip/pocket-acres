@@ -78,6 +78,87 @@ void fragment() {
 }
 """
 
+## Grass for the whole land: big patches of light and dark green, a fine speckle of blades,
+## a few dry tufts, and a little bump so it catches the light. Dirt paths are painted in from
+## a soft mask (a picture of where the roads are), so their edges are worn and uneven
+## instead of square.
+const GRASS_SHADER := """
+shader_type spatial;
+render_mode diffuse_burley;
+uniform vec3 color_a : source_color;
+uniform vec3 color_b : source_color;
+uniform vec3 path_a : source_color = vec3(0.70, 0.55, 0.36);
+uniform vec3 path_b : source_color = vec3(0.84, 0.70, 0.50);
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform sampler2D mask : filter_linear, repeat_disable;
+uniform vec4 mask_rect = vec4(-17.0, -17.0, 34.0, 34.0);
+uniform float mask_on = 0.0;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float h_at(vec2 p) {
+	return texture(noise, p * 1.9 + vec2(0.11, 0.53)).r * 0.6 + texture(noise, vec2(p.x * 7.0, p.y * 1.4) + vec2(0.7, 0.2)).r * 0.4;
+}
+void fragment() {
+	vec2 p = wpos.xz;
+	float big = texture(noise, p * 0.045).r;
+	float mid = texture(noise, p * 0.21 + vec2(0.31, 0.77)).r;
+	float fine = texture(noise, p * 1.9 + vec2(0.11, 0.53)).r;
+	float blade = texture(noise, vec2(p.x * 7.0, p.y * 1.4) + vec2(0.7, 0.2)).r;
+	vec3 col = mix(color_a, color_b, smoothstep(0.3, 0.72, big + (mid - 0.5) * 0.35));
+	col *= 0.9 + 0.19 * (fine * 0.6 + blade * 0.4);
+	// warm dry patches and a few darker clumps
+	col = mix(col, col * vec3(1.12, 1.06, 0.78), smoothstep(0.62, 0.8, mid) * 0.45);
+	col *= 1.0 - 0.14 * smoothstep(0.66, 0.8, fine);
+	// paths
+	float pathf = 0.0;
+	if (mask_on > 0.5) {
+		vec2 muv = (p - mask_rect.xy) / mask_rect.zw;
+		float m = texture(mask, muv).r;
+		float edge = m + (mid - 0.5) * 0.45 + (fine - 0.5) * 0.3;
+		pathf = smoothstep(0.42, 0.56, edge);
+		vec3 pc = mix(path_a, path_b, smoothstep(0.3, 0.7, fine)) * (0.9 + 0.18 * mid);
+		pc *= 1.0 - 0.25 * smoothstep(0.7, 0.85, texture(noise, p * 3.7).r); // pebbles
+		// trodden grass just outside the path
+		col = mix(col, col * vec3(1.06, 1.0, 0.8), smoothstep(0.2, 0.42, edge) * 0.5);
+		col = mix(col, pc, pathf);
+	}
+	ALBEDO = col;
+	ROUGHNESS = 0.92;
+	// a small bump from the blade pattern (less on paths)
+	float e = 0.02;
+	float hx = h_at(p + vec2(e, 0.0)) - h_at(p - vec2(e, 0.0));
+	float hz = h_at(p + vec2(0.0, e)) - h_at(p - vec2(0.0, e));
+	float k = mix(0.9, 0.3, pathf);
+	NORMAL_MAP = normalize(vec3(-hx * k * 6.0, -hz * k * 6.0, 1.0)) * 0.5 + 0.5;
+	NORMAL_MAP_DEPTH = 1.0;
+}
+"""
+
+## Tilled soil with furrows running across each tile; wet soil is darker and a little shiny.
+const SOIL_SHADER := """
+shader_type spatial;
+render_mode diffuse_burley;
+uniform vec3 color_a : source_color;
+uniform vec3 color_b : source_color;
+uniform sampler2D noise : filter_linear_mipmap, repeat_enable;
+uniform float wet = 0.0;
+uniform float period = 0.11;
+varying vec3 wpos;
+void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float n = texture(noise, wpos.xz * 1.6).r;
+	float d = texture(noise, wpos.xz * 6.0 + vec2(0.4, 0.2)).r;
+	float t = fract(wpos.z / period + (n - 0.5) * 0.35);
+	float ridge = sin(t * 6.2831853) * 0.5 + 0.5;
+	vec3 col = mix(color_a, color_b, ridge * 0.7 + (d - 0.5) * 0.4);
+	col *= 0.9 + 0.2 * n;
+	ALBEDO = col;
+	ROUGHNESS = mix(0.95, 0.55, wet);
+	float slope = cos(t * 6.2831853);
+	NORMAL_MAP = normalize(vec3(0.0, -slope * 0.9, 1.0)) * 0.5 + 0.5;
+}
+"""
+
 static var _cache := {}
 static var _noise_tex: NoiseTexture2D
 
@@ -147,7 +228,7 @@ static func _build_table() -> void:
 	soil.set_shader_parameter("color_high", Color("a8703f"))
 	soil.set_shader_parameter("noise", _noise())
 	_table = {
-		"M_Grass": _noise_mat("5aa83c", "8acb50", 0.05, 0.35, 0.72, {"detail": 0.35, "detail_scale": 0.9}),
+		"M_Grass": _grass_mat(),
 		"M_SoilSide": soil,
 		"M_WheatMass": _noise_mat("dea040", "f8d470", 0.35, 0.3, 0.7, {"detail": 0.5, "detail_scale": 2.5, "streaks": 0.25, "c": "f9e08a", "roughness_v": 0.8}),
 		"M_Path": _noise_mat("cfa66e", "e2c08c", 0.12, 0.3, 0.75, {"detail": 0.4, "detail_scale": 1.6, "roughness_v": 0.95}),
@@ -161,6 +242,30 @@ static func _build_table() -> void:
 		"M_Shingle": _stripe_mat("4f4844", "6b625b", 0.085, 1, true, 0.85),
 		"M_Deck": _stripe_mat("b58a5e", "c99f72", 0.1, 0, true, 0.8),
 	}
+
+
+static func _grass_mat() -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader(GRASS_SHADER)
+	m.set_shader_parameter("color_a", Color("5aa83c"))
+	m.set_shader_parameter("color_b", Color("8acb50"))
+	m.set_shader_parameter("noise", _noise())
+	return m
+
+
+## Tilled soil (furrows), dry or wet.
+static func soil_mat(wet: bool) -> ShaderMaterial:
+	var key := "soil_wet" if wet else "soil_dry"
+	if _cache.has(key):
+		return _cache[key]
+	var m := ShaderMaterial.new()
+	m.shader = _shader(SOIL_SHADER)
+	m.set_shader_parameter("color_a", Color("3a2010") if wet else Color("5e3720"))
+	m.set_shader_parameter("color_b", Color("5a3320") if wet else Color("8f5c38"))
+	m.set_shader_parameter("noise", _noise())
+	m.set_shader_parameter("wet", 1.0 if wet else 0.0)
+	_cache[key] = m
+	return m
 
 
 ## Walk the farm and swap matching materials.

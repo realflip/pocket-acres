@@ -34,6 +34,7 @@ var _decor_queued := false
 ## The fields for sale share a few materials so the seasons can recolour them in one go.
 var _parcel_mats := {}
 var _rice_nodes: Array = []
+var _crop_nodes: Array = [] # wheat and corn on the fields for sale
 const PARCEL_LOOK := {
 	"spring": {"verge": "6aa344", "soil": "8a5f3c", "bund": "8a6a44", "water": "7fb9b8", "rice": "7cc24e"},
 	"summer": {"verge": "5f9e3c", "soil": "8a5f3c", "bund": "8a6a44", "water": "7fb9b8", "rice": "5aa83a"},
@@ -159,25 +160,11 @@ func _add_parcel(pc: Dictionary) -> void:
 		# Rows of wheat over bare soil (the soil shows between the rows, and all winter).
 		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), _pmat("soil"))
 		var along_x: bool = pc.id % 2 == 0
-		var length := (w if along_x else h) - 0.5
-		var across := h if along_x else w
-		var n := int((across - 0.3) / 0.55)
-		var off := (across - n * 0.55) * 0.5
-		# Each row is a soft, rounded hedge of wheat (a capsule lying on its side).
-		var cap := CapsuleMesh.new()
-		cap.radius = 0.21
-		cap.height = length
-		cap.radial_segments = 10
-		cap.rings = 3
-		cap.material = FarmLook._table.get("M_WheatMass") # surface material, so seasons find it
-		for k in n:
-			var mi := MeshInstance3D.new()
-			mi.mesh = cap
-			var c := off + 0.275 + k * 0.55
-			mi.position = Vector3(w * 0.5, 0.2, c) if along_x else Vector3(c, 0.2, h * 0.5)
-			mi.rotation = Vector3(0, 0, PI / 2.0) if along_x else Vector3(PI / 2.0, 0, 0)
-			mi.scale = Vector3(1.15, 1.0, 1.0) if along_x else Vector3(1.0, 1.0, 1.15)
-			root.add_child(mi)
+		# Rows of full, tall wheat: clumps of stalks with ears, swaying.
+		var crop := CropFields.plant_rows("wheat", w, h, along_x, pc.id * 977, Settings.high_graphics())
+		crop.position.y = 0.04
+		root.add_child(crop)
+		_crop_nodes.append(crop)
 		# A couple of round bales left on the headland.
 		if pc.id % 3 != 1:
 			var hb := Node3D.new()
@@ -186,32 +173,12 @@ func _add_parcel(pc: Dictionary) -> void:
 			FarmPieces.hay_bale(hb, Vector3(0.35, 0, 0.35), 0.3)
 			FarmPieces.hay_bale(hb, Vector3(0.85, 0, 0.3), -0.2, 0.27)
 	else:
-		# Rice paddy: shallow water with rows of green shoots, inside a low earth bund.
-		var bund := _pmat("bund")
-		for e in [[Vector3(w, 0.1, 0.16), Vector3(w * 0.5, 0.05, 0.08)], [Vector3(w, 0.1, 0.16), Vector3(w * 0.5, 0.05, h - 0.08)],
-				[Vector3(0.16, 0.1, h), Vector3(0.08, 0.05, h * 0.5)], [Vector3(0.16, 0.1, h), Vector3(w - 0.08, 0.05, h * 0.5)]]:
-			FarmPieces._box(root, e[0], e[1], bund)
-		FarmPieces._box(root, Vector3(w - 0.3, 0.03, h - 0.3), Vector3(w * 0.5, 0.03, h * 0.5), _pmat("water"))
-		var mm := MultiMesh.new()
-		mm.transform_format = MultiMesh.TRANSFORM_3D
-		var blade := BoxMesh.new()
-		blade.size = Vector3(0.05, 0.34, 0.05)
-		blade.material = _pmat("rice")
-		mm.mesh = blade
-		var nx := int((w - 0.5) / 0.33)
-		var nz := int((h - 0.5) / 0.33)
-		mm.instance_count = nx * nz
-		var k := 0
-		for i in nx:
-			for j in nz:
-				var jitter := Vector3(sin(i * 12.9 + j * 4.1) * 0.04, 0, cos(i * 7.3 + j * 9.7) * 0.04)
-				var tilt := Basis(Vector3.UP, i * 0.7 + j) * Basis(Vector3.RIGHT, sin(i * 3.1 + j * 1.7) * 0.18)
-				mm.set_instance_transform(k, Transform3D(tilt, Vector3(0.4 + i * 0.33, 0.19, 0.4 + j * 0.33) + jitter))
-				k += 1
-		var mmi := MultiMeshInstance3D.new()
-		_rice_nodes.append(mmi)
-		mmi.multimesh = mm
-		root.add_child(mmi)
+		# A cornfield: tall plants in rows over furrowed soil.
+		FarmPieces._box(root, Vector3(w - 0.16, 0.05, h - 0.16), Vector3(w * 0.5, 0.025, h * 0.5), _pmat("soil"))
+		var crop := CropFields.plant_rows("corn", w, h, pc.id % 2 == 1, pc.id * 613, Settings.high_graphics())
+		crop.position.y = 0.04
+		root.add_child(crop)
+		_crop_nodes.append(crop)
 	# You can't walk into land you don't own.
 	FarmPieces._body(root, Vector3(w, 1.4, h), Vector3(w * 0.5, 0.7, h * 0.5))
 	var label := Label3D.new()
@@ -266,10 +233,7 @@ func _build_lane() -> void:
 	var lane := Node3D.new()
 	lane.name = "Lane"
 	add_child(lane)
-	for z in range(Game.GATE.y + 1, ROAD_ROW):
-		var n := FarmPieces.road_tile("road", z)
-		n.position = Game.tile_world(Game.LANE_X, z)
-		lane.add_child(n)
+	# The lane itself is painted into the grass (see _paint_paths).
 	# A farm gate: two tall posts, a beam across and a little sign.
 	var post := FarmPieces.mat("8a5a36")
 	var gp := Game.tile_world(Game.GATE.x, Game.GATE.y) + Vector3(0, 0, 0.5)
@@ -280,10 +244,6 @@ func _build_lane() -> void:
 	FarmPieces._box(lane, Vector3(0.7, 0.26, 0.05), gp + Vector3(0, 1.52, 0.04), FarmPieces.mat("f0a529"))
 	for sx in [-0.2, 0.2]:
 		FarmPieces._box(lane, Vector3(0.03, 0.14, 0.03), gp + Vector3(sx, 1.66, 0.04), post)
-	# Grass verges along the lane.
-	for z in range(Game.GATE.y + 1, ROAD_ROW):
-		for sx in [-0.46, 0.46]:
-			FarmPieces._box(lane, Vector3(0.08, 0.04, 1.0), Game.tile_world(Game.LANE_X, z) + Vector3(sx, 0.02, 0), _pmat("verge"))
 
 
 # ---------- props (trees, rocks) ----------
@@ -409,9 +369,12 @@ func refresh_roads() -> void:
 	var roads: Dictionary = Game.layout.get("roads", {})
 	for key in roads:
 		var t := key_tile(key)
+		if roads[key] == "road":
+			continue # painted into the grass (see _paint_paths)
 		var n := FarmPieces.road_tile(roads[key], t.x * 131 + t.y)
 		n.position = Game.tile_world(t.x, t.y)
 		_roads.add_child(n)
+	_paint_paths()
 	queue_decor()
 
 
@@ -762,8 +725,7 @@ func refresh_decor() -> void:
 	var bush_b: Array = []
 	var cols: Array = FLOWERS[season]
 	var worn := door_path(occ)
-	if not worn.is_empty():
-		_draw_worn(worn)
+	_draw_worn(worn)
 	for i in size:
 		for j in size:
 			var t := Vector2i(i, j)
@@ -906,23 +868,48 @@ func door_path(occ: Dictionary) -> Dictionary:
 	return out
 
 
+var _worn_tiles := {}
+const MASK_PPT := 6 # mask pixels per tile
+
+
+## Paint dirt roads, the lane and the worn path to your door into the grass, as a soft
+## mask the grass shader reads (edges come out uneven and worn, not square).
+func _paint_paths() -> void:
+	var m: ShaderMaterial = FarmLook._table.get("M_Grass")
+	if m == null:
+		return
+	var total := size + RING * 2
+	var px := total * MASK_PPT
+	var img := Image.create(px, px, false, Image.FORMAT_L8)
+	img.fill(Color.BLACK)
+	var mark := func(t: Vector2i, v: float) -> void:
+		var x0 := (t.x + RING) * MASK_PPT
+		var y0 := (t.y + RING) * MASK_PPT
+		if x0 < 0 or y0 < 0 or x0 >= px or y0 >= px:
+			return
+		img.fill_rect(Rect2i(x0, y0, MASK_PPT, MASK_PPT), Color(v, v, v))
+	var roads: Dictionary = Game.layout.get("roads", {})
+	for key in roads:
+		if roads[key] == "road":
+			mark.call(key_tile(key), 1.0)
+	for z in range(Game.GATE.y + 1, ROAD_ROW + 1):
+		mark.call(Vector2i(Game.LANE_X, z), 1.0)
+	for t in _worn_tiles:
+		mark.call(t, 0.62)
+	# Soften: shrink and grow back (a cheap blur).
+	img.resize(px / 3, px / 3, Image.INTERPOLATE_BILINEAR)
+	img.resize(px, px, Image.INTERPOLATE_CUBIC)
+	m.set_shader_parameter("mask", ImageTexture.create_from_image(img))
+	m.set_shader_parameter("mask_rect", Vector4(-total * 0.5, -total * 0.5, total, total))
+	m.set_shader_parameter("mask_on", 1.0)
+	m.set_shader_parameter("path_a", Color("b08a5c"))
+	m.set_shader_parameter("path_b", Color("d6b68a"))
+
+
 func _draw_worn(tiles: Dictionary) -> void:
-	var m: Material = FarmLook._table.get("M_Path")
-	var parts: Array = []
-	for t in tiles:
-		var c := Game.tile_world(t.x, t.y)
-		parts.append(Transform3D(Basis().scaled(Vector3(0.62, 1, 0.62)), c + Vector3(0, 0.008, 0)))
-		for d in [Vector2i(0, 1), Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, -1)]:
-			var n: Vector2i = t + d
-			var occ_n: bool = tiles.has(n) or Game.layout.get("roads", {}).has(tile_key(n))
-			if occ_n:
-				var half := Vector3(d.x, 0, d.y) * 0.3
-				var sz := Vector3(0.6 if d.x != 0 else 0.5, 1, 0.6 if d.y != 0 else 0.5)
-				parts.append(Transform3D(Basis().scaled(sz), c + half + Vector3(0, 0.008, 0)))
-	var pm := PlaneMesh.new()
-	pm.size = Vector2(1, 1)
-	pm.material = m if m else FarmPieces.mat("cfa66e")
-	_multi(_decor, pm, parts).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if tiles.keys() != _worn_tiles.keys():
+		_worn_tiles = tiles.duplicate()
+		_paint_paths()
 
 
 # ---------- countryside around your land (looks only) ----------
@@ -1812,5 +1799,10 @@ func _season_parcels() -> void:
 	for k in look:
 		_pmat(k).albedo_color = Color(look[k])
 	for n in _rice_nodes:
+		if is_instance_valid(n):
+			n.visible = Game.season() != "winter"
+	# Harvested by winter: only snow-covered soil is left.
+	CropFields.set_season(Game.season())
+	for n in _crop_nodes:
 		if is_instance_valid(n):
 			n.visible = Game.season() != "winter"
