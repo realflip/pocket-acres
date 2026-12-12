@@ -120,6 +120,7 @@ Multi-select skips tiles where the tool does nothing and stops when seeds or ene
 | 7c | Fences & meadow | Every field gets a low split-rail fence with an opening at the front; the fields for sale sit inside a grass verge and their own fence, so there's meadow between plots | ✅ done |
 | 7d | Playtest fixes | Unclearable props (old well) block building; notice board moved to face the camera with notes and a "!"; market +1 for materials; splash fix; bag panel always visible; own-colour building ghosts; two-column pause menu | ✅ done |
 | 7e | Hauling & pens | Farmer faces the board / Hana / visitors when talking; lumber and stone 5 at a time by hand (wheelbarrow carries more); the shed stores lumber, stone and glass and sites and upgrades draw from it; build menu shows sizes; "needs a pen" spelled out; barn/stable can go inside a pen as well as against it; click a pen's fence to put its gate there | ✅ done |
+| 7f | Playtest fixes 2 | Buildings fade only when they really cover the farmer (or a feeder you're standing at), not when you're near them; farmer walks right up to the notice board; you choose where the old well goes when laying out a new farm | ✅ done |
 | 3b-x | Farm expansion | Decided 2026-12-09: the land stays at most 24 × 24 (a bigger lot loses the diorama feel). The 12 parcels for sale are the expansion | ✅ decided: no |
 | 6+ | Content & polish | Shop/upgrades, building placement, festivals | |
 

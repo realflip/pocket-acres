@@ -274,6 +274,26 @@ func _add_prop(p: Dictionary) -> void:
 	_prop_nodes[p.id] = n
 
 
+## Put a new prop on the land (the starting well you place in setup).
+func add_prop(p: Dictionary) -> void:
+	Game.layout.props.append(p)
+	_add_prop(p)
+	_nav_dirty = true
+	queue_decor()
+
+
+## Move a prop to another tile.
+func move_prop(id: int, t: Vector2i) -> void:
+	for p in Game.layout.get("props", []):
+		if p.id == id:
+			p.x = t.x
+			p.z = t.y
+			if _prop_nodes.has(id):
+				_prop_nodes[id].position = Game.tile_world(t.x, t.y)
+	_nav_dirty = true
+	queue_decor()
+
+
 ## Weeds can't stay under anything you build: cut them away (no hay) when that happens.
 func purge_weeds() -> void:
 	var occ := occupancy()

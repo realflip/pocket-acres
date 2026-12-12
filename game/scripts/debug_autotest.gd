@@ -26,7 +26,6 @@ func _ready() -> void:
 		Game.layout.props.append({"id": 999, "kind": "tree", "x": 11, "z": 15, "v": 0})
 		Game.layout.props.append({"id": 998, "kind": "rock", "x": 16, "z": 9, "v": 1})
 		Game.layout.props.append({"id": 996, "kind": "weed", "x": 16, "z": 10, "v": 0})
-		Game.layout.props.append({"id": 997, "kind": "well", "x": 8, "z": 16, "v": 0})
 		# In the way of the cabin: placing it clears them for half the materials.
 		Game.layout.props.append({"id": 995, "kind": "tree", "x": 9, "z": 9, "v": 1})
 		Game.layout.props.append({"id": 994, "kind": "rock", "x": 8, "z": 10, "v": 0})
@@ -392,6 +391,14 @@ func _run_build() -> void:
 		if not Game.layout.house.is_empty():
 			break
 	_log("house=%s door=%s '%s' lumber=%d stone=%d" % [Game.layout.house, main.house_door, b._status.text, Game.count("lumber"), Game.count("stone")])
+	# You choose where the old well goes: first on the gate (refused), then near the field.
+	_log("after cabin: tool=%s can finish=%s '%s'" % [b.tool, b._can_finish(), b._missing_text()])
+	await _click_world(_tile(12, 16))
+	_log("well on the gate: '%s' wells=%d" % [b._status.text, Game.layout.props.filter(func(p): return p.kind == "well").size()])
+	await _click_world(_tile(9, 17))
+	b.select_tool("well")
+	await _click_world(_tile(8, 16))
+	_log("well placed then moved: %s tool=%s" % [Game.layout.props.filter(func(p): return p.kind == "well"), b.tool])
 
 	# Road from the south edge up to the cabin.
 	b.select_tool("road")

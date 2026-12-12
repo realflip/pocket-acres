@@ -159,7 +159,7 @@ func enter(setup := false) -> void:
 	main.hud.visible = false
 	_layer.visible = true
 	_grid.visible = true
-	select_tool("house" if Game.layout.house.is_empty() else ("road" if not _stop_ok() else "field"))
+	select_tool("house" if Game.layout.house.is_empty() else ("well" if _needs_start_well() else ("road" if not _stop_ok() else "field")))
 	_refresh_ui()
 	Sfx.play("open", -4.0)
 
@@ -198,7 +198,66 @@ func exit() -> void:
 func _can_finish() -> bool:
 	if not first_setup:
 		return true
-	return not Game.layout.house.is_empty() and _stop_ok() and not Game.fields().is_empty()
+	return not Game.layout.house.is_empty() and not _needs_start_well() and _stop_ok() and not Game.fields().is_empty()
+
+
+## Setup: the farm's old well hasn't been put down yet.
+func _needs_start_well() -> bool:
+	return first_setup and _start_well().is_empty() and Game.built_wells() == 0
+
+
+## The old stone well (a prop), or {}.
+func _start_well() -> Dictionary:
+	for p in Game.layout.get("props", []):
+		if p.kind == "well":
+			return p
+	return {}
+
+
+## In setup the Well tool puts down (or moves) the old well, free: your water until you build more.
+func _start_well_mode() -> bool:
+	return first_setup and Game.built_wells() == 0
+
+
+func _start_well_problem(t: Vector2i) -> String:
+	if not Game.owned(t):
+		return "Put the well on your own land."
+	if absi(t.x - Game.GATE.x) <= 1 and t.y >= Game.GATE.y - 1:
+		return "Keep the gate clear."
+	var occ: Dictionary = world.occupancy("", false)
+	if occ.has(t) and not _clearable(str(occ[t])) and occ[t] != "well":
+		return "Something's in the way (%s)." % occ[t]
+	return ""
+
+
+func _place_start_well(t: Vector2i) -> void:
+	var why := _start_well_problem(t)
+	if why != "":
+		_say(why)
+		Sfx.play("error", -6.0)
+		return
+	var wp := _start_well()
+	var pr: Dictionary = world.prop_at(t)
+	if not pr.is_empty() and pr.kind != "well":
+		_clear_tiles([t], true)
+	if wp.is_empty():
+		var next_id := 1
+		for q in Game.layout.get("props", []):
+			next_id = maxi(next_id, int(q.id) + 1)
+		world.add_prop({"id": next_id, "kind": "well", "x": t.x, "z": t.y, "v": 0})
+	else:
+		world.move_prop(int(wp.id), t)
+	_clear_ghost()
+	_pending = Vector2i(-1, -1)
+	Vfx.dust(world, Game.tile_world(t.x, t.y), 14)
+	Sfx.play("door", -2.0)
+	main.layout_changed()
+	if not _stop_ok():
+		select_tool("road")
+		_say("Your well is in. (Pick the Well tool again to move it.) Now paint a road from the gate, then put a truck stop on it.")
+	else:
+		_say("Well moved.")
+	_refresh_ui()
 
 
 func _stop_ok() -> bool:
@@ -211,6 +270,8 @@ func _stop_ok() -> bool:
 func _missing_text() -> String:
 	if Game.layout.house.is_empty():
 		return "Place your cabin first."
+	if _needs_start_well():
+		return "Put down your well: it's where you fill the watering can, so near your fields is best."
 	if Game.layout.stop.is_empty():
 		return "Place a truck stop on a road that reaches your gate."
 	if not _stop_ok():
@@ -409,10 +470,13 @@ func _refresh_ui() -> void:
 	for t in TOOLS:
 		if t[0] == tool:
 			_hint.text = _size_text(tool) + t[3]
+	if tool == "well" and _start_well_mode():
+		_hint.text = "Your farm's old stone well (free): click where it should go, then OK. You fill the watering can here, so put it near where your fields will be. You can move it until you finish laying out."
 	if first_setup:
 		_title.text = "Lay out your farm"
 		var g := [
 			["Place your cabin", not Game.layout.house.is_empty()],
+			["Place your well", not _needs_start_well()],
 			["Road from the gate + truck stop", _stop_ok()],
 			["Draw your first field", not Game.fields().is_empty()],
 		]
@@ -615,6 +679,8 @@ func _press(t: Vector2i) -> void:
 			if main.touch.enabled:
 				_pending = t
 				_refresh_ui()
+			elif tool == "well" and _start_well_mode():
+				_place_start_well(t)
 			elif _ghost_ok:
 				_place_piece(t)
 			else:
@@ -791,7 +857,10 @@ func _place_house(t: Vector2i) -> void:
 	Sfx.play("door", -2.0)
 	Vfx.dust(world, Game.tile_world(t.x, t.y), 16)
 	_say(cleared)
-	if first_setup and not _stop_ok():
+	if _needs_start_well():
+		select_tool("well")
+		_say(("%s\n" % cleared if cleared != "" else "") + "Now put down your well (free): it's where you fill the watering can, so near where your fields will go is best.")
+	elif first_setup and not _stop_ok():
 		select_tool("road")
 		_say(("%s\n" % cleared if cleared != "" else "") + "Now paint a road from the edge of your land, then put a truck stop on it.")
 	main.layout_changed()
@@ -803,6 +872,9 @@ func _confirm_pending() -> void:
 		_buy_pending_parcel()
 		return
 	if _pending == Vector2i(-1, -1):
+		return
+	if tool == "well" and _start_well_mode():
+		_place_start_well(_pending)
 		return
 	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"]:
 		var why := _piece_problem(tool, _piece_origin(tool, _pending), piece_rot)
@@ -1570,9 +1642,9 @@ func _show_piece_ghost(t: Vector2i) -> void:
 	if not Game.on_land(t):
 		return
 	var at := _piece_origin(tool, t)
-	var why := _piece_problem(tool, at, piece_rot)
+	var why := _start_well_problem(t) if tool == "well" and _start_well_mode() else _piece_problem(tool, at, piece_rot)
 	_ghost_ok = why == ""
-	_ghost = world._piece_model(tool)
+	_ghost = FarmPieces.well() if tool == "well" and _start_well_mode() else world._piece_model(tool)
 	FarmPieces.ghostify(_ghost, _ghost_ok)
 	_ghost.position = world.piece_center({"kind": tool, "x": at.x, "z": at.y})
 	_ghost.rotation.y = piece_rot

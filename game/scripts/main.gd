@@ -1319,7 +1319,11 @@ func _slot_key(item: String) -> String:
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
 		"hana": return hana.talk_spot if hana.talk_spot != Vector3.INF else hana.position
-		"villager", "mailbox": return hana.talk_spot if hana.talk_spot != Vector3.INF else player.global_position
+		"mailbox":
+			if world and world.notice_pos != Vector3.INF:
+				return world.notice_pos + Vector3(0.5, 0, 0) # right in front of the board (it faces +x)
+			return hana.talk_spot if hana.talk_spot != Vector3.INF else player.global_position
+		"villager": return hana.talk_spot if hana.talk_spot != Vector3.INF else player.global_position
 		"pet": return pet.position if pet else player.global_position
 		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
@@ -1342,7 +1346,8 @@ func _interact_pos(t: Dictionary) -> Vector3:
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return 0.45 if hana.talk_spot != Vector3.INF else hana.TALK_RANGE
-		"villager", "mailbox": return 0.45
+		"villager": return 0.45
+		"mailbox": return 0.18
 		"pet": return 0.7
 		"animal": return {"cow": 0.85, "sheep": 0.75, "horse": 0.9}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85
@@ -2204,9 +2209,11 @@ func _xray_buildings(delta: float) -> void:
 	for h in herds:
 		if h.active:
 			for p in [h.FEEDER, h.TROUGH, h.COOP_EGGS]:
-				if p != Vector3.INF and p.distance_to(player.global_position) < 7.0:
+				if p != Vector3.INF and p.distance_to(player.global_position) < 2.5:
 					targets.append(p + Vector3(0, 0.25, 0))
-	if _mouse_ground != Vector3.INF:
+	# What's under the pointer only counts in Build mode (when you're playing, pointing at a
+	# building means you want the building).
+	if _mouse_ground != Vector3.INF and build and build.active:
 		targets.append(_mouse_ground + Vector3(0, 0.15, 0))
 	var nodes: Array = world._piece_nodes.values()
 	if world.house_node:
@@ -2238,10 +2245,8 @@ func _xray_buildings(delta: float) -> void:
 		var aabb: AABB = n.get_meta("xr_aabb")
 		if aabb.size == Vector3.ZERO:
 			continue
-		var rect := Rect2(camera.unproject_position(aabb.position), Vector2.ZERO)
-		for i in 8:
-			rect = rect.expand(camera.unproject_position(aabb.get_endpoint(i)))
-		var depth := (aabb.get_center() - cam_pos).dot(fwd)
+		# Slightly smaller than the model's box, so the empty corners around a roof don't count.
+		var inner := aabb.grow(-0.12)
 		var hides := false
 		var tiles: Array = foot.get(n, [])
 		for t in targets:
@@ -2249,7 +2254,9 @@ func _xray_buildings(delta: float) -> void:
 				continue
 			if tiles.is_empty() and Rect2(aabb.position.x + 0.3, aabb.position.z + 0.3, aabb.size.x - 0.6, aabb.size.z - 0.6).has_point(Vector2(t.x, t.z)):
 				continue
-			if rect.has_point(camera.unproject_position(t)) and (t - cam_pos).dot(fwd) > depth:
+			# Does the line of sight from the camera to the target pass through the building?
+			var from := t - fwd * ((t - cam_pos).dot(fwd))
+			if inner.intersects_segment(from, t) != null:
 				hides = true
 				break
 		var a: float = move_toward(float(n.get_meta("xr_a")), 0.7 if hides else 0.0, delta * 3.0)
