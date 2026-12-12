@@ -1218,7 +1218,7 @@ func _thing_prompt(t: Dictionary) -> String:
 			return "Refill water trough  (%d/%d)" % [int(Game.pen(pk).water), Game.herd(pk).size()]
 		"feeder":
 			var pk: String = t.get("pen", "0")
-			return "Fill hay feeder  (%d/%d)" % [int(Game.pen(pk).hay), Game.herd(pk).size()]
+			return "Fill hay feeder  (hay %d/%d, one per animal)" % [int(Game.pen(pk).hay), Game.herd(pk).size()]
 		"eggs":
 			var ne := int(Game.pen(t.get("pen", "0")).eggs)
 			return "Collect %d egg%s" % [ne, "" if ne == 1 else "s"]
@@ -1347,7 +1347,7 @@ func _interact_range(t: Dictionary) -> float:
 	match t.kind:
 		"hana": return 0.45 if hana.talk_spot != Vector3.INF else hana.TALK_RANGE
 		"villager": return 0.45
-		"mailbox": return 0.18
+		"mailbox": return 0.35
 		"pet": return 0.7
 		"animal": return {"cow": 0.85, "sheep": 0.75, "horse": 0.9}.get(Game.animals[t.id].kind, 0.6)
 		"barrow": return 0.85

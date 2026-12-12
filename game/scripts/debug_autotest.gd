@@ -2563,6 +2563,29 @@ func _test_ambience() -> void:
 			if main.hud.is_modal_open() and main.hud.modal.buttons.has("close"):
 				main.hud.modal.buttons["close"].pressed.emit()
 			await _frames(5)
+		# Playtest 7g: clicking the notice board from deep in the farm said "Can't reach that spot"
+		# (the lane outside the gate wasn't walkable for the path finder). Walk there from the door.
+		if main.world.notice_pos != Vector3.INF:
+			var w = main.world
+			w.find_path(main.player.global_position, main.player.global_position) # make sure the walking grid is built
+			var c0: Vector2i = w._free_cell_near(w._cell(main.house_door + Vector3(0, 0, 1.2)))
+			main.player.global_position = w._cell_world(c0) + Vector3(0, 0.05, 0)
+			main.player.stop_walking()
+			await _frames(3)
+			var nb_from := _flat_d(main.player.global_position, main.world.notice_pos)
+			var stand: Vector3 = main._interact_pos({"kind": "mailbox", "id": ""})
+			var nbp: Array = w.find_path(main.player.global_position, stand)
+			var sc: Vector2i = w._cell(stand)
+			_log("notice board path: stand on the lane is walkable=%s, %d waypoints" % [not w._nav.is_point_solid(sc), nbp.size()])
+			main._begin_interact({"kind": "mailbox", "id": ""})
+			for i in 900:
+				await _frames(1)
+				if main._interact.is_empty():
+					break
+			_log("notice board from by the house (%.1f away): board opened=%s, ended %.2f from the board" % [nb_from, main.hud.is_modal_open(), _flat_d(main.player.global_position, main.world.notice_pos)])
+			if main.hud.is_modal_open() and main.hud.modal.buttons.has("close"):
+				main.hud.modal.buttons["close"].pressed.emit()
+			await _frames(5)
 		# A neighbour drops by: talk over the fence.
 		cl.start_visit("aiko")
 		cl._visit.node.position = cl._visit_spot() + Vector3(0, 0, 0.8)
@@ -2945,3 +2968,7 @@ func _log(s: String) -> void:
 func _frames(n: int) -> void:
 	for i in n:
 		await get_tree().process_frame
+
+
+func _flat_d(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x - b.x, a.z - b.z).length()

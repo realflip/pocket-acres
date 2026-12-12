@@ -52,6 +52,14 @@ var _piece_nodes := {} # piece id -> Node3D
 var _nav: AStarGrid2D
 var _nav_dirty := true
 const NAV := 4 # walking-grid cells per build tile
+## Offsets checked around each point of a straightened path (about the farmer's width).
+const CLEARANCE := [Vector3(0.12, 0, 0), Vector3(-0.12, 0, 0), Vector3(0, 0, 0.12), Vector3(0, 0, -0.12),
+	Vector3(0.09, 0, 0.09), Vector3(-0.09, 0, 0.09), Vector3(0.09, 0, -0.09), Vector3(-0.09, 0, -0.09)]
+## Buildings, props and decor are padded by this much on the walking grid: the farmer is
+## 0.22 wide, so a route through the cell right beside a box would rub against it and stick.
+## (Pen fences and greenhouse walls aren't padded, so gates and doors stay open.)
+const BODY_PAD := 0.16
+const _PAD2 := Vector2(BODY_PAD, BODY_PAD)
 ## Other things in the way that aren't part of the layout (the parked truck): [centre, half size, rot].
 var nav_blockers: Array = []
 
@@ -1592,22 +1600,24 @@ func _build_nav() -> void:
 	_nav.update()
 	for i in size:
 		for j in size:
-			if not Game.owned(Vector2i(i, j)):
+			# Land you don't own is off limits, but the public lane outside your gate isn't:
+			# the mailbox and notice board stand on it.
+			if not Game.owned(Vector2i(i, j)) and not Game.on_lane(Vector2i(i, j)):
 				_nav.fill_solid_region(Rect2i(i * NAV, j * NAV, NAV, NAV), true)
 	var hs: Dictionary = Game.layout.get("house", {})
 	if not hs.is_empty():
 		# The cottage and farmhouse sit a little back from the cabin's spot and are wider.
 		var lv := int(hs.get("level", 1))
 		var off: Vector3 = Vector3(0, 0, [0.0, -0.1, -0.2][clampi(lv - 1, 0, 2)]).rotated(Vector3.UP, hs.rot)
-		_solid_box(Game.tile_world(hs.x, hs.z) + off, [Vector2(1.3, 1.1), Vector2(1.38, 1.08), Vector2(1.42, 1.06)][clampi(lv - 1, 0, 2)], hs.rot)
+		_solid_box(Game.tile_world(hs.x, hs.z) + off, [Vector2(1.3, 1.1), Vector2(1.38, 1.08), Vector2(1.42, 1.06)][clampi(lv - 1, 0, 2)] + _PAD2, hs.rot)
 	for p in Game.layout.get("props", []):
 		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
-			_solid_box(Game.tile_world(p.x, p.z), Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4), 0.0)
+			_solid_box(Game.tile_world(p.x, p.z), (Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4)) + _PAD2, 0.0)
 	var dec: Dictionary = Game.layout.get("decor", {})
 	for key in dec:
 		if Game.DECOR.get(dec[key].kind, {}).get("solid", false):
 			var dt := key_tile(key)
-			_solid_box(Game.tile_world(dt.x, dt.y), Vector2(0.42, 0.42) if dec[key].kind in ["hedge", "bench"] else Vector2(0.2, 0.2), float(dec[key].get("rot", 0.0)))
+			_solid_box(Game.tile_world(dt.x, dt.y), (Vector2(0.42, 0.42) if dec[key].kind in ["hedge", "bench"] else Vector2(0.2, 0.2)) + _PAD2, float(dec[key].get("rot", 0.0)))
 	for p in Game.layout.get("pieces", []):
 		if p.kind == "greenhouse" and not Game.piece_done(p):
 			_solid_box(piece_center(p), Vector2(1.8, 1.8), p.rot) # the building site
@@ -1619,9 +1629,9 @@ func _build_nav() -> void:
 				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
 			continue
 		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66),
-			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)), p.rot)
+			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)) + _PAD2, p.rot)
 	for b in nav_blockers:
-		_solid_box(b[0], b[1], b[2])
+		_solid_box(b[0], b[1] + _PAD2, b[2])
 	for q in Game.pens():
 		var parts := pen_parts(q)
 		for sg in pen_fence_segments(parts):
@@ -1732,8 +1742,8 @@ func _clear_line(a: Vector3, b: Vector3) -> bool:
 		var c := _cell(p)
 		if not _nav.is_in_boundsv(c) or _nav.is_point_solid(c):
 			return false
-		# Keep a little clearance either side.
-		for o in [Vector3(0.12, 0, 0), Vector3(-0.12, 0, 0), Vector3(0, 0, 0.12), Vector3(0, 0, -0.12)]:
+		# Keep a little clearance either side (solids are already padded, see BODY_PAD).
+		for o in CLEARANCE:
 			var c2 := _cell(p + o)
 			if _nav.is_in_boundsv(c2) and _nav.is_point_solid(c2):
 				return false
