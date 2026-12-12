@@ -40,6 +40,10 @@ func hit(p: Vector3) -> bool:
 
 
 static func _build(root: Node3D) -> void:
+	var art := FarmPieces.art_model("tractor")
+	if art:
+		root.add_child(art)
+		return
 	var red := FarmPieces.mat("c8423a", 0.5)
 	var dark := FarmPieces.mat("33302d", 0.8)
 	var hub := FarmPieces.mat("f2c94c", 0.5)

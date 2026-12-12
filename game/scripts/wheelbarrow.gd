@@ -19,7 +19,8 @@ var _hay_mesh: SphereMesh
 
 
 func _ready() -> void:
-	add_child(ModelUtil.load_model(MODEL))
+	var art := FarmPieces.art_model("wheelbarrow")
+	add_child(art if art else ModelUtil.load_model(MODEL))
 	_body = StaticBody3D.new()
 	_shape = CollisionShape3D.new()
 	var bs := BoxShape3D.new()

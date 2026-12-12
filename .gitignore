@@ -22,3 +22,4 @@ renders/**/_*.png
 # Look-pass review screenshots and raw source models (the game uses game/assets)
 renders/look_*/
 assets_src/
+renders/art_*/

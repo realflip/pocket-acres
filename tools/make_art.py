@@ -1,0 +1,863 @@
+"""Pocket Acres: our own models (trees, houses, tractor, small props), built in code.
+
+Run in a fresh Blender (5.x), in the background:
+    blender -b --factory-startup --python tools/make_art.py -- [names...] [--preview] [--save]
+Writes game/assets/art/<name>.glb for each model; --preview also renders
+renders/art_models/<name>.png; --save writes blender/pocket_acres_art.blend.
+Everything here is made by us (no outside assets), so it is ours to ship.
+
+Material names matter: the game swaps them for its own (see FarmPieces.art_material):
+  Bark, leafsGreen, leafsDark  -> tree colours (the seasons recolour the leaves)
+  Wall (paintable boards), WallPlaster (paintable plaster), Trim, Roof, RoofDark, Stone,
+  Wood, WoodDark, Door, Glass, Metal, Red, Rubber, Hub, Seat, Brass, Paper...
+"""
+import bpy, bmesh, math, os, sys, random
+from mathutils import Vector, Matrix, noise
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "game", "assets", "art")
+PREV = os.path.join(ROOT, "renders", "art_models")
+
+COLORS = {
+    "Bark": "7a4e2e", "leafsGreen": "5fae3d", "leafsDark": "3f8a35",
+    "Wall": "d9b98c", "WallPlaster": "f1e2c2", "Trim": "f6f0e4", "Roof": "6a5f57", "RoofDark": "4f4741",
+    "Stone": "9c958c", "Wood": "b58a5e", "WoodDark": "7a5232", "Door": "b8432f", "Glass": "9fd3e8",
+    "Metal": "8a8f96", "Red": "c8423a", "Rubber": "33302d", "Hub": "f2c94c", "Seat": "3a3a3a",
+    "Brass": "e3c26a", "Paper": "fff6e0", "Green": "5f8a6a", "Pot": "b8643c", "Flower": "e86a8a",
+    "Cream": "f3e6c8", "Blue": "3f6f8f", "Light": "fff3c4",
+    "RoofBrown": "6d4c3d", "RoofRed": "a2483a", "Brick": "a0503a", "DoorDark": "6b3a2e",
+}
+
+
+def hexcol(h):
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4)) + (1.0,)
+
+
+def mat(name):
+    m = bpy.data.materials.get(name)
+    if m is None:
+        m = bpy.data.materials.new(name)
+        m.diffuse_color = hexcol(COLORS.get(name, "cccccc"))
+        m.use_nodes = True
+        bsdf = m.node_tree.nodes.get("Principled BSDF")
+        if bsdf:
+            c = hexcol(COLORS.get(name, "cccccc"))
+            # sRGB -> linear for the shader input
+            bsdf.inputs["Base Color"].default_value = tuple(x ** 2.2 for x in c[:3]) + (1.0,)
+            bsdf.inputs["Roughness"].default_value = 0.85
+    return m
+
+
+# ---------------------------------------------------------------- mesh helpers
+def link(obj, coll):
+    coll.objects.link(obj)
+    return obj
+
+
+def mesh_obj(name, bm, coll, material, smooth=False):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    me.materials.append(mat(material))
+    for p in me.polygons:
+        p.use_smooth = smooth
+    ob = bpy.data.objects.new(name, me)
+    return link(ob, coll)
+
+
+def box(coll, name, size, pos, material, rot=(0, 0, 0), bevel=0.0, segs=1):
+    """A box (size x, y, z with z up), optionally bevelled, at pos."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+    if bevel > 0:
+        bmesh.ops.bevel(bm, geom=bm.edges[:] + bm.verts[:], offset=min(bevel, min(size) * 0.45), segments=segs, affect="EDGES", profile=0.5)
+    ob = mesh_obj(name, bm, coll, material, smooth=False)
+    ob.location = pos
+    ob.rotation_euler = rot
+    return ob
+
+
+def cyl(coll, name, r1, r2, h, pos, material, verts=12, rot=(0, 0, 0), smooth=True, bevel=0.0):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=verts, radius1=r1, radius2=r2, depth=h)
+    if bevel > 0:
+        caps = [e for e in bm.edges if not all(abs(v.co.z) < h * 0.49 for v in e.verts) and abs(e.verts[0].co.z - e.verts[1].co.z) < 1e-6 and abs(abs(e.verts[0].co.z) - h / 2) < 1e-6]
+        bmesh.ops.bevel(bm, geom=caps, offset=bevel, segments=2, affect="EDGES", profile=0.5)
+    ob = mesh_obj(name, bm, coll, material, smooth=smooth)
+    ob.location = pos
+    ob.rotation_euler = rot
+    # keep flat caps from smoothing weirdly
+    if smooth:
+        me = ob.data
+        for p in me.polygons:
+            p.use_smooth = abs(p.normal.z) < 0.7
+    return ob
+
+
+def ball(coll, name, r, pos, material, sub=2, scale=(1, 1, 1)):
+    bm = bmesh.new()
+    bmesh.ops.create_icosphere(bm, subdivisions=sub, radius=r)
+    ob = mesh_obj(name, bm, coll, material, smooth=True)
+    ob.location = pos
+    ob.scale = scale
+    return ob
+
+
+def prism_roof(coll, name, width, depth, rise, thick, pos, material, overhang=0.18, gable_overhang=0.18, yaw=0.0):
+    """A gable roof: two thick slabs meeting at a ridge along X. width = along the ridge,
+    depth = across (eave to eave, before overhang), rise = ridge height above the eaves."""
+    half = depth / 2.0 + overhang
+    slope = math.atan2(rise, depth / 2.0)
+    run = math.hypot(depth / 2.0, rise) + overhang / math.cos(slope)
+    obs = []
+    for side in (-1, 1):
+        bm = bmesh.new()
+        bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.scale(bm, vec=Vector((width + gable_overhang * 2, run, thick)), verts=bm.verts)
+        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.02, segments=1, affect="EDGES")
+        ob = mesh_obj("%s_%d" % (name, side), bm, coll, material)
+        # slab centre: halfway down the slope from the ridge
+        c = Vector((0, side * (run / 2.0) * math.cos(slope), rise - (run / 2.0) * math.sin(slope) + thick * 0.5))
+        ob.location = Vector(pos) + c - Vector((0, side * (overhang / 2.0) * 0, 0))
+        ob.rotation_euler = (side * -slope, 0, 0)
+        obs.append(ob)
+    return obs
+
+
+def gable_wall(coll, name, width_y, rise, pos, material, thick=0.08, x_dir=True):
+    """The triangle that fills the gable end (in the YZ plane), centred at pos (its base)."""
+    bm = bmesh.new()
+    hw = width_y / 2.0
+    pts = [(-hw, 0), (hw, 0), (0, rise)]
+    vs = []
+    for x in (-thick / 2, thick / 2):
+        for (y, z) in pts:
+            vs.append(bm.verts.new((x, y, z)))
+    bm.faces.new(vs[0:3][::-1])
+    bm.faces.new(vs[3:6])
+    for i in range(3):
+        j = (i + 1) % 3
+        bm.faces.new((vs[i], vs[j], vs[3 + j], vs[3 + i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = mesh_obj(name, bm, coll, material)
+    ob.location = pos
+    return ob
+
+
+def join(coll, objs, name):
+    """Join objects into one (fewer nodes in the game)."""
+    objs = [o for o in objs if o is not None]
+    if not objs:
+        return None
+    ctx = bpy.context.copy()
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    for o in objs:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = objs[0]
+    bpy.ops.object.join()
+    ob = bpy.context.view_layer.objects.active
+    ob.name = name
+    return ob
+
+
+def new_coll(name):
+    c = bpy.data.collections.get(name)
+    if c:
+        for o in list(c.objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+    else:
+        c = bpy.data.collections.new(name)
+        bpy.context.scene.collection.children.link(c)
+    return c
+
+
+def apply_mods(ob):
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    ob.select_set(True)
+    bpy.context.view_layer.objects.active = ob
+    for m in list(ob.modifiers):
+        bpy.ops.object.modifier_apply(modifier=m.name)
+
+
+def empty(coll, name, pos):
+    e = bpy.data.objects.new(name, None)
+    e.location = pos
+    return link(e, coll)
+
+
+# ---------------------------------------------------------------- trees
+def blob_crown(coll, name, balls, material, lump=0.05, seed=1, ratio=0.4, under="leafsDark"):
+    """A soft leafy crown: metaballs melted together, a little lumpy, decimated.
+    Faces looking down get the darker leaf material (a shaded underside)."""
+    mb = bpy.data.metaballs.new(name + "_mb")
+    mb.resolution = 0.045
+    mb.render_resolution = 0.045
+    mb.threshold = 0.9
+    for (p, r) in balls:
+        e = mb.elements.new()
+        e.co = p
+        e.radius = r
+        e.stiffness = 2.6
+    mo = bpy.data.objects.new(name + "_mbo", mb)
+    coll.objects.link(mo)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(mo.evaluated_get(dg))
+    bpy.data.objects.remove(mo, do_unlink=True)
+    bpy.data.metaballs.remove(mb)
+    ob = bpy.data.objects.new(name, me)
+    coll.objects.link(ob)
+    random.seed(seed)
+    off = Vector((random.random() * 50, random.random() * 50, random.random() * 50))
+    for v in me.vertices:
+        n = noise.noise(v.co * 4.0 + off)
+        v.co += v.normal * (n * lump)
+    me.update()
+    rm = ob.modifiers.new("dec", "DECIMATE")
+    rm.ratio = ratio
+    apply_mods(ob)
+    me = ob.data
+    me.materials.clear()
+    me.materials.append(mat(material))
+    if under:
+        me.materials.append(mat(under))
+    for p in me.polygons:
+        p.use_smooth = True
+        if under and p.normal.z < -0.45:
+            p.material_index = 1
+    return ob
+
+
+def puff_balls(centre, radius, count, size, seed, squash=0.85, top_bias=0.25):
+    """Balls spread over a sphere's surface (a cauliflower crown) plus a filler in the middle."""
+    random.seed(seed)
+    out = [(Vector(centre), radius * 1.08), (Vector(centre) + Vector((0, 0, radius * 0.35)), radius * 0.9)]
+    golden = math.pi * (3 - math.sqrt(5))
+    for i in range(count):
+        y = 1 - (i + 0.5) / count * 2  # -1..1
+        if y < -0.55:
+            y = -0.55 + (y + 0.55) * 0.3  # fewer puffs underneath
+        r = math.sqrt(max(0.0, 1 - y * y))
+        a = golden * i + seed
+        d = Vector((math.cos(a) * r, math.sin(a) * r, y * squash + top_bias * 0.2))
+        p = Vector(centre) + d * radius * random.uniform(0.9, 1.05)
+        out.append((p, size * random.uniform(0.85, 1.15)))
+    return out
+
+
+def trunk(coll, name, h, r0, r1, branches=(), seed=0):
+    """A tapered trunk with a little root flare, plus branches [(height, yaw, length, tilt)]."""
+    parts = []
+    bm = bmesh.new()
+    rings = 5
+    segs = 8
+    vs = []
+    random.seed(seed)
+    for i in range(rings + 1):
+        t = i / rings
+        z = t * h
+        r = r0 + (r1 - r0) * t
+        if i == 0:
+            r *= 1.45
+        elif i == 1:
+            r *= 1.08
+        ring = []
+        lean = Vector((math.sin(seed) * 0.04, math.cos(seed) * 0.04, 0)) * t * t
+        for k in range(segs):
+            a = k / segs * math.tau
+            rr = r * (1.0 + (0.12 if (i == 0 and k % 2 == 0) else 0.0))
+            ring.append(bm.verts.new((math.cos(a) * rr + lean.x, math.sin(a) * rr + lean.y, z)))
+        vs.append(ring)
+    for i in range(rings):
+        for k in range(segs):
+            k2 = (k + 1) % segs
+            bm.faces.new((vs[i][k], vs[i][k2], vs[i + 1][k2], vs[i + 1][k]))
+    bm.faces.new(vs[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    parts.append(mesh_obj(name, bm, coll, "Bark", smooth=True))
+    for (bh, yaw, ln, tilt) in branches:
+        b = cyl(coll, name + "_br", r1 * 0.75, r1 * 0.35, ln, (0, 0, 0), "Bark", verts=6)
+        d = Vector((math.cos(yaw) * math.sin(tilt), math.sin(yaw) * math.sin(tilt), math.cos(tilt)))
+        b.rotation_mode = "QUATERNION"
+        b.rotation_quaternion = Vector((0, 0, 1)).rotation_difference(d)
+        b.location = Vector((0, 0, bh)) + d * ln * 0.5
+        parts.append(b)
+    return join(coll, parts, name)
+
+
+def sphere_crown(coll, name, balls, seed, squash=0.88):
+    """A crown of overlapping soft spheres (crisp creases where they meet); faces looking
+    down get the darker leaf material."""
+    random.seed(seed)
+    parts = []
+    for (p, r) in balls:
+        b = ball(coll, "puff", r, p, "leafsGreen", sub=3, scale=(1, 1, squash))
+        b.rotation_euler = (random.uniform(-0.3, 0.3), random.uniform(-0.3, 0.3), random.uniform(0, 6.28))
+        parts.append(b)
+    ob = join(coll, parts, name)
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    d = ob.modifiers.new("dec", "DECIMATE")
+    d.ratio = 0.45
+    apply_mods(ob)
+    me = ob.data
+    if len(me.materials) < 2:
+        me.materials.append(mat("leafsDark"))
+    for poly in me.polygons:
+        poly.use_smooth = True
+        poly.material_index = 1 if poly.normal.z < -0.35 else 0
+    return ob
+
+
+def tree_round(name, seed, tall=1.0, wide=1.0, puffs=7, size=0.36):
+    c = new_coll(name)
+    th = 0.9 * tall
+    trunk(c, "Trunk", th + 0.3, 0.13, 0.075, branches=[(th * 0.75, 0.6 + seed, 0.4, 0.8), (th * 0.82, 3.4 + seed, 0.34, 0.75)], seed=seed)
+    cz = th + 0.5 * tall
+    random.seed(seed)
+    balls = [((0, 0, cz + 0.08), 0.5 * wide), ((0.05, -0.03, cz + 0.4 * tall), 0.38 * wide)]
+    for i in range(puffs):
+        a = i / puffs * math.tau + random.uniform(-0.25, 0.25)
+        d = random.uniform(0.36, 0.46) * wide
+        up = random.uniform(-0.12, 0.22) * tall
+        balls.append(((math.cos(a) * d, math.sin(a) * d, cz + up), size * wide * random.uniform(0.85, 1.1)))
+    sphere_crown(c, "Crown", balls, seed)
+    return c
+
+
+def tree_poplar(name, seed):
+    """A tall narrow tree (a poplar), good for windbreak rows."""
+    c = new_coll(name)
+    random.seed(seed)
+    trunk(c, "Trunk", 0.8, 0.1, 0.06, seed=seed)
+    balls = [(Vector((0, 0, 1.45)), 0.3)]
+    for i in range(9):
+        t = i / 8.0
+        z = 0.85 + t * 1.45
+        balls.append((Vector((0, 0, z)), 0.2 + 0.14 * math.sin(math.pi * (0.2 + t * 0.75))))
+    for i in range(22):
+        t = i / 21.0
+        z = 0.9 + t * 1.4
+        rr = 0.2 * math.sin(math.pi * (0.2 + t * 0.75)) + 0.03
+        a = i * 2.4 + seed
+        balls.append((Vector((math.cos(a) * rr, math.sin(a) * rr, z)), 0.17 + 0.09 * math.sin(math.pi * t)))
+    blob_crown(c, "Crown", balls, "leafsGreen", seed=seed, lump=0.02)
+    return c
+
+
+def pine_tier(coll, name, r, h, z, seed, points=9, droop=0.08):
+    """One tier of a pine: a cone whose rim is star-shaped with drooping tips."""
+    random.seed(seed)
+    bm = bmesh.new()
+    top = bm.verts.new((0, 0, z + h))
+    rim = []
+    inner = []
+    for k in range(points * 2):
+        a = k / (points * 2) * math.tau + seed * 0.3
+        tip = k % 2 == 0
+        rr = r * (1.0 if tip else 0.78) * random.uniform(0.95, 1.05)
+        zz = z - (droop if tip else 0.0)
+        rim.append(bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, zz)))
+        inner.append(bm.verts.new((math.cos(a) * rr * 0.5, math.sin(a) * rr * 0.5, z + h * 0.08)))
+    n = len(rim)
+    mid = []
+    for k in range(n):
+        a = k / n * math.tau + seed * 0.3
+        rr = r * 0.55 * (1.0 if k % 2 == 0 else 0.9)
+        mid.append(bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, z + h * 0.45)))
+    for k in range(n):
+        k2 = (k + 1) % n
+        bm.faces.new((rim[k], rim[k2], mid[k2], mid[k]))
+        bm.faces.new((mid[k], mid[k2], top))
+        bm.faces.new((rim[k2], rim[k], inner[k], inner[k2]))
+    bm.faces.new(inner[::-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return mesh_obj(name, bm, coll, "leafsDark", smooth=False)
+
+
+def tree_pine(name, seed):
+    c = new_coll(name)
+    trunk(c, "Trunk", 0.7, 0.11, 0.07, seed=seed)
+    tiers = []
+    spec = [(0.66, 0.62, 0.5), (0.53, 0.56, 0.95), (0.4, 0.52, 1.36), (0.26, 0.46, 1.72)]
+    for i, (r, h, z) in enumerate(spec):
+        tiers.append(pine_tier(c, "Tier%d" % i, r, h, z, seed + i))
+    crown = join(c, tiers, "Crown")
+    # The tiers are the darker green; the season colours handle the rest.
+    return c
+
+
+BUILDERS = {}
+SIZES = {"tractor": 2.4, "wheelbarrow": 1.6, "mailbox": 1.4}
+
+
+def builder(name):
+    def deco(fn):
+        BUILDERS[name] = fn
+        return fn
+    return deco
+
+
+# ---------------------------------------------------------------- house parts
+# Blender: Z up, the front of a building faces -Y (Godot +Z after export).
+def Rz(yaw):
+    return Matrix.Rotation(yaw, 4, "Z")
+
+
+def at(base, yaw, local):
+    return Vector(base) + (Rz(yaw) @ Vector(local).to_4d()).to_3d()
+
+
+def pbox(c, name, size, base, yaw, local, material, bevel=0.0, extra_rot=(0, 0, 0)):
+    return box(c, name, size, at(base, yaw, local), material, rot=(extra_rot[0], extra_rot[1], yaw + extra_rot[2]), bevel=bevel)
+
+
+def window(c, base, yaw, w, h, shutters=None, flowers=False, cross=True):
+    """A window on a wall: base is the point on the wall surface (its centre), yaw turns the
+    wall's outward direction from -Y."""
+    parts = []
+    parts.append(pbox(c, "wf", (w + 0.12, 0.07, h + 0.12), base, yaw, (0, -0.02, 0), "Trim", bevel=0.015))
+    parts.append(pbox(c, "wg", (w, 0.05, h), base, yaw, (0, -0.04, 0), "Glass"))
+    if cross:
+        parts.append(pbox(c, "wm", (0.035, 0.04, h), base, yaw, (0, -0.07, 0), "Trim"))
+        parts.append(pbox(c, "wn", (w, 0.04, 0.035), base, yaw, (0, -0.07, 0), "Trim"))
+    parts.append(pbox(c, "ws", (w + 0.22, 0.12, 0.05), base, yaw, (0, -0.07, -h / 2 - 0.07), "Trim", bevel=0.012))
+    if shutters:
+        for sx in (-1, 1):
+            parts.append(pbox(c, "wsh", (w * 0.42, 0.035, h + 0.06), base, yaw, (sx * (w / 2 + w * 0.21 + 0.07), -0.025, 0), shutters, bevel=0.01))
+    if flowers:
+        parts.append(pbox(c, "fb", (w + 0.1, 0.14, 0.11), base, yaw, (0, -0.12, -h / 2 - 0.16), "WoodDark", bevel=0.015))
+        cols = ["Flower", "Hub", "Trim", "Flower", "Blue"]
+        for k in range(5):
+            x = -w / 2 + 0.02 + k * (w - 0.04) / 4
+            parts.append(ball(c, "fl", 0.05, at(base, yaw, (x, -0.13, -h / 2 - 0.08)), cols[k], sub=1))
+            parts.append(ball(c, "lf", 0.06, at(base, yaw, (x + 0.04, -0.12, -h / 2 - 0.1)), "leafsGreen", sub=1))
+    return parts
+
+
+def door(c, base, yaw, w, h, colour="Door", transom=False):
+    parts = []
+    parts.append(pbox(c, "df", (w + 0.14, 0.07, h + 0.07), base, yaw, (0, -0.02, 0.035), "Trim", bevel=0.015))
+    parts.append(pbox(c, "dp", (w, 0.07, h), base, yaw, (0, -0.045, 0), colour, bevel=0.01))
+    for z in (-h * 0.22, h * 0.2):
+        parts.append(pbox(c, "dpan", (w * 0.7, 0.03, h * 0.3), base, yaw, (0, -0.08, z), colour, bevel=0.01))
+    parts.append(ball(c, "knob", 0.03, at(base, yaw, (w * 0.32, -0.1, 0)), "Brass", sub=1))
+    if transom:
+        parts.append(pbox(c, "dt", (w, 0.05, 0.16), base, yaw, (0, -0.04, h / 2 + 0.12), "Glass"))
+        parts.append(pbox(c, "dtf", (w + 0.14, 0.07, 0.04), base, yaw, (0, -0.02, h / 2 + 0.22), "Trim"))
+    return parts
+
+
+def gable_roof(c, W, D, z_e, rise, overhang=0.22, gable=0.16, thick=0.1, roof="Roof", fascia="WoodDark", y0=0.0):
+    """Ridge along X over walls W x D (centred at y0) whose tops are at z_e."""
+    slope = math.atan2(rise, D / 2.0)
+    L = math.hypot(D / 2.0, rise) + overhang / math.cos(slope)
+    parts = []
+    ridge = Vector((0, y0, z_e + rise))
+    for s in (-1, 1):
+        down = Vector((0, s * math.cos(slope), -math.sin(slope)))
+        nrm = Vector((0, s * math.sin(slope), math.cos(slope)))
+        ctr = ridge + down * (L / 2.0) + nrm * (thick / 2.0)
+        parts.append(box(c, "roof", (W + gable * 2, L, thick), ctr, roof, rot=(-s * slope, 0, 0), bevel=0.025))
+        # a darker board under the shingles, peeking out at the edges
+        parts.append(box(c, "fascia", (W + gable * 2 + 0.04, L + 0.03, 0.045), ctr - nrm * (thick / 2.0 + 0.012) + down * 0.012, fascia, rot=(-s * slope, 0, 0)))
+    parts.append(box(c, "ridge", (W + gable * 2 + 0.06, 0.12, 0.09), ridge + Vector((0, 0, thick + 0.01)), roof, bevel=0.03))
+    # the triangle under the roof (gable ends)
+    bm = bmesh.new()
+    hw = D / 2.0
+    vs = []
+    for x in (-W / 2.0, W / 2.0):
+        for (y, z) in ((-hw, 0), (hw, 0), (0, rise)):
+            vs.append(bm.verts.new((x, y + y0, z + z_e)))
+    bm.faces.new((vs[0], vs[1], vs[2]))
+    bm.faces.new((vs[3], vs[5], vs[4]))
+    for i in range(3):
+        j = (i + 1) % 3
+        bm.faces.new((vs[i], vs[3 + i], vs[3 + j], vs[j]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    parts.append(mesh_obj("gable", bm, c, "Wall"))
+    return parts
+
+
+def chimney(c, x, y, z0, z1, w=0.36, d=0.38, stone="Stone"):
+    parts = [box(c, "ch", (w, d, z1 - z0), (x, y, (z0 + z1) / 2.0), stone, bevel=0.03)]
+    parts.append(box(c, "chc", (w + 0.1, d + 0.1, 0.09), (x, y, z1 + 0.02), "RoofDark", bevel=0.02))
+    empty(c, "ChimneyTop", (x, y, z1 + 0.12))
+    return parts
+
+
+def house_shell(c, W, D, H, y0=0.0, plinth=0.2, wall="Wall"):
+    parts = [box(c, "plinth", (W + 0.16, D + 0.16, plinth), (0, y0, plinth / 2.0), "Stone", bevel=0.04)]
+    parts.append(box(c, "walls", (W, D, H), (0, y0, plinth + H / 2.0), wall))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            parts.append(box(c, "corner", (0.1, 0.1, H + 0.02), (sx * W / 2.0, y0 + sy * D / 2.0, plinth + H / 2.0), "Trim", bevel=0.015))
+    # a trim board along the top of the walls
+    parts.append(box(c, "topband", (W + 0.06, D + 0.06, 0.07), (0, y0, plinth + H - 0.02), "Trim"))
+    return parts
+
+
+def porch_posts(c, xs, y, z0, z1, material="Trim"):
+    return [box(c, "post", (0.09, 0.09, z1 - z0), (x, y, (z0 + z1) / 2.0), material, bevel=0.015) for x in xs]
+
+
+def railing(c, x0, x1, y, z, material="Trim", gap=0.13):
+    parts = [box(c, "rail", (x1 - x0, 0.06, 0.05), ((x0 + x1) / 2.0, y, z), material, bevel=0.01)]
+    n = max(1, int((x1 - x0) / gap))
+    for k in range(n):
+        x = x0 + (k + 0.5) * (x1 - x0) / n
+        parts.append(box(c, "bal", (0.03, 0.03, z - 0.18), (x, y, (z + 0.18) / 2.0 - 0.0), material))
+    return parts
+
+
+def finish(c, parts, name):
+    """Join everything (each material stays its own surface) into one mesh."""
+    ob = join(c, parts, name)
+    return ob
+
+
+# ---------------------------------------------------------------- houses
+@builder("house_cabin")
+def _cabin():
+    c = new_coll("house_cabin")
+    W, D, H, pl = 2.3, 1.9, 1.2, 0.2
+    ze = pl + H
+    P = house_shell(c, W, D, H, plinth=pl)
+    P += gable_roof(c, W, D, ze, 0.78, roof="Roof")
+    front = -D / 2.0
+    P += door(c, (0, front, pl + 0.44), 0, 0.52, 0.86)
+    for x in (-0.72, 0.72):
+        P += window(c, (x, front, 0.95), 0, 0.44, 0.42, flowers=True)
+    P += window(c, (W / 2.0, 0.0, 0.95), math.pi / 2, 0.4, 0.42)
+    P += window(c, (0.4, D / 2.0, 0.95), math.pi, 0.4, 0.42)
+    # A little canopy over the door on two brackets, and a step.
+    P.append(box(c, "canopy", (0.9, 0.42, 0.06), (0, front - 0.2, 1.2), "Roof", rot=(math.radians(-18), 0, 0), bevel=0.015))
+    P.append(box(c, "canopyb", (0.94, 0.44, 0.03), (0, front - 0.2, 1.165), "WoodDark", rot=(math.radians(-18), 0, 0)))
+    for x in (-0.38, 0.38):
+        P.append(box(c, "brk", (0.05, 0.3, 0.05), (x, front - 0.12, 1.06), "WoodDark", rot=(math.radians(-45), 0, 0)))
+    P.append(box(c, "step", (0.84, 0.42, 0.13), (0, front - 0.24, 0.065), "Wood", bevel=0.02))
+    # Stone chimney up the left gable end.
+    P += chimney(c, -W / 2.0 - 0.17, 0.25, 0.0, ze + 1.05, 0.38, 0.44)
+    finish(c, P, "Cabin")
+    return c
+
+
+@builder("house_cottage")
+def _cottage():
+    c = new_coll("house_cottage")
+    W, D, H, pl, y0 = 2.5, 1.85, 1.25, 0.2, 0.1
+    ze = pl + H
+    P = house_shell(c, W, D, H, y0=y0, plinth=pl, wall="WallPlaster")
+    P += gable_roof(c, W, D, ze, 1.02, roof="RoofBrown", y0=y0)
+    # gable_roof's triangle uses Wall; make the cottage's plaster too
+    P[-1].data.materials[0] = mat("WallPlaster")
+    front = y0 - D / 2.0
+    P += door(c, (-0.4, front, pl + 0.44), 0, 0.5, 0.86, colour="Blue")
+    # Bay window to the right of the door, with its own little roof and a flower box.
+    P.append(box(c, "bay", (0.86, 0.24, 0.7), (0.5, front - 0.12, 0.85), "WallPlaster", bevel=0.02))
+    P.append(box(c, "bayroof", (0.98, 0.34, 0.07), (0.5, front - 0.15, 1.24), "RoofBrown", rot=(math.radians(-18), 0, 0), bevel=0.015))
+    P += window(c, (0.5, front - 0.24, 0.87), 0, 0.62, 0.44, flowers=True)
+    # Dormer on the front slope.
+    slope = math.atan2(1.02, D / 2.0)
+    dy = front + 0.55
+    dz = ze + math.tan(slope) * 0.55
+    P.append(box(c, "dormer", (0.6, 0.6, 0.46), (0.45, dy + 0.02, dz + 0.1), "WallPlaster", bevel=0.01))
+    ds = math.radians(40)
+    dl = 0.36 / math.cos(ds) + 0.06
+    for s2 in (-1, 1):
+        down = Vector((s2 * math.cos(ds), 0, -math.sin(ds)))
+        nrm = Vector((s2 * math.sin(ds), 0, math.cos(ds)))
+        ridge = Vector((0.45, dy - 0.02, dz + 0.33 + 0.3))
+        P.append(box(c, "droof", (dl, 0.72, 0.05), ridge + down * dl / 2 + nrm * 0.025, "RoofBrown", rot=(0, s2 * ds, 0), bevel=0.012))
+    bm = bmesh.new()
+    tri = [bm.verts.new((0.45 + x, dy - 0.28, dz + 0.33 + zz)) for (x, zz) in ((-0.3, 0), (0.3, 0), (0, 0.27))]
+    bm.faces.new(tri)
+    P.append(mesh_obj("dgable", bm, c, "WallPlaster"))
+    P += window(c, (0.45, dy - 0.28, dz + 0.12), 0, 0.28, 0.26)
+    # Porch: deck, posts and a sloping roof the full width.
+    P.append(box(c, "deck", (2.62, 0.6, 0.1), (0, front - 0.3, 0.1), "Wood", bevel=0.02))
+    P.append(box(c, "pstep", (0.7, 0.3, 0.07), (-0.4, front - 0.7, 0.035), "Wood", bevel=0.015))
+    P += porch_posts(c, (-1.22, 1.22), front - 0.55, 0.15, 1.2)
+    P.append(box(c, "proof", (2.74, 0.72, 0.07), (0, front - 0.32, 1.28), "RoofBrown", rot=(math.radians(-16), 0, 0), bevel=0.02))
+    P.append(box(c, "proofb", (2.78, 0.74, 0.03), (0, front - 0.32, 1.24), "WoodDark", rot=(math.radians(-16), 0, 0)))
+    for sx in (1, -1):
+        P += window(c, (sx * W / 2.0, y0, 0.95), sx * math.pi / 2, 0.42, 0.44, shutters="Green")
+    for x in (-0.6, 0.6):
+        P += window(c, (x, y0 + D / 2.0, 0.95), math.pi, 0.42, 0.44, shutters="Green")
+    P += chimney(c, -0.8, y0 + 0.45, ze - 0.2, ze + 1.35, 0.38, 0.38)
+    finish(c, P, "Cottage")
+    return c
+
+
+@builder("house_farmhouse")
+def _farmhouse():
+    c = new_coll("house_farmhouse")
+    W, D, H, pl, y0 = 2.55, 1.8, 2.25, 0.2, 0.2
+    ze = pl + H
+    P = house_shell(c, W, D, H, y0=y0, plinth=pl)
+    P.append(box(c, "belt", (W + 0.06, D + 0.06, 0.07), (0, y0, pl + 1.12), "Trim"))
+    P += gable_roof(c, W, D, ze, 0.95, roof="RoofRed", y0=y0)
+    front = y0 - D / 2.0
+    P += door(c, (0, front, pl + 0.47), 0, 0.52, 0.9, colour="DoorDark", transom=True)
+    for x in (-0.8, 0.8):
+        P += window(c, (x, front, 0.82), 0, 0.4, 0.55, shutters="Blue")
+    for x in (-0.8, 0.0, 0.8):
+        P += window(c, (x, front, 1.9), 0, 0.36, 0.5, shutters="Blue")
+    for sx in (1, -1):
+        for z in (0.82, 1.9):
+            P += window(c, (sx * W / 2.0, y0, z), sx * math.pi / 2, 0.38, 0.5)
+    for x in (-0.8, 0.8):
+        for z in (0.82, 1.9):
+            P += window(c, (x, y0 + D / 2.0, z), math.pi, 0.38, 0.5, shutters="Blue")
+    # The long front porch: deck, posts, railings either side of the steps, a roof.
+    py = front - 0.37
+    P.append(box(c, "deck", (2.72, 0.74, 0.13), (0, py, 0.14), "Wood", bevel=0.02))
+    P.append(box(c, "pstep", (0.72, 0.3, 0.08), (0, py - 0.5, 0.04), "Wood", bevel=0.015))
+    P += porch_posts(c, (-1.3, -0.4, 0.4, 1.3), py - 0.3, 0.2, 1.28)
+    P += railing(c, -1.28, -0.42, py - 0.3, 0.56)
+    P += railing(c, 0.42, 1.28, py - 0.3, 0.56)
+    P.append(box(c, "proof", (2.86, 0.86, 0.07), (0, py - 0.05, 1.36), "RoofRed", rot=(math.radians(-14), 0, 0), bevel=0.02))
+    P.append(box(c, "proofb", (2.9, 0.88, 0.03), (0, py - 0.05, 1.32), "WoodDark", rot=(math.radians(-14), 0, 0)))
+    # A rocking chair and a potted plant on the porch.
+    P.append(box(c, "chair", (0.26, 0.26, 0.05), (-0.85, py + 0.05, 0.42), "WoodDark", bevel=0.01))
+    P.append(box(c, "chairb", (0.26, 0.05, 0.34), (-0.85, py + 0.17, 0.6), "WoodDark", bevel=0.01))
+    P.append(box(c, "rocker", (0.05, 0.36, 0.04), (-0.96, py + 0.05, 0.24), "WoodDark", rot=(0.15, 0, 0)))
+    P.append(box(c, "rocker", (0.05, 0.36, 0.04), (-0.74, py + 0.05, 0.24), "WoodDark", rot=(0.15, 0, 0)))
+    P.append(cyl(c, "pot", 0.1, 0.08, 0.16, (0.85, py + 0.05, 0.28), "Pot", verts=10))
+    P.append(ball(c, "plant", 0.13, (0.85, py + 0.05, 0.43), "leafsGreen", sub=2))
+    for x in (-0.8, 0.8):
+        P += chimney(c, x, y0 + 0.4, ze, ze + 1.15, 0.3, 0.3, stone="Brick")
+    finish(c, P, "Farmhouse")
+    return c
+
+
+# ---------------------------------------------------------------- vehicles & props
+def tyre(c, name, r, w, pos, hub_r):
+    t = cyl(c, name, r, r, w, pos, "Rubber", verts=16, rot=(math.pi / 2, 0, 0))
+    bev = t.modifiers.new("b", "BEVEL")
+    bev.width = r * 0.28
+    bev.segments = 3
+    bev.limit_method = "ANGLE"
+    apply_mods(t)
+    for p in t.data.polygons:
+        p.use_smooth = True
+    h = cyl(c, name + "_hub", hub_r, hub_r, w + 0.02, pos, "Hub", verts=12, rot=(math.pi / 2, 0, 0))
+    cap = cyl(c, name + "_cap", hub_r * 0.4, hub_r * 0.4, w + 0.05, pos, "Metal", verts=8, rot=(math.pi / 2, 0, 0))
+    return [t, h, cap]
+
+
+def fender(c, r, w, pos, material):
+    """A half-round mudguard over a wheel (axis along Y)."""
+    bm = bmesh.new()
+    segs = 10
+    outer = []
+    inner = []
+    for i in range(segs + 1):
+        a = math.pi * i / segs
+        for (lst, rr) in ((outer, r + 0.06), (inner, r)):
+            lst.append((bm.verts.new((math.cos(a) * rr, -w / 2, math.sin(a) * rr)), bm.verts.new((math.cos(a) * rr, w / 2, math.sin(a) * rr))))
+    for i in range(segs):
+        o0, o1, i0, i1 = outer[i], outer[i + 1], inner[i], inner[i + 1]
+        bm.faces.new((o0[0], o1[0], o1[1], o0[1]))
+        bm.faces.new((i0[1], i1[1], i1[0], i0[0]))
+        bm.faces.new((o0[0], i0[0], i1[0], o1[0]))
+        bm.faces.new((o1[1], i1[1], i0[1], o0[1]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = mesh_obj("fender", bm, c, material, smooth=True)
+    ob.location = pos
+    return ob
+
+
+@builder("tractor")
+def _tractor():
+    """Local +X is forward (the game turns it). Seat at about (-0.25, 0, 0.7)."""
+    c = new_coll("tractor")
+    P = []
+    P.append(box(c, "frame", (1.02, 0.3, 0.16), (0.08, 0, 0.36), "Rubber", bevel=0.04))
+    P.append(box(c, "hood", (0.66, 0.4, 0.36), (0.36, 0, 0.62), "Red", bevel=0.1, segs=3))
+    P.append(box(c, "hoodtop", (0.6, 0.3, 0.04), (0.36, 0, 0.81), "Red", bevel=0.015))
+    P.append(box(c, "grille", (0.06, 0.32, 0.28), (0.7, 0, 0.6), "Metal", bevel=0.02))
+    for k in range(4):
+        P.append(box(c, "slat", (0.07, 0.28, 0.02), (0.72, 0, 0.5 + k * 0.065), "RoofDark"))
+    for y in (-0.13, 0.13):
+        P.append(ball(c, "lamp", 0.05, (0.7, y, 0.72), "Light", sub=2))
+    P.append(cyl(c, "exhaust", 0.035, 0.035, 0.44, (0.46, -0.12, 0.98), "Rubber", verts=8))
+    P.append(cyl(c, "excap", 0.05, 0.045, 0.06, (0.46, -0.12, 1.2), "Metal", verts=8))
+    P.append(box(c, "cab", (0.42, 0.46, 0.16), (-0.18, 0, 0.55), "Red", bevel=0.05, segs=2))
+    P.append(box(c, "seat", (0.26, 0.3, 0.07), (-0.25, 0, 0.67), "Seat", bevel=0.03, segs=2))
+    P.append(box(c, "back", (0.07, 0.3, 0.24), (-0.38, 0, 0.8), "Seat", bevel=0.03, segs=2))
+    col = cyl(c, "column", 0.018, 0.018, 0.3, (0.08, 0, 0.78), "Rubber", verts=6, rot=(0, math.radians(-50), 0))
+    P.append(col)
+    P.append(cyl(c, "steer", 0.1, 0.1, 0.025, (0.0, 0, 0.9), "Rubber", verts=14, rot=(0, math.radians(-40), 0)))
+    for s in (-1, 1):
+        P += tyre(c, "rear", 0.32, 0.17, (-0.25, s * 0.37, 0.32), 0.15)
+        P.append(fender(c, 0.34, 0.21, (-0.25, s * 0.37, 0.32), "Red"))
+        P += tyre(c, "front", 0.17, 0.11, (0.5, s * 0.27, 0.17), 0.08)
+    finish(c, P, "Tractor")
+    return c
+
+
+@builder("wheelbarrow")
+def _barrow():
+    """Wheel at +X, handles at -X; the tray's middle is at about (0, 0, 0.3)."""
+    c = new_coll("wheelbarrow")
+    P = []
+    # Tray: a tapered tub (wider at the top), bevelled.
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        top = v.co.z > 0
+        v.co.x *= 0.5 if top else 0.34
+        v.co.y *= 0.34 if top else 0.24
+        v.co.z *= 0.2
+        if top and v.co.x > 0:
+            v.co.x += 0.06
+    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.035, segments=2, affect="EDGES")
+    tray = mesh_obj("tray", bm, c, "Green", smooth=True)
+    tray.location = (0, 0, 0.3)
+    P.append(tray)
+    P.append(box(c, "rim", (0.53, 0.36, 0.03), (0.03, 0, 0.4), "Green", bevel=0.012))
+    for s in (-1, 1):
+        h = cyl(c, "handle", 0.022, 0.022, 0.9, (-0.18, s * 0.17, 0.3), "Wood", verts=6, rot=(0, math.radians(97), 0))
+        P.append(h)
+        P.append(cyl(c, "grip", 0.03, 0.03, 0.12, (-0.6, s * 0.17, 0.35), "WoodDark", verts=8, rot=(0, math.radians(97), 0)))
+        P.append(box(c, "leg", (0.035, 0.035, 0.22), (-0.2, s * 0.15, 0.11), "Metal"))
+    P += tyre(c, "wheel", 0.13, 0.07, (0.34, 0, 0.13), 0.05)
+    P.append(box(c, "fork", (0.2, 0.025, 0.025), (0.25, -0.05, 0.18), "Metal", rot=(0, math.radians(-25), 0)))
+    P.append(box(c, "fork", (0.2, 0.025, 0.025), (0.25, 0.05, 0.18), "Metal", rot=(0, math.radians(-25), 0)))
+    finish(c, P, "Wheelbarrow")
+    return c
+
+
+@builder("mailbox")
+def _mailbox():
+    """A country mailbox on a post: opening at -X... the game turns it to face the lane."""
+    c = new_coll("mailbox")
+    P = [box(c, "post", (0.08, 0.08, 0.72), (0, 0, 0.36), "WoodDark", bevel=0.012)]
+    P.append(box(c, "arm", (0.12, 0.2, 0.05), (0, 0, 0.7), "WoodDark", bevel=0.01))
+    # the box: a half-round top on a squarer bottom, axis along Y
+    bm = bmesh.new()
+    segs = 10
+    L = 0.34
+    ring = []
+    for i in range(segs + 1):
+        a = math.pi * i / segs
+        ring.append((math.cos(a) * 0.1, 0.06 + math.sin(a) * 0.1))
+    prof = [(0.1, 0.0)] + ring + [(-0.1, 0.0)]
+    vs0 = [bm.verts.new((x, -L / 2, z)) for (x, z) in prof]
+    vs1 = [bm.verts.new((x, L / 2, z)) for (x, z) in prof]
+    n = len(prof)
+    for i in range(n):
+        j = (i + 1) % n
+        bm.faces.new((vs0[i], vs0[j], vs1[j], vs1[i]))
+    bm.faces.new(vs0[::-1])
+    bm.faces.new(vs1)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mb = mesh_obj("mbox", bm, c, "Red", smooth=True)
+    mb.location = (0, 0, 0.73)
+    P.append(mb)
+    P.append(box(c, "flag", (0.02, 0.05, 0.18), (0.115, 0.06, 0.9), "Hub"))
+    P.append(box(c, "flagt", (0.02, 0.1, 0.06), (0.115, 0.1, 0.97), "Hub"))
+    P.append(box(c, "doorh", (0.03, 0.02, 0.03), (0, -0.18, 0.82), "Metal"))
+    finish(c, P, "Mailbox")
+    return c
+
+
+# ---------------------------------------------------------------- export & preview
+def export(coll, name):
+    os.makedirs(OUT, exist_ok=True)
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    for o in coll.all_objects:
+        o.select_set(True)
+    path = os.path.join(OUT, name + ".glb")
+    bpy.ops.export_scene.gltf(filepath=path, use_selection=True, export_format="GLB",
+                              export_apply=True, export_yup=True, export_materials="EXPORT",
+                              export_cameras=False, export_lights=False)
+    return path
+
+
+def preview(coll, name, size=3.0, focus=(0, 0, 1.0)):
+    os.makedirs(PREV, exist_ok=True)
+    sc = bpy.context.scene
+    for c in bpy.data.collections:
+        lc = sc.view_layers[0].layer_collection.children.get(c.name)
+        if lc:
+            lc.exclude = c != coll and c.name != "_stage"
+    cam = bpy.data.objects.get("_cam")
+    if cam is None:
+        stage = new_coll("_stage")
+        cd = bpy.data.cameras.new("_cam")
+        cd.type = "ORTHO"
+        cam = bpy.data.objects.new("_cam", cd)
+        stage.objects.link(cam)
+        ld = bpy.data.lights.new("_sun", "SUN")
+        ld.energy = 3.5
+        sun = bpy.data.objects.new("_sun", ld)
+        sun.rotation_euler = (math.radians(50), 0, math.radians(35))
+        stage.objects.link(sun)
+        bm = bmesh.new()
+        bmesh.ops.create_grid(bm, x_segments=1, y_segments=1, size=6)
+        g = mesh_obj("_ground", bm, stage, "Stone")
+        sc.camera = cam
+        sc.render.resolution_x = 900
+        sc.render.resolution_y = 900
+        w = sc.world or bpy.data.worlds.new("w")
+        sc.world = w
+        w.use_nodes = True
+        bg = w.node_tree.nodes.get("Background")
+        if bg:
+            bg.inputs[0].default_value = (0.9, 0.88, 0.82, 1)
+            bg.inputs[1].default_value = 0.9
+    cam.data.ortho_scale = size
+    d = Vector((1, -1, 0.95)).normalized()  # like the game: looking down at about 35 degrees
+    f = Vector(focus)
+    cam.location = f + d * 20
+    cam.rotation_euler = (d * -1).to_track_quat("-Z", "Y").to_euler()
+    sc.render.filepath = os.path.join(PREV, name + ".png")
+    bpy.ops.render.render(write_still=True)
+
+
+@builder("tree_round_a")
+def _t1():
+    return tree_round("tree_round_a", 1, 1.0, 1.0), 3.2
+
+
+@builder("tree_round_b")
+def _t2():
+    return tree_round("tree_round_b", 4, 0.9, 1.15, puffs=9, size=0.33), 3.2
+
+
+@builder("tree_poplar")
+def _t3():
+    return tree_poplar("tree_poplar", 7), 3.6
+
+
+@builder("tree_pine")
+def _t4():
+    return tree_pine("tree_pine", 3), 3.2
+
+
+def main():
+    argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    names = [a for a in argv if not a.startswith("--")] or list(BUILDERS)
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_EEVEE"
+    for o in list(sc.collection.objects):
+        bpy.data.objects.remove(o, do_unlink=True)
+    done = []
+    for n in names:
+        r = BUILDERS[n]()
+        coll, size = r if isinstance(r, tuple) else (r, SIZES.get(n, 4.2))
+        export(coll, n)
+        if "--preview" in argv:
+            preview(coll, n, size, (0, 0, size * 0.32))
+        tris = sum(len(o.data.polygons) for o in coll.all_objects if o.type == "MESH")
+        done.append("%s faces=%d" % (n, tris))
+    if "--save" in argv:
+        bpy.ops.wm.save_as_mainfile(filepath=os.path.join(ROOT, "blender", "pocket_acres_art.blend"))
+    print("MAKE_ART_DONE", "; ".join(done))
+
+
+main()

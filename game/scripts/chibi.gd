@@ -60,6 +60,7 @@ func setup(o: String, g: String) -> void:
 		hm.visible = gender == "m"
 	if hf:
 		hf.visible = gender == "f"
+	_fit_hat()
 	for mi in _root.find_children("*", "MeshInstance3D", true, false):
 		var n := String(mi.name)
 		if "_eye" in n and not "_eyearc" in n:
@@ -69,6 +70,55 @@ func setup(o: String, g: String) -> void:
 			_shine.append(mi)
 		_style(mi as MeshInstance3D)
 	_rng.randomize()
+
+
+## From the game's camera, looking down, a wide brim hid the face. Brimmed hats (Sprout's
+## straw hat, Haru's kasa, Pip's rain hat) get a narrower brim and sit tipped back a little.
+const HAT_FIT := {"a": [0.8, -0.2], "b": [0.82, -0.12], "d": [0.86, -0.16]} # brim scale, tilt
+func _fit_hat() -> void:
+	if not HAT_FIT.has(outfit) or _head == null:
+		return
+	var parts: Array[Node3D] = []
+	for mi in _head.find_children("*", "MeshInstance3D", true, false):
+		var n := String(mi.name).to_lower()
+		if ("brim" in n or "crown" in n or "kasa" in n or "seam" in n) and not "hair" in String(mi.get_parent().name).to_lower():
+			parts.append(mi)
+	if parts.is_empty():
+		return
+	# The hat's middle (in the head's space), and a hinge at the back of the crown.
+	var mid := Vector3.ZERO
+	for mi in parts:
+		mid += _in_head(mi).origin
+	mid /= parts.size()
+	var hat := Node3D.new()
+	hat.name = "HatPivot"
+	hat.position = Vector3(mid.x, mid.y - 0.05, mid.z - 0.3)
+	_head.add_child(hat)
+	var k: float = HAT_FIT[outfit][0]
+	for mi in parts:
+		var xf := _in_head(mi)
+		mi.owner = null
+		mi.get_parent().remove_child(mi)
+		hat.add_child(mi)
+		mi.transform = Transform3D(Basis(), -hat.position) * xf
+		var n := String(mi.name).to_lower()
+		if "brim" in n or n.ends_with("kasa") or "kasarim" in n:
+			# Narrower, about the hat's own centre line.
+			var o := mi.position
+			mi.transform = Transform3D(Basis.from_scale(Vector3(k, 1.0, k)), Vector3(mid.x - hat.position.x, 0, mid.z - hat.position.z) * (1.0 - k)) * mi.transform
+			mi.position.y = o.y
+	hat.rotation.x = HAT_FIT[outfit][1]
+
+
+## A node's transform in the head pivot's space (works before we're in the scene tree).
+func _in_head(n: Node3D) -> Transform3D:
+	var t := Transform3D()
+	var c: Node = n
+	while c != null and c != _head:
+		if c is Node3D:
+			t = (c as Node3D).transform * t
+		c = c.get_parent()
+	return t
 
 
 ## Outlines are flat (no light on them); everything else gets a soft, slightly toony look.

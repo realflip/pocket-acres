@@ -6,7 +6,7 @@ A cozy isometric farming sim made with **Godot 4.7** (Mobile renderer) for PC an
 | Folder | What's in it |
 |---|---|
 | `game/` | The Godot project — open `game/project.godot` |
-| `blender/` | Source farm scene (`pocket_acres_farm.blend`) |
+| `blender/` | Source farm scene (`pocket_acres_farm.blend`); our own models (`pocket_acres_art.blend`, rebuilt by `tools/make_art.py`) |
 | `docs/` | Design doc and tools (HUD mockup script) |
 | `renders/` | Concept screenshots |
 
@@ -20,8 +20,11 @@ Controls: WASD / left stick to walk, Shift to run, mouse wheel or +/- to zoom.
    (flattens procedural colours, clears the playable plot, adds `-colonly` collision boxes) and then reverts the file.
 3. Godot re-imports automatically.
 
+## Updating our own models
+Run `blender -b --factory-startup --python tools/make_art.py -- [names] [--preview] [--save]`. It rebuilds the houses, trees, tractor, wheelbarrow and mailbox into `game/assets/art/` (`--preview` renders them to `renders/art_models/`).
+
 ## Smoke test
 `Godot --path game -- --autotest=<folder>` walks the farmer around, saves screenshots and a position log, then quits.
 
 ## Credits
-3D assets: Kenney (Nature Kit, CC0) and Quaternius (Ultimate Modular characters, Animals, LowPoly Farm Buildings; all CC0), retextured with our own textures (`tools/make_textures.py`). Everything else (chibis, truck, UI skin, crops in the fields, sounds) is made for this project. See `game/assets/licenses/`.
+3D assets: Kenney (Nature Kit, CC0) and Quaternius (Ultimate Modular characters, Animals, LowPoly Farm Buildings; all CC0), retextured with our own textures (`tools/make_textures.py`). Everything else (chibis, houses, trees, tractor, wheelbarrow, mailbox (`tools/make_art.py`), truck, UI skin, crops in the fields, sounds) is made for this project. See `game/assets/licenses/`.

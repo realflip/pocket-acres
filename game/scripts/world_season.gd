@@ -150,6 +150,8 @@ func _apply_season(s: String) -> void:
 		var snow := 0.75 * clampf(float(Game.day_of_season()) / 3.0, 0.34, 1.0) if s == "winter" else 0.0
 		m.set_shader_parameter("color_a", a.lerp(Color("e9eef3"), snow))
 		m.set_shader_parameter("color_b", b.lerp(Color("ffffff"), snow))
+	# Our own buildings and the Quaternius ones: their shingles go white too.
+	FarmPieces.snow_roofs(0.7 * clampf(float(Game.day_of_season()) / 3.0, 0.34, 1.0) if s == "winter" else 0.0)
 	for prefix in _deco:
 		var show: bool = s in DECO[prefix]
 		for n in _deco[prefix]:

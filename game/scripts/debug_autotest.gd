@@ -19,7 +19,17 @@ func _ready() -> void:
 	# Never touch the player's real save.
 	Game.save_path = "user://autotest_save.json"
 	Game.delete_save()
-	if "--build" in OS.get_cmdline_user_args():
+	if "--art" in OS.get_cmdline_user_args():
+		# Art review: a laid-out blank farm (cabin, well, a row of every tree) and close-ups.
+		Game.reset_all("blank")
+		Game.layout.props = Game.layout.props.filter(func(p): return not (p.x >= 3 and p.x <= 20 and p.z >= 3 and p.z <= 22))
+		for k in 8:
+			Game.layout.props.append({"id": 900 + k, "kind": "tree", "x": 8 + k, "z": 13, "v": k})
+		Game.layout.props.append({"id": 950, "kind": "well", "x": 15, "z": 9, "v": 0})
+		Game.layout.props.append({"id": 951, "kind": "rock", "x": 8, "z": 11, "v": 0})
+		Game.layout.house = {"x": 11, "z": 9, "rot": 0.0, "level": 1}
+		Game.layout.setup_done = true
+	elif "--build" in OS.get_cmdline_user_args():
 		Game.reset_all("blank")
 		# Keep the middle of the land clear so the scripted layout always fits.
 		Game.layout.props = Game.layout.props.filter(func(p): return not (p.x >= 3 and p.x <= 20 and p.z >= 5 and p.z <= 22))
@@ -41,6 +51,9 @@ func _run() -> void:
 		return
 	if "--look" in OS.get_cmdline_user_args():
 		await _run_look()
+		return
+	if "--art" in OS.get_cmdline_user_args():
+		await _run_art()
 		return
 	if "--cinematic" in OS.get_cmdline_user_args():
 		Game.tutorial_step = -1
@@ -201,6 +214,78 @@ func _run_look() -> void:
 		main.camera.size = sh[2]
 		await _frames(25)
 		await _shot(sh[0])
+	_finish()
+
+
+## Art review (with -- --art): the cabin at each level, every tree, each farmer outfit,
+## the mailbox and notice board, the tractor, a winter look and an overview.
+func _run_art() -> void:
+	Game.tutorial_step = -1
+	await _frames(30)
+	main.title_layer.get_child(0).continue_pressed.emit()
+	await _frames(30)
+	Game.minutes = 10 * 60
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.clock_running = false
+	main.hud.visible = false
+	main.camera.min_zoom = 1.5
+	var hs: Dictionary = Game.layout.house
+	var hw := Game.tile_world(hs.x, hs.z)
+	for lvl in [1, 2, 3]:
+		hs.level = lvl
+		main.world.refresh_house()
+		await _frames(6)
+		_focus(hw + Vector3(0, 0.9, 0.3), 5.0)
+		await _frames(20)
+		await _shot("a_house_%d" % lvl)
+		_log("house level %d nodes=%d chimneys=%d" % [lvl, main.world.house_node.find_children("*", "", true, false).size(), main.world.house_node.find_children("ChimneyTop", "Marker3D", true, false).size()])
+	hs.level = 1
+	hs.paint = 2
+	main.world.refresh_house()
+	await _frames(10)
+	await _shot("a_house_1_painted")
+	hs.erase("paint")
+	main.world.refresh_house()
+	_focus(Game.tile_world(11, 13) + Vector3(0, 0.9, 0), 6.0)
+	await _frames(20)
+	await _shot("a_trees")
+	var p = main.player
+	p.global_position = Game.tile_world(14, 11) + Vector3(0, 0.05, 0)
+	for o in ["a", "b", "c", "d"]:
+		Game.set_look(o, "m" if o in ["a", "b"] else "f")
+		await _frames(4)
+		p.model.rotation.y = 0.5
+		_focus(p.global_position + Vector3(0, 0.45, 0), 2.4)
+		await _frames(20)
+		await _shot("a_farmer_%s" % o)
+		_log("farmer %s hat pivot=%s" % [o, p.chibi.find_child("HatPivot", true, false) != null])
+	Game.set_look("a", "m")
+	await _frames(4)
+	p.model.rotation.y = 0.5
+	_focus(p.global_position + Vector3(0, 0.4, 0), 7.5)
+	await _frames(20)
+	await _shot("a_farmer_game_zoom")
+	var tr: Node3D = load("res://scripts/tractor.gd").new()
+	main.add_child(tr)
+	tr.position = Game.tile_world(15, 12)
+	tr.rotation.y = 0.6
+	_focus(tr.position + Vector3(0, 0.4, 0), 3.0)
+	await _frames(20)
+	await _shot("a_tractor")
+	tr.queue_free()
+	_focus(main.world.mailbox_pos + Vector3(-0.2, 0.6, 0), 3.4)
+	await _frames(20)
+	await _shot("a_mailbox_board")
+	_focus(Vector3(0, 0.3, 1.0), 15.0)
+	await _frames(25)
+	await _shot("a_overview")
+	Game.day = Game.season_days * 3 + 4
+	Game.day_started.emit(Game.day)
+	await _frames(30)
+	_focus(hw + Vector3(0, 0.6, 2.5), 8.0)
+	await _frames(20)
+	await _shot("a_winter")
+	_log("art review done: season=%s roofs=%d snow roof=%s" % [Game.season(), FarmPieces.roof_mats.size(), FarmPieces.roof_mats[0].albedo_color if not FarmPieces.roof_mats.is_empty() else "-"])
 	_finish()
 
 

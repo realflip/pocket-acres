@@ -33,6 +33,15 @@ static func apply_paint(root: Node, wall_hex: String, new_hex: String) -> void:
 	var target := Color(wall_hex) if wall_hex != "siding" else Color.WHITE
 	var painted := mat(new_hex, 0.85)
 	for n in root.find_children("*", "", true, false):
+		if n is MeshInstance3D and (n as MeshInstance3D).mesh:
+			# Our own models: walls are surface overrides tagged "paint".
+			var mi := n as MeshInstance3D
+			for si in mi.mesh.get_surface_count():
+				var so := mi.get_surface_override_material(si) as StandardMaterial3D
+				if so and so.has_meta("paint"):
+					var t := so.duplicate() as StandardMaterial3D
+					t.albedo_color = Color(new_hex).darkened(1.0 - float(so.get_meta("paint")))
+					mi.set_surface_override_material(si, t)
 		var m: Material = null
 		if n is MeshInstance3D:
 			m = n.material_override
@@ -122,6 +131,8 @@ static func q_material(part: String, wall_hex: String) -> StandardMaterial3D:
 	m.roughness = 0.88
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.resource_name = "Q_" + base
+	if base == "RoofBlack":
+		_add_roof(m)
 	if paint > 0.0:
 		m.set_meta("paint", paint)
 	_q_mats[key] = m
@@ -158,6 +169,105 @@ static func q_model(file: String, s: float, wall_hex: String = "b8473a") -> Node
 	return m
 
 
+# ---------- our own models (made by tools/make_art.py in Blender) ----------
+## Each surface is named after what it is (Wall, Roof, Trim, Glass, leafsGreen...) and gets one
+## of our materials here: tileable textures mapped by position like the Quaternius buildings,
+## shared flat colours for the small bits. Walls keep a "paint" tag (Build mode's paint);
+## roofs are listed so winter can snow on them; glass is the shared window material, which
+## lights up at dusk; leaves use the leaf materials the seasons recolour.
+const ART_DIR := "res://assets/art/"
+## part -> [texture ("" = flat colour), colour, roughness]. "wall" = the colour passed in.
+const ART_PARTS := {
+	"Wall": ["planks", "wall", 0.88], "WallPlaster": ["plaster", "wall", 0.9],
+	"Trim": ["plaster", "f6f0e4", 0.85], "Stone": ["plaster", "a39d94", 0.95],
+	"Roof": ["shingles", "6a5f57", 0.88], "RoofBrown": ["shingles", "7a5443", 0.88],
+	"RoofRed": ["shingles", "b04f3e", 0.88], "RoofDark": ["plaster", "4f4741", 0.9],
+	"Brick": ["planks", "a8553e", 0.9], "Wood": ["planks", "b58a5e", 0.88],
+	"WoodDark": ["planks", "7a5232", 0.88], "Door": ["planks", "b8432f", 0.8],
+	"DoorDark": ["planks", "6b3a2e", 0.8], "Blue": ["planks", "3f6f8f", 0.8],
+	"Green": ["", "6f9a78", 0.6], "Red": ["", "c8423a", 0.5], "Metal": ["", "8a8f96", 0.45],
+	"Rubber": ["", "33302d", 0.85], "Hub": ["", "f2c94c", 0.5], "Seat": ["", "3a3a3a", 0.7],
+	"Brass": ["", "e3c26a", 0.3], "Light": ["", "fff3c4", 0.2], "Pot": ["", "b8643c", 0.85],
+	"Flower": ["", "e86a8a", 0.7], "Bark": ["", "7a4e2e", 0.9],
+}
+static var _art_mats := {}
+## Roof materials (ours and the Quaternius ones) with their summer colour, for snow.
+static var roof_mats: Array[StandardMaterial3D] = []
+
+
+static func art_material(part: String, wall_hex: String) -> Material:
+	var base := part.get_slice(".", 0).get_slice("_", 0)
+	match base:
+		"Glass": return mat("9fd3e8", 0.15)
+		"leafsGreen": return mat("5fae3d", 0.9, "leafsGreen")
+		"leafsDark": return mat("3f8a35", 0.9, "leafsDark")
+	var spec: Array = ART_PARTS.get(base, ["", "cccccc", 0.85])
+	var col: String = wall_hex if spec[1] == "wall" and wall_hex != "" else ("d9b98c" if spec[1] == "wall" else spec[1])
+	var key := base + col
+	if _art_mats.has(key):
+		return _art_mats[key]
+	var m: StandardMaterial3D
+	if spec[0] == "":
+		m = StandardMaterial3D.new()
+		m.albedo_color = Color(col)
+		m.roughness = spec[2]
+	else:
+		m = StandardMaterial3D.new()
+		m.albedo_color = Color(col)
+		m.albedo_texture = _q_tex(spec[0])
+		m.uv1_triplanar = true
+		m.uv1_triplanar_sharpness = 4.0
+		m.uv1_scale = Vector3.ONE * (0.45 if spec[0] == "shingles" else 0.36)
+		m.roughness = spec[2]
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.resource_name = "ART_" + base
+	if spec[1] == "wall":
+		m.set_meta("paint", 1.0)
+	if base.begins_with("Roof") and base != "RoofDark":
+		_add_roof(m)
+	_art_mats[key] = m
+	return m
+
+
+static var _snow := 0.0
+
+
+static func _add_roof(m: StandardMaterial3D) -> void:
+	if not m in roof_mats:
+		m.set_meta("summer", m.albedo_color)
+		m.albedo_color = m.albedo_color.lerp(Color("f1f4f7"), _snow)
+		roof_mats.append(m)
+
+
+## Winter: 0 = no snow, 1 = white roofs.
+static func snow_roofs(amount: float) -> void:
+	_snow = amount
+	for m in roof_mats:
+		if is_instance_valid(m):
+			var c: Color = m.get_meta("summer")
+			m.albedo_color = c.lerp(Color("f1f4f7"), amount)
+
+
+## Load one of our models; null if it isn't there (the code-built stand-in is used instead).
+static func art_model(file: String, wall_hex := "") -> Node3D:
+	var path := ART_DIR + file + ".glb"
+	if not ResourceLoader.exists(path):
+		return null
+	var m := (load(path) as PackedScene).instantiate() as Node3D
+	for n in m.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		for si in mi.mesh.get_surface_count():
+			var src := mi.mesh.surface_get_material(si)
+			mi.set_surface_override_material(si, art_material(src.resource_name if src else "", wall_hex))
+	# Chimney tops (empties in Blender) become the markers the smoke comes out of.
+	for n in m.find_children("ChimneyTop*", "Node3D", true, false):
+		if not n is Marker3D:
+			chimney_marker(n, Vector3.ZERO)
+	return m
+
+
 static func _box(parent: Node3D, size: Vector3, pos: Vector3, m: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var b := BoxMesh.new()
@@ -186,6 +296,12 @@ static func _body(parent: Node3D, size: Vector3, pos: Vector3) -> StaticBody3D:
 static func cabin() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cabin"
+	var art := art_model("house_cabin", "c99d6a")
+	if art:
+		root.add_child(art)
+		_body(root, Vector3(2.5, 1.8, 2.1), Vector3(0, 0.9, 0))
+		_yard(root)
+		return root
 	var siding: Material = _look("M_Siding")
 	var shingle: Material = _look("M_Shingle")
 	var trim := mat("f4ecdc")
@@ -286,6 +402,13 @@ static func _window(root: Node3D, pos: Vector3, w: float, h: float, trim: Materi
 static func cottage_house() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Cottage"
+	var art := art_model("house_cottage", "f1e2c2")
+	if art:
+		root.add_child(art)
+		_body(root, Vector3(2.6, 1.8, 2.0), Vector3(0, 0.9, -0.1))
+		barrel(root, Vector3(1.1, 0, -1.3), 0.16)
+		crate(root, Vector3(-1.05, 0.12, -1.3), 0.24, 0.3)
+		return root
 	var wall := mat("f1e2c2")
 	var roof_m := mat("6d4c3d")
 	var trim := mat("fbf6ec")
@@ -343,6 +466,12 @@ static func cottage_house() -> Node3D:
 static func farmhouse() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Farmhouse"
+	var art := art_model("house_farmhouse", "f4efe6")
+	if art:
+		root.add_child(art)
+		_body(root, Vector3(2.7, 2.6, 1.95), Vector3(0, 1.3, -0.2))
+		barrel(root, Vector3(1.15, 0, -1.3), 0.16)
+		return root
 	var wall := mat("f4efe6")
 	var roof_m := mat("a2483a")
 	var trim := mat("ffffff")
@@ -1194,6 +1323,12 @@ static func truck_stop() -> Node3D:
 	var wood := mat("8a5a36")
 	_box(root, Vector3(0.08, 0.9, 0.08), Vector3(0.62, 0.45, 0.62), wood)
 	_box(root, Vector3(0.55, 0.3, 0.05), Vector3(0.62, 0.85, 0.62), mat("f0a529"))
+	var mb := art_model("mailbox")
+	if mb:
+		mb.position = Vector3(-0.62, 0, 0.62)
+		mb.scale = Vector3.ONE * 0.9
+		root.add_child(mb)
+		return root
 	_box(root, Vector3(0.06, 0.6, 0.06), Vector3(-0.62, 0.3, 0.62), wood)
 	_box(root, Vector3(0.22, 0.16, 0.3), Vector3(-0.62, 0.66, 0.62), mat("c0392b"))
 	return root
@@ -1305,9 +1440,15 @@ static func tree(v: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Tree"
 	root.add_to_group("sway")
-	var bark := mat("7a4e2e")
 	var k := v % 4
 	var sc := 0.95 + 0.1 * float((v * 7) % 3)
+	var art := art_model(["tree_round_a", "tree_round_b", "tree_poplar", "tree_pine"][k])
+	if art:
+		root.add_child(art)
+		root.scale = Vector3.ONE * sc
+		_body(root, Vector3(0.35, 1.2, 0.35), Vector3(0, 0.6, 0))
+		return root
+	var bark := mat("7a4e2e")
 	if k == 3:
 		# A pine: a short trunk and three stacked cones.
 		_trunk(root, 0.09, 0.12, 0.6, bark)
