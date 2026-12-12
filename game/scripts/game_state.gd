@@ -197,6 +197,9 @@ const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of prefer
 const HEAVY := ["pumpkin", "melon", "hay"] # by hand: one at a time (and walking tires you faster)
 const HAND_HEAVY := 1 # heavy things you can carry by hand at once
 const HEAVY_WALK := 5.0 # by hand, every this many units walked with a heavy thing costs 1 energy
+## Building materials are bulky: by hand you carry this many of each; the wheelbarrow takes
+## a load (its capacity). Keep the rest in the storage shed: building uses it from there.
+const BULKY := {"lumber": 5, "stone": 5}
 const MATERIALS := ["lumber", "stone", "glass", "fuel"] # don't count toward what you carry
 const PLACEABLES := ["sprinkler", "sprinkler_q"] # hotbar items you put on the field (don't count either)
 const SILO_CAP := 100
@@ -289,7 +292,7 @@ const REPAIR_MINUTES := 30
 ## Storage shed: what it holds at each level, and what the next level takes.
 const SHED_CAPS := [50, 100, 200]
 const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
-const SHED_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay",
+const SHED_ITEMS := ["lumber", "stone", "glass", "turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay",
 	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
@@ -759,6 +762,11 @@ func buy_barrow_tray() -> bool:
 
 ## "" if you can pick up n of id, otherwise the reason you can't.
 func can_carry(id: String, n: int = 1) -> String:
+	if BULKY.has(id):
+		if count(id) + n > bulky_limit(id):
+			return ("The wheelbarrow holds %d %s" % [bulky_limit(id), item_name(id).to_lower()]) if barrow.held \
+				else "You can carry %d %s at a time by hand. The wheelbarrow carries more, or keep it in the shed" % [bulky_limit(id), item_name(id).to_lower()]
+		return ""
 	if id.begins_with("seed_") or id in MATERIALS or MEALS.has(id):
 		return ""
 	if id in HEAVY and not barrow.held and heavy_carried() + n > HAND_HEAVY:
@@ -782,7 +790,13 @@ static func is_carried_item(id: String) -> bool:
 
 
 ## How many of this you can pick up right now (by hand, heavy things one at a time).
+func bulky_limit(id: String) -> int:
+	return carry_capacity() if barrow.held else int(BULKY.get(id, 999))
+
+
 func carry_limit(id: String) -> int:
+	if BULKY.has(id):
+		return maxi(0, bulky_limit(id) - count(id))
 	var n := carry_room()
 	if id in HEAVY and not barrow.held:
 		n = mini(n, maxi(0, HAND_HEAVY - heavy_carried()))
@@ -2312,6 +2326,9 @@ static func _clean_layout(d) -> Dictionary:
 		var cq := {"id": int(q.get("id", 0)), "x": int(q.x), "z": int(q.z), "w": int(q.w), "h": int(q.h)}
 		if q.has("gate"):
 			cq["gate"] = int(q.gate)
+		var ga: Array = q.get("gate_at", [])
+		if ga.size() == 2:
+			cq["gate_at"] = [int(ga[0]), int(ga[1])]
 		out.pens.append(cq)
 	var single_pen: bool = pl.size() == 1 and not d.has("pens")
 	for k in ["house", "stop"]:
@@ -2598,9 +2615,9 @@ func site_drop_off(store: Dictionary, cost: Dictionary) -> Dictionary:
 	if not store.has("delivered") or store.get("stocked", false):
 		store["delivered"] = site_have(store, cost)
 	for id in miss:
-		var n := mini(count(id), int(miss[id]))
+		var n := mini(material_count(id), int(miss[id]))
 		if n > 0:
-			remove_item(id, n)
+			spend_cost({id: n}) # what you carry first, then from the storage shed
 			store.delivered[id] = int(store.delivered.get(id, 0)) + n
 			dropped[id] = n
 	if site_missing(store, cost).is_empty():
@@ -2627,10 +2644,44 @@ static func cost_text(cost: Dictionary) -> String:
 
 
 ## What's still missing for a cost from what you have, e.g. "14 lumber" ("" = you have it all).
+## Building materials you have: carried, plus what's in the storage shed.
+func material_count(id: String) -> int:
+	return count(id) + (shed_count(id) if id in MATERIALS else 0)
+
+
+## Got some lumber or stone (clearing land): into your arms as far as you can carry, then
+## the storage shed, then (nowhere else to put it) your arms anyway.
+func gain_material(id: String, n: int) -> void:
+	var hand := mini(n, carry_limit(id))
+	add_item(id, hand)
+	n -= hand
+	if n > 0 and shed_capacity() > 0:
+		var k := mini(n, maxi(0, shed_capacity() - shed_used()))
+		shed[id] = shed_count(id) + k
+		n -= k
+	if n > 0:
+		add_item(id, n)
+
+
+## Use up a cost: from your hands first, then (materials) from the shed.
+func spend_cost(cost: Dictionary) -> void:
+	for id in cost:
+		var n := int(cost[id])
+		var hand := mini(n, count(id))
+		remove_item(id, hand)
+		n -= hand
+		if n > 0 and id in MATERIALS:
+			var k := mini(n, shed_count(id))
+			shed[id] = shed_count(id) - k
+			if shed[id] <= 0:
+				shed.erase(id)
+	inventory_changed.emit()
+
+
 func missing_text(cost: Dictionary) -> String:
 	var parts := PackedStringArray()
 	for id in cost:
-		var short := int(cost[id]) - count(id)
+		var short := int(cost[id]) - material_count(id)
 		if short > 0:
 			parts.append("%d %s" % [short, ITEMS[id].name.to_lower()])
 	return ", ".join(parts)

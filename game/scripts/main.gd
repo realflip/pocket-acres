@@ -1392,8 +1392,24 @@ func _process_interact() -> void:
 			go_to(pos, _interact_range(t) * 0.6)
 
 
+## What the farmer should turn to face when they get there (the person, not the spot).
+func _look_pos(t: Dictionary) -> Vector3:
+	match t.kind:
+		"hana":
+			return hana.global_position
+		"villager":
+			if countryside:
+				var vp: Vector3 = countryside.visitor_pos(t.id)
+				if vp != Vector3.INF:
+					return vp
+		"mailbox":
+			if world and world.notice_pos != Vector3.INF:
+				return world.notice_pos
+	return _interact_pos(t)
+
+
 func _do_interact(t: Dictionary) -> void:
-	player.face_toward(_interact_pos(t))
+	player.face_toward(_look_pos(t))
 	if t.kind == "prop":
 		_swing_at_prop(t)
 		return
@@ -2033,6 +2049,12 @@ func _swing_at_prop(t: Dictionary) -> void:
 		Sfx.play("error", -6.0)
 		Game.toast.emit("That needs the %s (%s)" % [Game.item_name(tool).to_lower(), _slot_key(tool)], tool)
 		return
+	# Lumber and stone are bulky: if your arms (or barrow) and the shed are both full, stop.
+	for id in c.gives:
+		if Game.carry_limit(id) + maxi(0, Game.shed_capacity() - Game.shed_used()) < int(c.gives[id]):
+			Sfx.play("error", -6.0)
+			Game.toast.emit(Game.can_carry(id, int(c.gives[id])) + ". Use it on a building, or make room in the shed", id)
+			return
 	if not Game.use_energy(int(Game.ITEMS[tool].energy)):
 		Game.toast.emit("Too tired. Time for bed?", "bed")
 		return
@@ -2057,8 +2079,15 @@ func _swing_at_prop(t: Dictionary) -> void:
 	var got := PackedStringArray()
 	var gives: Dictionary = c.gives
 	for id in gives:
-		Game.add_item(id, int(gives[id]))
-		got.append("+%d %s" % [gives[id], Game.item_name(id)])
+		# What you can't carry is stacked in the storage shed for you.
+		var hand := mini(int(gives[id]), Game.carry_limit(id))
+		Game.add_item(id, hand)
+		var rest := int(gives[id]) - hand
+		if rest > 0:
+			var k := mini(rest, maxi(0, Game.shed_capacity() - Game.shed_used()))
+			if k > 0:
+				Game.shed[id] = Game.shed_count(id) + k
+		got.append("+%d %s" % [gives[id], Game.item_name(id)] + (" (some to the shed)" if rest > 0 else ""))
 	match what:
 		"tree":
 			Sfx.play("hay", 0.0)
@@ -2623,8 +2652,7 @@ func upgrade_shed() -> void:
 	if not Game.use_energy(Game.BUILD_ENERGY):
 		Game.toast.emit("Too tired to build. Time for bed?", "bed")
 		return
-	for id in cost:
-		Game.remove_item(id, int(cost[id]))
+	Game.spend_cost(cost)
 	var p := Game.done_piece("shed")
 	await _hammer_at(world.piece_center(p), 3)
 	Game.advance_minutes(Game.BUILD_MINUTES)
@@ -2648,8 +2676,7 @@ func repair_piece(p: Dictionary) -> void:
 	if not Game.use_energy(Game.REPAIR_ENERGY):
 		Game.toast.emit("Too tired. Time for bed?", "bed")
 		return
-	for id in cost:
-		Game.remove_item(id, int(cost[id]))
+	Game.spend_cost(cost)
 	await _hammer_at(world.piece_center(p), 2)
 	Game.advance_minutes(Game.REPAIR_MINUTES)
 	p.repair = false
@@ -2743,8 +2770,7 @@ func grow_home(p: Dictionary) -> void:
 	if not Game.use_energy(Game.BUILD_ENERGY):
 		Game.toast.emit("Too tired to build. Time for bed?", "bed")
 		return
-	for id in cost:
-		Game.remove_item(id, int(cost[id]))
+	Game.spend_cost(cost)
 	await _hammer_at(world.piece_center(p), 3)
 	Game.advance_minutes(Game.BUILD_MINUTES)
 	p.level = int(p.get("level", 1)) + 1

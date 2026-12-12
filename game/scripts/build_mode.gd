@@ -14,17 +14,17 @@ var TOOLS: Array = [
 	["path", "path", "Path", "Paint stepping-stone paths. Just for looks (and walking)."],
 	["erase", "erase", "Erase", "Remove road and path tiles."],
 	["field", "field", "Field", "Drag on open ground to draw a field (2×2 to %d tiles; up to %d fields). Drag a corner to resize one, or its middle to move it (crops come along). Erase tool: click a field to take it up." % [FIELD_MAX, FIELDS_MAX]],
-	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). R: move the gate. Erase: take up an empty pen." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
-	["coop", "coop", "Coop", "Chicken coop blueprint: place it inside a pen of its own, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
-	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk and hay in it. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
+	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). Click a tile along its fence to put the gate there (R: next side). Erase: take up an empty pen." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
+	["coop", "coop", "Coop", "Chicken coop blueprint (needs a pen): place it inside the pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
+	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk, hay, lumber and stone in it (building sites use the lumber and stone in it for you). R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
 	["greenhouse", "greenhouse", "Greenhouse", "Greenhouse blueprint (4 × 4): anywhere on your land. Build it yourself (%s, %d sessions); any crop grows inside in any season. Unlocks in autumn of your first year. Glass is at the hardware store." % [Game.cost_text(Game.PIECES.greenhouse.cost), Game.PIECES.greenhouse.sessions]],
-	["stable", "stable", "Stable", "Stable blueprint: against a pen of its own, door opening into it (R turns it). Build it yourself (%s, %d sessions); then buy horses at the animal ranch. Click one to ride it." % [Game.cost_text(Game.PIECES.stable.cost), Game.PIECES.stable.sessions]],
+	["stable", "stable", "Stable", "Stable blueprint (needs a pen): against the pen's fence or inside it, door opening into the pen (R turns it). Build it yourself (%s, %d sessions); then buy horses at the animal ranch. Click one to ride it." % [Game.cost_text(Game.PIECES.stable.cost), Game.PIECES.stable.sessions]],
 	["well", "well", "Well", "Well: anywhere on your land (%s, 1 session). Fill your watering can at it, so build one near your fields." % Game.cost_text(Game.PIECES.well.cost)],
 	["silo", "silo", "Silo", "Silo blueprint: anywhere on your land. Build it yourself (%s, %d sessions). Holds %d hay and tops up the hay feeder every night." % [Game.cost_text(Game.PIECES.silo.cost), Game.PIECES.silo.sessions, Game.SILO_CAP]],
 	["preserves", "preserves", "Preserves jar", "Preserves jar (%d coins, paid when you place it): %s" % [Game.PIECES.preserves.price, Game.PIECES.preserves.rule]],
 	["mill", "mill", "Mill", "Mill (%d coins, paid when you place it): %s" % [Game.PIECES.mill.price, Game.PIECES.mill.rule]],
 	["press", "press", "Cheese press", "Cheese press (%d coins, paid when you place it): %s" % [Game.PIECES.press.price, Game.PIECES.press.rule]],
-	["barn", "barn", "Barn", "Barn blueprint: place it against a pen of its own with the door opening into it, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
+	["barn", "barn", "Barn", "Barn blueprint (needs a pen): against the pen's fence or inside it, door opening into the pen, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
 	["deco_flowers", "flowers", "Flowers", "Flower bed: %d coins a tile. Click or drag to plant; Erase takes it up (half back)." % Game.DECOR.flowers.price],
 	["deco_hedge", "hedge", "Hedge", "A little clipped hedge: %d coins a tile. Click or drag." % Game.DECOR.hedge.price],
 	["deco_bench", "bench", "Bench", "A garden bench: %d coins. R or Rotate turns it." % Game.DECOR.bench.price],
@@ -293,6 +293,8 @@ func _build_ui() -> void:
 		var id: String = t[0]
 		var b := _tool_button(t[1], t[2])
 		b.custom_minimum_size = Vector2(88, 92)
+		if _size_text(id) != "":
+			b.tooltip_text = "%s · %s" % [t[2], _size_text(id).trim_suffix(". ").replace("Size: ", "")]
 		b.pressed.connect(func():
 			select_tool(id)
 			Sfx.play("select", -4.0))
@@ -357,6 +359,18 @@ func _style_tool_button(b: Button, sel: bool) -> void:
 		b.add_theme_color_override(c, UiKit.DARK)
 
 
+## "Size: 3 × 3 tiles. " for buildings, so you can plan the space.
+func _size_text(id: String) -> String:
+	if Game.PIECES.has(id):
+		var n := int(Game.PIECES[id].size)
+		return "Size: %d × %d tile%s. " % [n, n, "" if n == 1 else "s"]
+	if id == "house":
+		return "Size: 3 × 3 tiles. "
+	if id.begins_with("deco_"):
+		return "Size: 1 tile. "
+	return ""
+
+
 func select_tool(id: String) -> void:
 	tool = id
 	_cancel_pending()
@@ -365,6 +379,8 @@ func select_tool(id: String) -> void:
 	world.show_parcel_labels(id == "land")
 	if id == "land":
 		_say("You have %s coins." % world._fmt(Game.coins))
+	elif id in Game.HOMES and Game.pens().is_empty():
+		_say("Build a pen first (Pen tool): the %s goes inside it%s." % [str(Game.PIECES[id].name).to_lower(), "" if id == "coop" else " or against its fence, door opening into it"])
 	_refresh_ui()
 
 
@@ -392,7 +408,7 @@ func _refresh_ui() -> void:
 		_style_tool_button(_tool_buttons[id], id == tool)
 	for t in TOOLS:
 		if t[0] == tool:
-			_hint.text = t[3]
+			_hint.text = _size_text(tool) + t[3]
 	if first_setup:
 		_title.text = "Lay out your farm"
 		var g := [
@@ -626,6 +642,21 @@ func _drag_to(t: Vector2i) -> void:
 
 
 func _release(t: Vector2i) -> void:
+	if tool == "pen" and _drag_corner == 4 and t == _move_from and _zone_idx >= 0 and _zone_idx < Game.pens().size():
+		# A click (no drag) on the pen's fence: put the gate there.
+		var pen: Dictionary = Game.pens()[_zone_idx]
+		var r: Rect2i = world.pen_rect(pen)
+		var edge := t.x == r.position.x or t.y == r.position.y or t.x == r.end.x - 1 or t.y == r.end.y - 1
+		_field_preview.visible = false
+		_drag_corner = -1
+		if edge:
+			_set_gate(_zone_idx, t)
+		else:
+			_say("Click a tile along the pen's fence to put its gate there, or drag the middle to move the pen.")
+		_update_field_handles()
+		_painted.clear()
+		_refresh_ui()
+		return
 	if tool in ["field", "pen"]:
 		var r := _field_rect_for_drag(t)
 		_field_preview.visible = false
@@ -635,6 +666,25 @@ func _release(t: Vector2i) -> void:
 		_update_field_handles()
 	_painted.clear()
 	_refresh_ui()
+
+
+func _set_gate(k: int, t: Vector2i) -> void:
+	var pen: Dictionary = Game.pens()[k]
+	var old: Array = pen.get("gate_at", [])
+	pen["gate_at"] = [t.x, t.y]
+	var pp: Dictionary = world.pen_parts(pen)
+	if pp.get("gate_in", Vector2i(-99, -99)) != t:
+		if old.is_empty():
+			pen.erase("gate_at")
+		else:
+			pen["gate_at"] = old
+		_say("The gate can't go there: something's outside that bit of fence, or it's where a door, the trough or the feeder is.")
+		Sfx.play("error", -6.0)
+		return
+	world.refresh_pen()
+	main.layout_changed()
+	_say("Gate moved. (Click another fence tile to move it again.)")
+	Sfx.play("select", -6.0)
 
 
 # ---------- cabin ----------
@@ -650,6 +700,7 @@ func rotate_house() -> void:
 			return
 		var nxt: int = valid[(valid.find(int(pp.gate_side)) + 1) % valid.size()]
 		Game.pens()[_zone_idx]["gate"] = nxt
+		Game.pens()[_zone_idx].erase("gate_at")
 		world.refresh_pen()
 		main.layout_changed()
 		_say("The pen gate now faces %s." % ["north", "south", "west", "east"][nxt])
@@ -1326,6 +1377,12 @@ func _apply_pen(r: Rect2i) -> void:
 		np["id"] = int(cur.id)
 		if cur.has("gate"):
 			np["gate"] = int(cur.gate)
+		var ga: Array = cur.get("gate_at", [])
+		if ga.size() == 2:
+			# The gate moves with the pen; if the pen was resized it stays where it was if
+			# that's still on the fence (otherwise the gate picks a side by itself).
+			var mv := r.position - old.position if _drag_corner == 4 else Vector2i.ZERO
+			np["gate_at"] = [int(ga[0]) + mv.x, int(ga[1]) + mv.y]
 		Game.layout.pens[_zone_idx] = np
 	world.refresh_pen()
 	world.refresh_pieces()
@@ -1448,12 +1505,27 @@ func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) ->
 				if q.get("id", -1) != p.get("id", -2) and t in world.piece_tiles(q):
 					return "Something's in the way (%s)." % q.kind
 		return ""
-	# Barn or stable: outside the pen, door opening into it.
+	# Barn or stable: against the pen's fence (outside), or inside the pen; either way the door
+	# opens into the pen.
+	var n_in := 0
 	for t in tiles:
 		if r.has_point(t):
-			return "The %s goes outside the pen, against its fence." % nm
-		if occ.has(t) and not ignore.has(t) and (occ[t] != "pen" or _other_pen_has(t, int(pen.get("id", -1)))):
-			return "Something's in the way (%s)." % occ[t]
+			n_in += 1
+	if n_in > 0 and n_in < tiles.size():
+		return "The %s goes either inside the pen or outside against its fence, not across it." % nm
+	if n_in == tiles.size():
+		for t in tiles:
+			if t in [parts.feeder_tile, parts.trough_tile, parts.gate_in] and not ignore.has(t):
+				return "Leave room for the trough, the feeder and the gate."
+			for q in pieces:
+				if q.get("id", -1) != p.get("id", -2) and t in world.piece_tiles(q):
+					return "Something's in the way (%s)." % q.kind
+		if Game.pen_area(pen) - tiles.size() < 4:
+			return "The pen is too small to fit the %s inside: make it bigger, or put the %s against the fence." % [nm, nm]
+	else:
+		for t in tiles:
+			if occ.has(t) and not ignore.has(t) and (occ[t] != "pen" or _other_pen_has(t, int(pen.get("id", -1)))):
+				return "Something's in the way (%s)." % occ[t]
 	var door: Vector2i = world.piece_door_tile(p)
 	if not r.has_point(door):
 		return "Turn the %s so its door opens into the pen (R or Rotate)." % nm
@@ -1631,7 +1703,7 @@ func _clear_tiles(tiles: Array, apply: bool) -> String:
 	for id in got:
 		gains.append("+%d %s" % [got[id], Game.item_name(id).to_lower()])
 		if apply:
-			Game.add_item(id, got[id])
+			Game.gain_material(id, got[id])
 	if apply:
 		Sfx.play("hay", -4.0)
 	return "%s %s: %s (half what the axe or pickaxe would give)." % ["Cleared" if apply else "Clears", ", ".join(what), ", ".join(gains)]

@@ -329,6 +329,14 @@ func visitor_greet(_from: Vector3) -> void:
 			_visit.node.emote("wave")
 
 
+func visitor_pos(id: String) -> Vector3:
+	if not _visit.is_empty() and str(_visit.id) == id:
+		return (_visit.node as Node3D).global_position
+	if _fest_people.has(id):
+		return (_fest_people[id] as Node3D).global_position
+	return Vector3.INF
+
+
 func visitor_id() -> String:
 	return "" if _visit.is_empty() or _visit.stage != "wait" else str(_visit.id)
 

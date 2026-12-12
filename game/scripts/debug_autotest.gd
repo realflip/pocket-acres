@@ -2347,6 +2347,39 @@ func _test_ambience() -> void:
 	Game.cargo.erase("hay")
 	Game.inventory["hay"] = hay_before
 	Game.barrow.held = held0
+	# Lumber is bulky: 5 by hand; the shed takes the rest and building sites use it from there.
+	var lum0 := Game.count("lumber")
+	var shed0: Dictionary = Game.shed.duplicate()
+	Game.barrow.held = false
+	Game.inventory["lumber"] = 0
+	Game.cargo["lumber"] = 20
+	var lg := Game.unload_cargo("lumber", 20)
+	_log("lumber from the truck by hand: took %d (left %d) can_carry more: '%s'" % [lg, Game.cargo_count("lumber"), Game.can_carry("lumber")])
+	Game.cargo.erase("lumber")
+	Game.shed["lumber"] = 12
+	var fake := {"delivered": {}, "stocked": false}
+	var dropped := Game.site_drop_off(fake, {"lumber": 15})
+	_log("site drop-off from hands + shed: %s, in hand %d, shed lumber %d, missing %s" % [dropped, Game.count("lumber"), Game.shed_count("lumber"), Game.site_missing(fake, {"lumber": 15})])
+	Game.shed = shed0
+	Game.inventory["lumber"] = lum0
+	Game.barrow.held = held0
+	# Pen gate where you click; a barn inside the pen.
+	if not Game.pens().is_empty():
+		var pen0: Dictionary = Game.pens()[0]
+		var rr: Rect2i = main.world.pen_rect(pen0)
+		var gb = main.build
+		var before: Dictionary = main.world.pen_parts(pen0)
+		var tries := [Vector2i(rr.position.x + 1, rr.position.y), Vector2i(rr.end.x - 1, rr.position.y + 1), Vector2i(rr.position.x, rr.end.y - 2), Vector2i(rr.position.x + 1, rr.end.y - 1)]
+		var moved := false
+		for gt in tries:
+			if gb and not moved:
+				gb._zone_idx = 0
+				gb._set_gate(0, gt)
+				moved = main.world.pen_parts(Game.pens()[0]).gate_in == gt
+				_log("gate to %s: gate_in now %s (was %s) ok=%s" % [gt, main.world.pen_parts(Game.pens()[0]).gate_in, before.gate_in, moved])
+		var big := {"id": 77, "x": 2, "z": 2, "w": 6, "h": 6}
+		var inside := {"kind": "barn", "x": 4, "z": 4, "rot": 0.0, "id": -9}
+		_log("barn inside a 6x6 pen: '%s'" % (gb._piece_fits(inside, big, []) if gb else "no build mode"))
 	# Buildings fade when they hide a feeder you're at.
 	var faded := []
 	for h in main.herds:

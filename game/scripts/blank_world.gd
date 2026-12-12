@@ -1115,8 +1115,12 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 	var barn_door := Vector2i(-99, -99)
 	var barn_out := Vector2i(-99, -99)
 	var doors: Array = [] # [door tile inside, tile outside] for each barn / stable opening in
+	var under := {} # pen tiles a building stands on (a barn or stable inside the pen)
 	for p in pieces:
-		if p.kind in ["barn", "stable"] and r.has_point(piece_door_tile(p)) and not r.has_point(Vector2i(p.x, p.z)):
+		if p.kind in ["barn", "stable"] and r.has_point(piece_door_tile(p)):
+			if r.has_point(Vector2i(p.x, p.z)):
+				for t in piece_tiles(p):
+					under[t] = true
 			var dt := piece_door_tile(p)
 			doors.append([dt, dt - piece_dir(p)])
 			if barn_door == Vector2i(-99, -99):
@@ -1137,7 +1141,7 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 		var sd: Array = sides[si]
 		var inside: Vector2i = sd[1]
 		var outside: Vector2i = inside + sd[0]
-		if doors.any(func(dd): return dd[0] == inside) or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
+		if doors.any(func(dd): return dd[0] == inside) or under.has(inside) or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
 			continue
 		if _blocked_by_extra(Game.tile_world(outside.x, outside.y)):
 			continue # e.g. the parked truck is right outside
@@ -1150,10 +1154,19 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 	var want := int(pen.get("gate", -1))
 	if want in valid:
 		best = sides[want]
+	# Or exactly where you put it (Pen tool: click a fence tile of the pen).
+	var ga: Array = pen.get("gate_at", [])
+	if ga.size() == 2:
+		var gt := Vector2i(int(ga[0]), int(ga[1]))
+		for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
+			if r.has_point(gt) and not r.has_point(gt + d) and gate_spot_ok(pen, gt, d, occ, doors, under):
+				best = [d, gt]
+				break
 	var gate_in: Vector2i = best[1]
 	var taken := [gate_in]
 	for dd in doors:
 		taken.append(dd[0])
+	taken.append_array(under.keys())
 	var ne := Vector2i(r.end.x - 1, r.position.y)
 	var nw := r.position
 	var se := r.end - Vector2i.ONE
@@ -1181,6 +1194,16 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 		"trough_tile": trough_t, "trough": tc + Vector3(0, 0, tn * 0.22), "trough_stand": tc + Vector3(0, 0, -tn * 0.42),
 		"feeder_tile": feeder_t, "feeder": fc + Vector3(fw * 0.25, 0, 0), "feeder_stand": fc + Vector3(-fw * 0.42, 0, 0),
 	}
+
+
+## Can the gate go on pen tile gt, opening in direction d (out of the pen)?
+func gate_spot_ok(_pen: Dictionary, gt: Vector2i, d: Vector2i, occ: Dictionary, doors: Array, under: Dictionary) -> bool:
+	var outside := gt + d
+	if doors.any(func(dd): return dd[0] == gt) or under.has(gt) or not Game.owned(outside):
+		return false
+	if occ.has(outside) and not occ[outside] in ["road", "path"]:
+		return false
+	return not _blocked_by_extra(Game.tile_world(outside.x, outside.y))
 
 
 ## The first pen ({} if none): older code paths and tests that think of one pen.
@@ -1513,6 +1536,8 @@ func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
 	var eggs := Vector3.INF
 	var coop_c := Vector3.INF
 	for p in Game.layout.get("pieces", []):
+		if p.kind in ["barn", "stable"] and r.has_point(Vector2i(p.x, p.z)):
+			avoid.append([piece_center(p), float(Game.PIECES[p.kind].size) * 0.62])
 		if p.kind == "coop" and r.has_point(Vector2i(p.x, p.z)):
 			coop_c = piece_center(p)
 			var d := piece_dir(p)
