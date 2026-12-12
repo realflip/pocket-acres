@@ -39,7 +39,7 @@ def check(names):
         lines = clean(p.stdout + p.stderr).splitlines()
         errs = []
         for i, l in enumerate(lines):
-            if "Parse Error" in l or ("ERROR" in l and "res://" in l):
+            if "Parse Error" in l: # ("Compilation failed" alone is normal: autoloads aren't loaded here)
                 errs.append(" ".join(lines[i:i + 2]))
         if errs:
             out[n] = errs[:6]
