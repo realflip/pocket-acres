@@ -899,7 +899,15 @@ func _run_build() -> void:
 	b.select_tool("shed")
 	b.piece_rot = 0.0
 	await _frames(5)
-	await _click_world(_tile(10, 12))
+	# A free spot for the shed (the field sits where (10, 12) used to be free).
+	var shed_t := Vector2i(10, 12)
+	if b._piece_problem("shed", b._piece_origin("shed", shed_t), 0.0) != "":
+		for j in range(Game.START_OWNED.position.y, Game.START_OWNED.end.y):
+			for i in range(Game.START_OWNED.position.x, Game.START_OWNED.end.x):
+				if shed_t == Vector2i(10, 12) and b._piece_problem("shed", b._piece_origin("shed", Vector2i(i, j)), 0.0) == "":
+					shed_t = Vector2i(i, j)
+	_log("shed spot: %s" % shed_t)
+	await _click_world(_tile(shed_t.x, shed_t.y))
 	_log("shed blueprint: %s '%s'" % [Game.layout.pieces.filter(func(q): return q.kind == "shed"), b._status.text])
 	b.exit()
 	await _frames(10)
@@ -968,10 +976,12 @@ func _run_build() -> void:
 		_log("second barn: '%s'" % b._status.text)
 		b.select_tool("erase")
 		await _frames(3)
-		await _click_world(_tile(10, 12))
+		await _click_world(_tile(shed_t.x, shed_t.y))
 		_log("erase full shed: '%s'" % b._status.text)
-		Game.take_from_shed("turnip", 99)
-		await _click_world(_tile(10, 12))
+		for sid in Game.shed.keys():
+			Game.take_from_shed(sid, 999)
+		Game.shed.clear()
+		await _click_world(_tile(shed_t.x, shed_t.y))
 		_log("bulldoze shed asks: '%s' / '%s'" % [b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
 		var lum0 := Game.count("lumber")
 		await _yes()
@@ -1079,6 +1089,7 @@ func _run_build() -> void:
 	await _test_playtest_fixes(b)
 	await _test_playtest2(b)
 	await _test_inbox_7i(b)
+	await _test_fields_7j(b)
 	await _test_chibi()
 	await _test_ambience()
 
@@ -1656,6 +1667,15 @@ func _test_tractor() -> void:
 	await _frames(5)
 	await _shot("b27_tractor_panel")
 	main.close_panels()
+	# The tractor works big fields only (7j): first check it leaves a garden alone, then make
+	# the first field a big one and work it with wheat in summer.
+	var day0 := Game.day
+	var kind0: String = Game.field_kind(Game.fields()[0]) if Game.is_blank() and not Game.fields().is_empty() else ""
+	if kind0 != "":
+		_log("tractor field kind before: %s (plot kind_at(0,0)=%s)" % [kind0, main.plot.kind_at(Vector2i(0, 0))])
+		Game.layout.fields[0]["kind"] = "big"
+		main.apply_layout()
+		Game.day = Game.season_days + 3 # summer: wheat is in season
 	# A clean row to work: the plot's middle row, cleared.
 	var r: int = main.plot.rows / 2
 	for c in main.plot.cols:
@@ -1679,14 +1699,15 @@ func _test_tractor() -> void:
 		var att: String = ["tiller", "seeder", "harvester"][pass_i]
 		Game.tractor.att = att
 		main.player.ride.refresh()
+		var sc: String = "wheat" if kind0 != "" else "turnip"
 		if att == "seeder":
-			Game.add_item("seed_turnip", 30)
-			Game.select_slot(Game.hotbar().find("seed_turnip"))
+			Game.add_item("seed_" + sc, 30)
+			Game.select_slot(Game.hotbar().find("seed_" + sc))
 		if att == "harvester":
 			for tt in main.plot.tiles:
 				var d: Dictionary = main.plot.tiles[tt]
-				if d.crop == "turnip":
-					d.age = Game.crop_days("turnip")
+				if d.crop == sc:
+					d.age = Game.crop_days(sc)
 					main.plot._refresh(tt)
 		var fuel0: int = Game.tractor.fuel
 		# Drive to one end of the row, then along it (the bar trails behind you).
@@ -1701,9 +1722,9 @@ func _test_tractor() -> void:
 		for tt in main.plot.tiles:
 			if main.plot.tiles[tt].tilled:
 				tilled += 1
-			if main.plot.tiles[tt].crop == "turnip":
+			if main.plot.tiles[tt].crop == sc:
 				planted += 1
-		_log("tractor %s pass: tilled=%d turnips=%d hopper=%d fuel %d -> %d" % [att, tilled, planted, Game.hopper_used(), fuel0, Game.tractor.fuel])
+		_log("tractor %s pass: tilled=%d %s=%d hopper=%d fuel %d -> %d" % [att, tilled, sc, planted, Game.hopper_used(), fuel0, Game.tractor.fuel])
 		if pass_i == 0:
 			_focus(main.player.global_position, 5.0)
 			await _frames(15)
@@ -1712,6 +1733,11 @@ func _test_tractor() -> void:
 	main.hop_off()
 	await _frames(5)
 	_log("hopped off: riding=%s parked at %s" % [main.player.ride != null, main.tractor_node.position if main.tractor_node else null])
+	if kind0 != "":
+		# Back to a garden for the tests after this one (wheat left on it stays put).
+		Game.layout.fields[0]["kind"] = kind0
+		main.apply_layout()
+		Game.day = day0
 	var cg := Game.cargo_used()
 	_log("hopper to truck: moved=%d cargo %d -> %d" % [Game.hopper_to_truck(), cg, Game.cargo_used()])
 	Game.add_item("fuel", 2)
@@ -3303,3 +3329,116 @@ func _test_inbox_7i(b) -> void:
 	main.close_panels()
 	await _frames(5)
 	Game.energy = Game.max_energy()
+
+
+## build-7j: two kinds of field. Gardens (vegetables, hand work) and big fields (wheat, corn;
+## the tractor; by hand slow and tiring). Buying land with its crop or bare.
+func _test_fields_7j(b) -> void:
+	var day0 := Game.day
+	Game.day = Game.season_days + 5 # summer
+	Game.minutes = 9 * 60
+	main.enter_build()
+	await _frames(10)
+	# Field group: Garden and Big field.
+	b._open_group = "field"
+	b.select_tool("bigfield")
+	await _frames(3)
+	_log("7j field group: garden=%s big=%s" % [b._tool_buttons.field.visible, b._tool_buttons.bigfield.visible])
+	await _shot("j01_field_tools")
+	# Limits: a garden can't be big, a big field can't be small.
+	var f0 := Game.fields().size()
+	b._zone_idx = -1
+	_log("7j big 3x3: '%s'" % b._field_problem(Rect2i(0, 0, 3, 3)))
+	_log("7j big 8x8: '%s'" % b._field_problem(Rect2i(0, 0, 8, 8)))
+	b.select_tool("field")
+	b._zone_idx = -1
+	_log("7j garden 5x5: '%s'" % b._field_problem(Rect2i(0, 0, 5, 5)))
+	# Buy land with its crop (summer).
+	b.select_tool("land")
+	await _frames(3)
+	var pick := {}
+	for pc in Game.parcels():
+		if pick.is_empty() and not int(pc.id) in Game.layout.get("owned", []) and Game.parcel_joins(pc):
+			pick = pc
+	if pick.is_empty():
+		_log("7j: no parcel left to buy")
+	else:
+		var r: Rect2i = pick.rect
+		var cp: int = Game.parcel_crop_price(pick)
+		Game.coins = cp + 500
+		_focus(Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0, -Game.LAND_SIZE * 0.5 + r.get_center().y), 12.0)
+		await _frames(10)
+		b._pick_parcel(r.position)
+		await _frames(5)
+		_log("7j land card: crop btn=%s '%s' / buy btn '%s'; text '%s'" % [b._land_crop_btn.visible, b._land_crop_btn.text, b._land_buy_btn.text, b._land_text.text])
+		await _shot("j02_land_with_crop")
+		var coins0 := Game.coins
+		b._land_crop_btn.pressed.emit()
+		await _frames(10)
+		var last: Dictionary = Game.fields()[-1]
+		var k: int = Game.fields().size() - 1
+		var crop: String = Game.parcel_crop(pick)
+		var n := 0
+		for t in main.plot.tiles:
+			if main.plot.field_of(t) == k and main.plot.tiles[t].crop == crop:
+				n += 1
+		_log("7j bought with crop: paid %d (land %d) fields %d -> %d last=%s %s tiles=%d '%s'" % [coins0 - Game.coins, int(pick.price), f0, Game.fields().size(), last, crop, n, b._status.text])
+		b.exit()
+		await _frames(10)
+		_focus(Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0, -Game.LAND_SIZE * 0.5 + r.get_center().y), 9.0)
+		await _frames(20)
+		await _shot("j03_bought_crop_field")
+		# Planting rules: wheat refused in a garden, turnips refused in the big field.
+		var gt := Vector2i(-1, -1)
+		var bt := Vector2i(-1, -1)
+		for t in main.plot.tiles:
+			var d: Dictionary = main.plot.tiles[t]
+			if gt.x < 0 and main.plot.kind_at(t) == "garden" and d.crop == "" and d.get("spr", 0) == 0:
+				gt = t
+			if bt.x < 0 and main.plot.field_of(t) == k:
+				bt = t
+		Game.add_item("seed_wheat", 5)
+		Game.add_item("seed_turnip", 5)
+		if gt.x >= 0:
+			var d: Dictionary = main.plot.tiles[gt]
+			d.tilled = true
+			_log("7j wheat in garden: action='%s' why='%s'; corn ok in garden=%s" % [main.plot.action_for(gt, "seed_wheat"), main.plot.plant_refusal(gt, "seed_wheat"), Game.crop_fits("corn", "garden")])
+		var bd: Dictionary = main.plot.tiles[bt]
+		bd.crop = ""
+		bd.age = 0
+		_log("7j turnip in big field: action='%s' why='%s'; wheat action='%s'" % [main.plot.action_for(bt, "seed_turnip"), main.plot.plant_refusal(bt, "seed_turnip"), main.plot.action_for(bt, "seed_wheat")])
+		# By hand in a big field: planting costs energy, the hoe costs double.
+		Game.energy = 100
+		main.plot.use_item(bt, "seed_wheat")
+		var e1 := Game.energy
+		bd.crop = ""
+		bd.tilled = false
+		main.plot.use_item(bt, "hoe")
+		_log("7j by hand in big field: plant cost %d, hoe cost %d (garden hoe %d)" % [100 - e1, e1 - Game.energy, Game.tool_energy("hoe")])
+		# Save / load keeps the field kinds.
+		main.save_game()
+		var kinds: Array = Game.fields().map(func(f): return Game.field_kind(f))
+		Game.load_game()
+		_log("7j save/load kinds: %s -> %s" % [kinds, Game.fields().map(func(f): return Game.field_kind(f))])
+		main.apply_layout()
+	# Bare land in winter: no crop option.
+	Game.day = Game.season_days * 3 + 2
+	main.enter_build()
+	await _frames(10)
+	b.select_tool("land")
+	await _frames(3)
+	var pick2 := {}
+	for pc in Game.parcels():
+		if pick2.is_empty() and not int(pc.id) in Game.layout.get("owned", []) and Game.parcel_joins(pc):
+			pick2 = pc
+	if not pick2.is_empty():
+		b._pick_parcel((pick2.rect as Rect2i).position)
+		await _frames(5)
+		_log("7j winter land card: crop btn=%s buy '%s' text '%s'" % [b._land_crop_btn.visible, b._land_buy_btn.text, b._land_text.text])
+		b._land_cancel_btn.pressed.emit()
+	b.exit()
+	await _frames(10)
+	Game.day = day0
+	Game.day_started.emit(Game.day)
+	await _frames(5)
+

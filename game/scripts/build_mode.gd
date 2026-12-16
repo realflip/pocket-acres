@@ -5,8 +5,8 @@ extends Node
 
 signal finished
 
-const FIELD_MAX := 16 # build tiles (= 64 crop tiles) in one field
-const FIELDS_MAX := 6
+const FIELD_MAX := Game.GARDEN_MAX # build tiles (= 64 crop tiles) in one garden
+const FIELDS_MAX := Game.GARDENS_MAX
 const CLEAR_ENERGY := 4
 var TOOLS: Array = [
 	["house", "cabin", "Cabin", "Your home (you have one): click somewhere else to move it there. Its door faces the arrow; R or Rotate turns it. Grow it into a cottage by clicking it outside Build mode."],
@@ -15,7 +15,8 @@ var TOOLS: Array = [
 	["erase", "bulldoze", "Bulldoze", "Bulldoze roads, paths and decorations (click or drag; decorations give half back). Click a field, pen or building to take it down: it asks first. A building gives back half its materials."],
 	["move", "move", "Move", "Click a building, pen or field, then drag it (or click where it goes). A coop, barn or stable brings its whole pen along. Moving a building costs a quarter of its materials, a pen a quarter of its price; fields are free. It asks first. (To shift a coop inside its own pen, use the Coop tool: that's free.)"],
 	["upgrade", "upgrade", "Upgrade", "Click your house, shed, coop, barn or stable to open its window: Upgrade is the first button there."],
-	["field", "field", "Field", "Drag on open ground to draw a field (2×2 to %d tiles; up to %d fields). Drag a corner to resize one, or its middle to move it (crops come along). Bulldoze: click a field to take it up." % [FIELD_MAX, FIELDS_MAX]],
+	["field", "carrot", "Garden", "Drag on open ground to draw a vegetable garden (2×2 to %d tiles; up to %d gardens): turnips, carrots, potatoes, tomatoes, pumpkins, melons. Hand work only. Drag a corner to resize one, or its middle to move it (crops come along). Bulldoze: click a field to take it up." % [FIELD_MAX, FIELDS_MAX]],
+	["bigfield", "wheat", "Big field", "Drag out a big field for wheat and corn (%d to %d tiles, each side at least %d; up to %d). The tractor plants and harvests it; by hand it's slow and tiring. Buying land with its crop gives you one too. Drag a corner to resize, the middle to move." % [Game.BIG_FIELD_MIN, Game.BIG_FIELD_MAX, Game.BIG_FIELD_SIDE, Game.BIG_FIELDS_MAX]],
 	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). Click a tile along its fence to put the gate there (R: next side). Bulldoze: take up an empty pen." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
 	["coop", "coop", "Coop", "Chicken coop blueprint (needs a pen): place it inside the pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
 	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk, hay, lumber and stone in it (building sites use the lumber and stone in it for you). R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
@@ -39,14 +40,14 @@ var TOOLS: Array = [
 	["deco_watertower", "watertower", "Water tower", "A wooden water tower: %d coins." % Game.DECOR.watertower.price],
 	["paint", "paint", "Paint", "Click your house, barn, coop, shed or stable to give it a new coat (%d coins each): it goes through the colours in turn." % Game.PAINT_PRICE],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
-	["land", "land", "Land", "Buy more land: click a field for sale, then Buy (just under its price)."],
+	["land", "land", "Land", "Buy more land: click a field for sale, then Buy (just under its price). In summer and autumn you can buy it with its crop standing: it costs more, and the land becomes a big field with the crop on it."],
 ]
 
 ## The toolbar shows these groups; a group with several tools opens a row of them above it.
 const GROUPS := [
 	["house", "Cabin", "cabin", ["house"]],
 	["roads", "Roads", "road", ["road", "path", "erase"]],
-	["field", "Field", "field", ["field"]],
+	["field", "Field", "field", ["field", "bigfield"]],
 	["pen", "Pen", "pen", ["pen"]],
 	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable", "well"]],
 	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
@@ -87,6 +88,8 @@ var _cancel_btn: Button
 var _land_pop: PanelContainer
 var _land_text: Label
 var _land_buy_btn: Button
+## Buy the parcel with its crop standing (summer, autumn): it becomes a big field.
+var _land_crop_btn: Button
 var _land_cancel_btn: Button
 var _grid: MeshInstance3D
 var _cursor: MeshInstance3D
@@ -437,6 +440,9 @@ func _build_ui() -> void:
 	lh.alignment = BoxContainer.ALIGNMENT_CENTER
 	lh.add_theme_constant_override("separation", 12)
 	lv.add_child(lh)
+	_land_crop_btn = UiKit.button("With crop", "green", 22, "wheat")
+	_land_crop_btn.pressed.connect(func(): _buy_pending_parcel(true))
+	lh.add_child(_land_crop_btn)
 	_land_buy_btn = UiKit.button("Buy", "green", 22, "check")
 	_land_buy_btn.pressed.connect(_confirm_pending)
 	lh.add_child(_land_buy_btn)
@@ -558,8 +564,17 @@ func _refresh_ui() -> void:
 	_land_pop.visible = tool == "land" and _pending_parcel >= 0
 	if _land_pop.visible:
 		var pc: Dictionary = Game.parcels()[_pending_parcel]
-		_land_text.text = "%d × %d  ·  %s coins" % [pc.rect.size.x, pc.rect.size.y, world._fmt(pc.price)]
-		_land_buy_btn.text = "Buy"
+		var crop_ok: bool = Game.parcel_crop_on_sale()
+		_land_crop_btn.visible = crop_ok
+		if crop_ok:
+			var cp: int = Game.parcel_crop_price(pc)
+			_land_text.text = "%d × %d  ·  with its %s: %s coins\nor bare land (the crop is lost): %s coins" % [pc.rect.size.x, pc.rect.size.y, Game.parcel_crop(pc), world._fmt(cp), world._fmt(pc.price)]
+			_land_crop_btn.text = "With crop"
+			_land_crop_btn.disabled = Game.coins < cp
+			_land_buy_btn.text = "Bare land"
+		else:
+			_land_text.text = "%d × %d  ·  %s coins" % [pc.rect.size.x, pc.rect.size.y, world._fmt(pc.price)]
+			_land_buy_btn.text = "Buy"
 		_land_buy_btn.disabled = Game.coins < pc.price
 		_place_land_pop()
 	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well"] or tool.begins_with("deco_") \
@@ -663,7 +678,7 @@ func _place_land_pop() -> void:
 	var sz := _land_pop.get_combined_minimum_size()
 	var vp := _land_pop.get_viewport_rect().size
 	# The label is two lines tall (about 90 px at the usual zoom): sit just below it.
-	var at := Vector2(sp.x - sz.x * 0.5, sp.y + 60.0)
+	var at := Vector2(sp.x - sz.x * 0.5, sp.y + (85.0 if Game.parcel_crop_on_sale() else 60.0)) # 3 lines with the crop price
 	at.x = clampf(at.x, 8.0, vp.x - sz.x - 8.0)
 	at.y = clampf(at.y, 8.0, vp.y - sz.y - 140.0)
 	_land_pop.position = at
@@ -743,7 +758,7 @@ func _press(t: Vector2i) -> void:
 			_move_press(t)
 		"upgrade":
 			_upgrade_press(t)
-		"field", "pen":
+		"field", "bigfield", "pen":
 			var cn := _corner_near()
 			_drag_corner = cn.y
 			if cn.x >= 0:
@@ -792,7 +807,7 @@ func _drag_to(t: Vector2i) -> void:
 			if main.touch.enabled and Game.on_land(t):
 				_pending = t
 				_show_house_ghost(t)
-		"field", "pen":
+		"field", "bigfield", "pen":
 			_show_field_preview(_field_rect_for_drag(t))
 		"move":
 			if _move_mode != "":
@@ -819,7 +834,7 @@ func _release(t: Vector2i) -> void:
 		_painted.clear()
 		_refresh_ui()
 		return
-	if tool in ["field", "pen"] or (tool == "move" and _move_mode != ""):
+	if tool in ["field", "bigfield", "pen"] or (tool == "move" and _move_mode != ""):
 		var r := _field_rect_for_drag(t)
 		_field_preview.visible = false
 		if tool == "move" and (r.size == Vector2i.ZERO or r == _field_rect()):
@@ -1333,15 +1348,35 @@ func _field_rect_for_drag(t: Vector2i) -> Rect2i:
 	return Rect2i(p, q - p)
 
 
+## "garden" or "big": the kind of the field being edited, or of a new one (by the tool).
+func _field_kind() -> String:
+	var f := _zone()
+	if not f.is_empty():
+		return Game.field_kind(f)
+	return "big" if tool == "bigfield" else "garden"
+
+
+func _count_fields(kind: String) -> int:
+	return Game.fields().filter(func(f): return Game.field_kind(f) == kind).size()
+
+
 func _field_problem(r: Rect2i) -> String:
 	if _zone_kind() == "pen":
 		return _pen_problem(r)
-	if r.size.x < 2 or r.size.y < 2:
-		return "A field needs to be at least 2 × 2."
-	if r.size.x * r.size.y > FIELD_MAX:
-		return "Each field can be up to %d tiles. Draw another field for more room." % FIELD_MAX
-	if _zone_idx < 0 and Game.fields().size() >= FIELDS_MAX:
-		return "That's %d fields: the most you can have for now. Make one bigger instead." % FIELDS_MAX
+	if _field_kind() == "big":
+		if r.size.x < Game.BIG_FIELD_SIDE or r.size.y < Game.BIG_FIELD_SIDE or r.get_area() < Game.BIG_FIELD_MIN:
+			return "A big field needs at least %d tiles (like the smallest land parcel), each side at least %d. Smaller is a garden." % [Game.BIG_FIELD_MIN, Game.BIG_FIELD_SIDE]
+		if r.get_area() > Game.BIG_FIELD_MAX:
+			return "A big field can be up to %d tiles. Draw another for more room." % Game.BIG_FIELD_MAX
+		if _zone_idx < 0 and _count_fields("big") >= Game.BIG_FIELDS_MAX:
+			return "That's %d big fields: the most you can have." % Game.BIG_FIELDS_MAX
+	else:
+		if r.size.x < 2 or r.size.y < 2:
+			return "A garden needs to be at least 2 × 2."
+		if r.size.x * r.size.y > FIELD_MAX:
+			return "A garden can be up to %d tiles. For wheat and corn, draw a big field (Field → Big field)." % FIELD_MAX
+		if _zone_idx < 0 and _count_fields("garden") >= FIELDS_MAX:
+			return "That's %d gardens: the most you can have for now. Make one bigger instead." % FIELDS_MAX
 	var occ: Dictionary = world.occupancy("field:%d" % _zone_idx, false)
 	var reserved := _truck_spot_tiles()
 	var stuck := _stuck_prop(_rect_tiles(r))
@@ -1371,7 +1406,8 @@ func _show_field_preview(r: Rect2i) -> void:
 	_say("" if ok else _field_problem(r))
 	if ok:
 		var cl := _clear_tiles(_rect_tiles(r), false)
-		_say("%d × %d  (%d of %d tiles)" % [r.size.x, r.size.y, r.size.x * r.size.y, Game.PEN_MAX if _zone_kind() == "pen" else FIELD_MAX] + ("   " + cl if cl != "" else ""))
+		var cap: int = Game.PEN_MAX if _zone_kind() == "pen" else (Game.BIG_FIELD_MAX if _field_kind() == "big" else FIELD_MAX)
+		_say("%d × %d  (%d of %d tiles)" % [r.size.x, r.size.y, r.size.x * r.size.y, cap] + ("   " + cl if cl != "" else ""))
 
 
 func _apply_field(r: Rect2i, paid := false) -> void:
@@ -1393,7 +1429,8 @@ func _apply_field(r: Rect2i, paid := false) -> void:
 		main.field_move = Vector3(r.position.x - old.position.x, 0, r.position.y - old.position.y)
 		main.field_move_index = _zone_idx
 	var cleared := _clear_tiles(_rect_tiles(r), true)
-	var nf := {"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y}
+	var kind := _field_kind()
+	var nf := {"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y, "kind": kind}
 	var is_new := _zone_idx < 0
 	if is_new:
 		Game.layout.fields.append(nf)
@@ -1404,11 +1441,12 @@ func _apply_field(r: Rect2i, paid := false) -> void:
 	var lost: int = main.layout_changed()
 	Sfx.play("till")
 	Vfx.dust(world, Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0.1, -Game.LAND_SIZE * 0.5 + r.get_center().y), 20)
-	_say(("New field" if is_new and Game.fields().size() > 1 else "Field") + ": %d × %d build tiles (%d crop tiles)." % [r.size.x, r.size.y, r.size.x * r.size.y * 4] + ("  %d crops didn't fit and were lost." % lost if lost > 0 else "") + ("  " + cleared if cleared != "" else ""))
+	var noun := "big field" if kind == "big" else "garden"
+	_say(("New " + noun if is_new else noun.capitalize()) + ": %d × %d build tiles (%d crop tiles)." % [r.size.x, r.size.y, r.size.x * r.size.y * 4] + ("  %d crops didn't fit and were lost." % lost if lost > 0 else "") + ("  " + cleared if cleared != "" else ""))
 
 
 func _update_field_handles() -> void:
-	var l: Array = _zone_list() if active and tool in ["field", "pen"] else []
+	var l: Array = _zone_list() if active and tool in ["field", "bigfield", "pen"] else []
 	_ensure_handles(l.size() * 4)
 	for i in _handles.size():
 		var k := i / 4
@@ -1447,7 +1485,8 @@ func _remove_field(t: Vector2i) -> void:
 		var kk: int = Game.fields().find(f)
 		if kk >= 0:
 			_do_remove_field(kk)
-	_ask("Bulldoze this field?", "The %d × %d field goes back to grass. Anything growing on it is lost." % [int(f.w), int(f.h)], "Bulldoze", go, "bulldoze")
+	var what := "big field" if Game.field_kind(f) == "big" else "garden"
+	_ask("Bulldoze this field?", "The %d × %d %s goes back to grass. Anything growing on it is lost." % [int(f.w), int(f.h), what], "Bulldoze", go, "bulldoze")
 
 
 func _do_remove_field(k: int) -> void:
@@ -1479,27 +1518,37 @@ func _pick_parcel(t: Vector2i) -> void:
 	(_parcel_preview.mesh as BoxMesh).size = Vector3(r.size.x, 0.5, r.size.y)
 	_parcel_preview.position = Vector3(-Game.LAND_SIZE * 0.5 + r.position.x + r.size.x * 0.5, 0.25, -Game.LAND_SIZE * 0.5 + r.position.y + r.size.y * 0.5)
 	_parcel_preview.visible = true
-	_say("%s field, %d × %d: %s coins. You have %s." % [pc.kind.capitalize(), r.size.x, r.size.y, world._fmt(pc.price), world._fmt(Game.coins)])
+	if Game.parcel_crop_on_sale():
+		_say("%s field, %d × %d: %s coins with its crop (it becomes a big field), or %s bare. You have %s." % [Game.parcel_crop(pc).capitalize(), r.size.x, r.size.y, world._fmt(Game.parcel_crop_price(pc)), world._fmt(pc.price), world._fmt(Game.coins)])
+	else:
+		_say("%s field, %d × %d: %s coins. You have %s." % [Game.parcel_crop(pc).capitalize(), r.size.x, r.size.y, world._fmt(pc.price), world._fmt(Game.coins)])
 	_refresh_ui()
 
 
-func _buy_pending_parcel() -> void:
+## with_crop: the crop stays (summer, autumn) and the parcel becomes a big field; else bare land.
+func _buy_pending_parcel(with_crop := false) -> void:
 	if _pending_parcel < 0:
 		return
 	var pc: Dictionary = Game.parcels()[_pending_parcel]
-	if Game.coins < pc.price:
-		_say("Not enough coins yet: %s needed." % world._fmt(pc.price))
+	with_crop = with_crop and Game.parcel_crop_on_sale()
+	var price: int = Game.parcel_crop_price(pc) if with_crop else int(pc.price)
+	if Game.coins < price:
+		_say("Not enough coins yet: %s needed." % world._fmt(price))
 		Sfx.play("error", -6.0)
 		return
-	Game.add_coins(-pc.price)
-	world.buy_parcel(pc.id)
+	Game.add_coins(-price)
+	world.buy_parcel(pc.id, with_crop)
 	main.season_fx.adopt(world)
 	var r: Rect2i = pc.rect
 	Vfx.sparkle(world, Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0.2, -Game.LAND_SIZE * 0.5 + r.get_center().y), Color("ffe27a"), 24)
 	Sfx.play("chores_done", -2.0)
-	_say("It's yours! %d × %d more land." % [r.size.x, r.size.y])
 	_cancel_pending()
 	main.layout_changed()
+	if with_crop:
+		var n: int = main.plant_bought_crop(Game.fields().size() - 1, Game.parcel_crop(pc))
+		_say("It's yours, %s and all! A %d × %d big field (%d crop tiles). The tractor works it; by hand it's slow going." % [Game.parcel_crop(pc), r.size.x, r.size.y, n])
+	else:
+		_say("It's yours! %d × %d more land." % [r.size.x, r.size.y])
 	_refresh_ui()
 
 

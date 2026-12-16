@@ -203,7 +203,7 @@ func _add_parcel(pc: Dictionary) -> void:
 	# You can't walk into land you don't own.
 	FarmPieces._body(root, Vector3(w, 1.4, h), Vector3(w * 0.5, 0.7, h * 0.5))
 	var label := Label3D.new()
-	label.text = "For sale\n%s coins" % _fmt(pc.price)
+	label.text = parcel_label(pc)
 	label.font = UiKit.font(true)
 	label.font_size = 64
 	label.outline_size = 16
@@ -219,6 +219,13 @@ func _add_parcel(pc: Dictionary) -> void:
 	_parcel_nodes[pc.id] = root
 
 
+## "For sale / 2,100 coins", plus the price with its crop in summer and autumn.
+static func parcel_label(pc: Dictionary) -> String:
+	if Game.parcel_crop_on_sale():
+		return "For sale\n%s coins\nwith its %s %s" % [_fmt(pc.price), Game.parcel_crop(pc), _fmt(Game.parcel_crop_price(pc))]
+	return "For sale\n%s coins" % _fmt(pc.price)
+
+
 static func _fmt(n: int) -> String:
 	var t := str(n)
 	return t if t.length() <= 3 else t.substr(0, t.length() - 3) + "," + t.substr(t.length() - 3)
@@ -231,13 +238,20 @@ func show_parcel_labels(on: bool) -> void:
 			l.visible = on
 
 
-## Buy a parcel: the crops go, it becomes yours (with whatever trees and rocks were there).
-func buy_parcel(id: int) -> void:
+## Buy a parcel: it becomes yours. Bare: the crop goes (whatever trees and rocks were there
+## show up). with_crop: the whole parcel becomes a big field (the crop is planted by
+## main.plant_bought_crop once the plot knows the new field); anything in it is cleared.
+func buy_parcel(id: int, with_crop := false) -> void:
 	var owned: Array = Game.layout.get("owned", [])
 	if id in owned:
 		return
 	owned.append(id)
 	Game.layout.owned = owned
+	if with_crop:
+		var r: Rect2i = Game.parcels()[id].rect
+		Game.layout.props = (Game.layout.get("props", []) as Array).filter(func(p): return not r.has_point(Vector2i(p.x, p.z)))
+		Game.layout.fields.append({"x": r.position.x, "z": r.position.y, "w": r.size.x, "h": r.size.y, "kind": "big"})
+		refresh_field()
 	if _parcel_nodes.has(id):
 		_parcel_nodes[id].queue_free()
 		_parcel_nodes.erase(id)
@@ -612,7 +626,7 @@ func refresh_field() -> void:
 	field_node.name = "Fields"
 	add_child(field_node)
 	for f in Game.fields():
-		var bed := FarmPieces.field_bed(f.w, f.h)
+		var bed := FarmPieces.field_bed(f.w, f.h, Game.field_kind(f) == "big")
 		bed.position = field_origin(f) - Vector3(0, 0.1, 0)
 		field_node.add_child(bed)
 	queue_decor()
@@ -1946,6 +1960,11 @@ func _pmat(kind: String) -> StandardMaterial3D:
 
 ## Snow on the fields for sale in winter, golden rice in autumn, icy paddies (no shoots) in winter.
 func _season_parcels() -> void:
+	for pc in Game.parcels():
+		if _parcel_nodes.has(pc.id):
+			var l: Label3D = _parcel_nodes[pc.id].get_node_or_null("PriceLabel")
+			if l:
+				l.text = parcel_label(pc)
 	var look: Dictionary = PARCEL_LOOK[Game.season()]
 	for k in look:
 		_pmat(k).albedo_color = Color(look[k])

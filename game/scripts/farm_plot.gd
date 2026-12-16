@@ -24,6 +24,8 @@ var gh_rows := 0
 ## More fields (blank farms): field k ≥ 1 is laid out from extra[k - 1].origin and its
 ## tiles' x starts at (k + 1) * GH. Field 0 uses origin / cols / rows with x from 0.
 var extra: Array = [] # [{origin, cols, rows}]
+## Each field's kind, by index: "garden" or "big" (build 7j). Missing = garden.
+var field_kinds: Array = []
 var _mat_tilled: Material
 var _mat_wet: Material
 var _soil_mesh: BoxMesh
@@ -76,6 +78,7 @@ func configure_fields(list: Array, move := Vector3.ZERO, moved := -1) -> int:
 	cols = list[0].cols
 	rows = list[0].rows
 	extra = list.slice(1)
+	field_kinds = list.map(func(e): return str(e.get("kind", "garden")))
 	tiles = gh_tiles
 	var lost := 0
 	for k in list.size():
@@ -120,6 +123,23 @@ func _region(k: int) -> Array:
 		var e: Dictionary = extra[k - 1]
 		return [e.origin, int(e.cols), int(e.rows), field_base(k)]
 	return [Vector3.ZERO, 0, 0, field_base(k)]
+
+
+## "garden", "big", "greenhouse" (or "any" on the starter farm): what kind of bed tile t is in.
+func kind_at(t: Vector2i) -> String:
+	var k := field_of(t)
+	if k < 0:
+		return "greenhouse"
+	if not Game.is_blank():
+		return "any" # the starter farm keeps its one all-purpose field
+	return field_kinds[k] if k < field_kinds.size() else "garden"
+
+
+## Why this seed can't be planted on tile t ("" = it can, or it isn't a planting question).
+func plant_refusal(t: Vector2i, item: String) -> String:
+	if not tiles.has(t) or not Game.ITEMS.get(item, {}).has("plants"):
+		return ""
+	return Game.crop_refusal(Game.ITEMS[item].plants, kind_at(t))
 
 
 func field_count() -> int:
@@ -248,7 +268,8 @@ func action_for(t: Vector2i, item: String) -> String:
 		"sickle":
 			return "clear" if d.crop != "" else ""
 	if Game.ITEMS.get(item, {}).has("plants"):
-		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and (in_greenhouse(t) or Game.in_season(Game.ITEMS[item].plants)) else ""
+		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and (in_greenhouse(t) or Game.in_season(Game.ITEMS[item].plants)) \
+			and Game.crop_fits(Game.ITEMS[item].plants, kind_at(t)) else ""
 	return ""
 
 
@@ -265,6 +286,10 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 		if why != "":
 			Game.toast.emit(why, "wheelbarrow")
 			return ""
+	# A big field by hand: planting and picking cost energy too, and tools cost double.
+	var big_hand := not free and kind_at(t) == "big"
+	if big_hand and act in ["plant", "harvest"] and not Game.use_energy(Game.BIG_HAND_PICK):
+		return ""
 	match act:
 		"place":
 			Game.remove_item(item)
@@ -292,7 +317,7 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			harvested.emit(t, item_id)
 			Game.chore_event("harvest")
 		"till":
-			if not free and not Game.use_energy(Game.tool_energy("hoe")):
+			if not free and not Game.use_energy(Game.tool_energy("hoe") * (Game.BIG_HAND_ENERGY if big_hand else 1)):
 				return ""
 			d.tilled = true
 			d.watered = Game.is_wet() # rain keeps fresh soil wet too
@@ -301,7 +326,7 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			if Game.can_needs_water() and Game.can_water <= 0:
 				Game.toast.emit("Your watering can is empty: fill it at a well", "can")
 				return ""
-			if not free and not Game.use_energy(Game.tool_energy("can")):
+			if not free and not Game.use_energy(Game.tool_energy("can") * (Game.BIG_HAND_ENERGY if big_hand else 1)):
 				return ""
 			if Game.can_needs_water():
 				Game.can_water -= 1

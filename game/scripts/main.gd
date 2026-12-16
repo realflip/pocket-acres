@@ -448,12 +448,32 @@ func _configure_plot() -> int:
 		plot.set_greenhouse(world.piece_center(gh) + Vector3(-1.5, 0.1, -1.5), 6, 6)
 	var list: Array = []
 	for f in Game.fields():
-		list.append({"origin": world.field_origin(f), "cols": int(f.w) * 2, "rows": int(f.h) * 2})
+		list.append({"origin": world.field_origin(f), "cols": int(f.w) * 2, "rows": int(f.h) * 2, "kind": Game.field_kind(f)})
 	var mv := field_move
 	var mi := field_move_index
 	field_move = Vector3.ZERO
 	field_move_index = -1
 	return plot.configure_fields(list, mv, mi)
+
+
+## Land bought with its crop (build 7j): fill field k with the crop, tilled. In summer it's
+## half grown, in autumn ripe. Returns how many crop tiles were planted.
+func plant_bought_crop(k: int, crop: String) -> int:
+	var n := 0
+	var age: int = Game.crop_days(crop) if Game.season() == "autumn" else Game.crop_days(crop) / 2
+	for t in plot.tiles:
+		if plot.field_of(t) != k:
+			continue
+		var d: Dictionary = plot.tiles[t]
+		d.tilled = true
+		d.watered = Game.is_wet()
+		d.crop = crop
+		d.age = age
+		d["dry"] = 0
+		plot._refresh(t)
+		n += 1
+	save_game()
+	return n
 
 
 ## Push Game.layout into everything that depends on it: field, door, truck, Hana, camera.
@@ -772,7 +792,12 @@ func _on_select_release() -> void:
 		if plot.action_for(t, item) != "":
 			tiles.append(t)
 	if tiles.is_empty():
-		Game.toast.emit("Nothing to do there with the " + Game.item_name(item), item)
+		var why := ""
+		for t in plot.tiles_in_rect(_sel_a, _sel_b):
+			why = plot.plant_refusal(t, item)
+			if why != "":
+				break
+		Game.toast.emit(why if why != "" else "Nothing to do there with the " + Game.item_name(item), item)
 	start_jobs(tiles, item)
 
 
@@ -824,6 +849,8 @@ func use_pressed() -> void:
 	if not plot.has_tile(_target):
 		return
 	var done: String = plot.use_item(_target, Game.selected_item())
+	if done == "" and plot.plant_refusal(_target, Game.selected_item()) != "":
+		Game.toast.emit(plot.plant_refusal(_target, Game.selected_item()), Game.selected_item())
 	if done != "":
 		player.do_action(plot.tile_center(_target))
 		_tile_fx(_target, done)
@@ -922,7 +949,8 @@ func _process_jobs(delta: float) -> void:
 			rd = nd
 	_copper_row(t, job_item, done, rd)
 	_job_walk_tile = Vector2i(-99, -99)
-	_job_cooldown = 0.3
+	# By hand, a big field is slow going.
+	_job_cooldown = Game.BIG_HAND_PAUSE if plot.kind_at(t) == "big" else 0.3
 	_refresh_markers()
 
 
@@ -1018,6 +1046,8 @@ func _update_target() -> void:
 		_show_cursor(hover_tile, act != "")
 		var info := crop_status(hover_tile)
 		var ptxt := _prompt_text(act, item)
+		if act == "" and plot.tiles[hover_tile].tilled and plot.tiles[hover_tile].crop == "":
+			ptxt = plot.plant_refusal(hover_tile, item)
 		if info != "":
 			ptxt = info if ptxt == "" else "%s  · %s" % [ptxt, info]
 		hud.set_prompt(ptxt, click_word() if act != "" else "")
@@ -2485,7 +2515,11 @@ func hop_off() -> void:
 	save_game()
 
 
+var _garden_note_at := -100000
+
+
 ## While you drive: the attachment works the 3 crop tiles under its bar (behind the tractor).
+## Big fields only (build 7j): gardens are hand work.
 func _tractor_work() -> void:
 	var att: String = Game.tractor.get("att", "")
 	if att == "" or int(Game.tractor.fuel) <= 0:
@@ -2512,6 +2546,14 @@ func _tractor_work() -> void:
 	for k in [-1, 0, 1]:
 		var t: Vector2i = plot.world_to_tile(bar + side * (k * 0.5))
 		if t.x < 0:
+			continue
+		if plot.kind_at(t) == "garden":
+			# Gardens are hand work: the tractor only works big fields (and the greenhouse never).
+			if Time.get_ticks_msec() - _garden_note_at > 8000:
+				_garden_note_at = Time.get_ticks_msec()
+				Game.toast.emit("Gardens are hand work: the tractor works big fields", "tractor")
+			continue
+		if plot.kind_at(t) == "greenhouse":
 			continue
 		var act: String = plot.action_for(t, item)
 		if act == "" or (att == "tiller" and act != "till") or (att == "seeder" and act != "plant") or (att == "harvester" and act != "harvest"):

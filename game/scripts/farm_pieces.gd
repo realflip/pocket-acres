@@ -1335,7 +1335,8 @@ static func truck_stop() -> Node3D:
 
 
 ## The raised soil bed around a field: w x h build tiles, sitting on the grass.
-static func field_bed(w: int, h: int) -> Node3D:
+## big: a big field (build 7j) gets a weathered grey fence, so it reads apart from a garden.
+static func field_bed(w: int, h: int, big := false) -> Node3D:
 	var root := Node3D.new()
 	root.name = "FieldBed"
 	# Untilled earth, a bit greyer and lighter than tilled soil so your work stands out.
@@ -1358,7 +1359,7 @@ static func field_bed(w: int, h: int) -> Node3D:
 		mi.position = Vector3(rng.randf_range(0.1, w - 0.1), 0.09, rng.randf_range(0.1, h - 0.1))
 		root.add_child(mi)
 	# A low split-rail fence all round, with an opening in the middle of the front.
-	plot_fence(root, Vector3(-0.06, 0, -0.06), w + 0.12, h + 0.12, true)
+	plot_fence(root, Vector3(-0.06, 0, -0.06), w + 0.12, h + 0.12, true, "857560" if big else "9a6a42")
 	return root
 
 

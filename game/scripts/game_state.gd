@@ -220,6 +220,23 @@ const LANE_X := 12
 ## animal building: a coop (hens and ducks), a barn (cows and sheep) or a stable (horses).
 const PEN_PRICE := 300
 const PENS_MAX := 6
+## Two kinds of field (build 7j). A garden is small, worked by hand, and grows vegetables.
+## A big field is at least the size of a land parcel and grows bulk crops (wheat, corn); the
+## tractor works big fields only. By hand a big field is slow and tiring (see BIG_HAND_*).
+const GARDEN_MAX := 16 # build tiles (= 64 crop tiles)
+const GARDENS_MAX := 6
+const BIG_FIELD_MIN := 28 # the smallest land parcel (4 x 7)
+const BIG_FIELD_MAX := 49 # the biggest land parcel (7 x 7)
+const BIG_FIELD_SIDE := 4 # each side at least this long
+const BIG_FIELDS_MAX := 12
+const GARDEN_CROPS := ["turnip", "carrot", "potato", "tomato", "pumpkin", "melon"]
+const FIELD_CROPS := ["wheat", "corn"]
+const BIG_HAND_ENERGY := 2 # hand work in a big field costs this many times the energy...
+const BIG_HAND_PICK := 1 # ...and planting or harvesting a tile by hand there costs 1 energy
+const BIG_HAND_PAUSE := 0.9 # seconds between tiles when the farmer works one by hand (0.3 elsewhere)
+## Buying a parcel with its crop standing (summer and autumn): it becomes a big field with the
+## crop on it. The crop costs this share of what it would sell for, on top of the land price.
+const CROP_BUY_SHARE := 0.6
 ## Room each animal needs in its pen (build tiles): a pen of w × h tiles holds w * h worth.
 const SPACE := {"chicken": 1, "duck": 1, "sheep": 2, "cow": 3, "horse": 4}
 const HOMES := ["coop", "barn", "stable"]
@@ -2376,7 +2393,8 @@ static func _clean_layout(d) -> Dictionary:
 	if fl.is_empty() and not (d.get("field", {}) as Dictionary).is_empty():
 		fl = [d.field]
 	for f in fl:
-		out.fields.append({"x": int(f.x), "z": int(f.z), "w": int(f.w), "h": int(f.h)})
+		out.fields.append({"x": int(f.x), "z": int(f.z), "w": int(f.w), "h": int(f.h),
+			"kind": "big" if str(f.get("kind", "garden")) == "big" else "garden"})
 	# Pens: a list with ids (older saves had one "pen").
 	var pl: Array = d.get("pens", [])
 	if pl.is_empty() and not (d.get("pen", {}) as Dictionary).is_empty():
@@ -2414,9 +2432,47 @@ static func _clean_layout(d) -> Dictionary:
 	return out
 
 
-## Your fields (blank farms): [{x, z, w, h}] in build tiles.
+## Your fields (blank farms): [{x, z, w, h, kind}] in build tiles; kind "garden" or "big".
 func fields() -> Array:
 	return layout.get("fields", [])
+
+
+static func field_kind(f: Dictionary) -> String:
+	return "big" if str(f.get("kind", "garden")) == "big" else "garden"
+
+
+## Does this crop grow in this kind of field ("garden", "big"; the greenhouse takes anything)?
+static func crop_fits(crop: String, kind: String) -> bool:
+	if kind in ["greenhouse", "any"]:
+		return true
+	return crop in (FIELD_CROPS if kind == "big" else GARDEN_CROPS)
+
+
+## Why a seed can't go in this kind of field ("" = it can).
+static func crop_refusal(crop: String, kind: String) -> String:
+	if crop_fits(crop, kind):
+		return ""
+	if kind == "big":
+		return "Big fields grow wheat and corn. Plant vegetables in a garden"
+	return "%s grows in a big field (Build mode: Field → Big field), not in a garden" % str(ITEMS[CROPS[crop].item].name)
+
+
+## The crop standing on a parcel for sale: "wheat" or "corn" (the old "rice" parcels grow corn).
+static func parcel_crop(pc: Dictionary) -> String:
+	return "wheat" if pc.kind == "wheat" else "corn"
+
+
+## Can a parcel be bought with its crop now? Summer and autumn (spring's is still short,
+## and it's all harvested by winter).
+func parcel_crop_on_sale() -> bool:
+	return season() in ["summer", "autumn"]
+
+
+## The price of a parcel with its crop: the land, plus a share of what the crop would sell for.
+func parcel_crop_price(pc: Dictionary) -> int:
+	var tiles: int = (pc.rect as Rect2i).get_area() * 4
+	var crop_value := tiles * int(ITEMS[CROPS[parcel_crop(pc)].item].sell) * CROP_BUY_SHARE
+	return int(pc.price) + int(round(crop_value / 50.0)) * 50
 
 
 ## The finished building of this kind, or {}.
