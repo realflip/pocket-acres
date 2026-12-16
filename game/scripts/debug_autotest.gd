@@ -1054,6 +1054,11 @@ func _run_build() -> void:
 	main.camera.target = main.player
 	_log("hotbar=%s" % [Game.hotbar()])
 	var jobs := [["hoe", 996, "weed"], ["axe", 999, "tree"], ["shovel", 999, "stump"], ["pickaxe", 998, "rock"], ["scythe", 996, "weed"]]
+	# Empty hands first: by hand the farmer carries only 5 lumber / 5 stone, so with full
+	# hands the axe and pickaxe were refused (7e test gap). Put it all back afterwards.
+	var kept := {"lumber": Game.count("lumber"), "stone": Game.count("stone"), "hay": Game.count("hay")}
+	for id in kept:
+		Game.remove_item(id, kept[id])
 	for job in jobs:
 		Game.select_slot(Game.hotbar().find(job[0]))
 		var pr: Dictionary = main._prop_by_id(job[1])
@@ -1075,6 +1080,9 @@ func _run_build() -> void:
 		if job[0] == "axe":
 			await _frames(30)
 			await _shot("b09_stump")
+	_log("tools gave: lumber=%d stone=%d hay=%d (hands were emptied first)" % [Game.count("lumber"), Game.count("stone"), Game.count("hay")])
+	for id in kept:
+		Game.add_item(id, kept[id])
 
 	# Phase 3b / 3c features (they fill the farm up, so they come after the walking checks).
 	Game.energy = Game.MAX_ENERGY
