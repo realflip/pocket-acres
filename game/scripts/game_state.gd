@@ -19,6 +19,13 @@ signal action_done(kind: String, n: int)
 const SAVE_VERSION := 1
 const DAY_START := 6 * 60
 const PASS_OUT := 26 * 60 # 2:00 AM next day
+## After midnight, tools cost double energy until you sleep; run out and you pass out.
+const LATE := 24 * 60
+## Passing out (out of energy after midnight, or still up at 2 AM): you wake with this much.
+const PASS_OUT_ENERGY := 0.75
+## Rest at the house or on a bench: once a day, an hour, a quarter of your max energy back.
+const REST_MINUTES := 60
+const REST_SHARE := 0.25
 const SECONDS_PER_GAME_MINUTE := 0.7
 const MAX_ENERGY := 100
 
@@ -350,6 +357,9 @@ var day := 1
 var minutes := DAY_START
 var energy := MAX_ENERGY
 var coins := 500
+## The day you last rested (house or bench): once a day.
+var rested_day := 0
+var _late_told := 0
 var inventory := {"seed_turnip": 15, "seed_carrot": 10}
 var cargo := {}
 var truck_capacity := 30
@@ -976,6 +986,9 @@ func _process(delta: float) -> void:
 		minutes += 1
 		if minutes % 10 == 0:
 			time_changed.emit(day, minutes)
+		if minutes >= LATE and _late_told != day:
+			_late_told = day
+			toast.emit("Midnight! Tools take twice the energy until you sleep", "moon")
 		if minutes >= PASS_OUT:
 			clock_running = false
 			sleep_requested.emit(true)
@@ -1064,7 +1077,8 @@ func forecast() -> Array:
 	return out
 
 
-func start_next_day() -> void:
+## energy_share: 1.0 after a night in bed, PASS_OUT_ENERGY after passing out.
+func start_next_day(energy_share := 1.0) -> void:
 	day += 1
 	weather = weather_tomorrow if weather_tomorrow != "" else roll_weather(day)
 	if day_of_season() == 1:
@@ -1072,7 +1086,7 @@ func start_next_day() -> void:
 	weather_tomorrow = roll_weather(day + 1)
 	minutes = DAY_START
 	_acc = 0.0
-	energy = max_energy()
+	energy = roundi(max_energy() * energy_share)
 	clock_running = true
 	hana.talked = false
 	_new_chores()
@@ -1087,11 +1101,58 @@ func use_energy(amount: int) -> bool:
 	if amount <= 0:
 		return true
 	if energy < amount:
+		if is_late() and energy > 0:
+			# Past midnight you push on with the last of it, then pass out.
+			energy = 0
+			energy_changed.emit(energy, max_energy())
+			pass_out()
+			return true
 		toast.emit("Too tired... time for bed!", "bolt")
 		return false
 	energy -= amount
 	energy_changed.emit(energy, max_energy())
+	if energy <= 0 and is_late():
+		pass_out()
 	return true
+
+
+## Up past midnight (until you sleep).
+func is_late() -> bool:
+	return minutes >= LATE
+
+
+## Out of energy after midnight: the farmer passes out and wakes at home next morning.
+func pass_out() -> void:
+	if not clock_running:
+		return
+	clock_running = false
+	call_deferred("emit_signal", "sleep_requested", true)
+
+
+## Why you can't rest right now ("" = you can).
+func rest_block() -> String:
+	if rested_day == day:
+		return "You've had your rest today"
+	if energy >= max_energy():
+		return "You're full of energy"
+	return ""
+
+
+func rest_gain() -> int:
+	return mini(roundi(max_energy() * REST_SHARE), max_energy() - energy)
+
+
+## Sit down for an hour: a quarter of your max energy back, once a day. Returns the energy gained.
+func rest() -> int:
+	if rest_block() != "":
+		return 0
+	var gain := rest_gain()
+	energy += gain
+	rested_day = day
+	energy_changed.emit(energy, max_energy())
+	advance_minutes(REST_MINUTES)
+	action_done.emit("rest", 1)
+	return gain
 
 
 func add_coins(amount: int) -> void:
@@ -1137,7 +1198,8 @@ func item_icon(id: String) -> String:
 ## Energy for one use of a tool (an iron hoe is lighter work).
 func tool_energy(id: String) -> int:
 	var e: int = ITEMS[id].energy
-	return maxi(1, e - 1) if id == "hoe" and tool_level(id) >= 2 else e
+	e = maxi(1, e - 1) if id == "hoe" and tool_level(id) >= 2 else e
+	return e * 2 if is_late() else e
 
 
 ## The next upgrade for a tool, or {} when it's the best there is.
@@ -1946,7 +2008,7 @@ func _pen_state_out() -> Dictionary:
 
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
-		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "coins": coins,
+		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "rested_day": rested_day, "coins": coins,
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
@@ -1981,6 +2043,8 @@ func load_game() -> Dictionary:
 	day = int(data.get("day", 1))
 	minutes = int(data.get("minutes", DAY_START))
 	energy = int(data.get("energy", MAX_ENERGY))
+	rested_day = int(data.get("rested_day", 0))
+	_late_told = day if minutes >= LATE else 0
 	coins = int(data.get("coins", 500))
 	inventory = _int_dict(data.get("inventory", {}))
 	cargo = _int_dict(data.get("cargo", {}))
@@ -2105,6 +2169,8 @@ func reset_all(mode: String = "starter") -> void:
 	day = 1
 	minutes = DAY_START
 	energy = MAX_ENERGY
+	rested_day = 0
+	_late_told = 0
 	coins = 500 if mode != "blank" else 400
 	inventory = {"seed_turnip": 15, "seed_carrot": 10}
 	cargo = {}

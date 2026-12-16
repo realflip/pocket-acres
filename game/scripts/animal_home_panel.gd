@@ -74,6 +74,20 @@ func _ready() -> void:
 	foot.add_theme_constant_override("separation", 14)
 	body.add_child(foot)
 	var notes := PackedStringArray()
+	# Upgrade always comes first, in every building's window.
+	var levels: Array = Game.ROOM[piece.kind]
+	var ub: Button
+	if int(piece.get("level", 1)) < levels.size():
+		var ucost: Dictionary = Game.ROOM_UPGRADES[piece.kind]
+		ub = UiKit.button("Upgrade: room for %d  (%s)" % [levels[int(piece.get("level", 1))], Game.cost_text(ucost)], "green", 20, "upgrade")
+		ub.disabled = Game.missing_text(ucost) != "" or piece.get("repair", false)
+		ub.pressed.connect(func(): upgrade_requested.emit())
+		notes.append("Upgrading takes an hour of work and %d energy" % Game.BUILD_ENERGY)
+	else:
+		ub = UiKit.button("Fully upgraded", "green", 20, "upgrade")
+		ub.disabled = true
+	foot.add_child(ub)
+	buttons["upgrade"] = ub
 	if piece.get("repair", false):
 		var cost: Dictionary = Game.REPAIR[piece.kind]
 		var rb := UiKit.button("Repair  (%s)" % Game.cost_text(cost), "gold", 20, "build")
@@ -82,15 +96,6 @@ func _ready() -> void:
 		foot.add_child(rb)
 		buttons["repair"] = rb
 		notes.append("Due for upkeep: %s only every other day until it's repaired" % ("eggs" if kind == "chicken" else "milk"))
-	var levels: Array = Game.ROOM[piece.kind]
-	if int(piece.get("level", 1)) < levels.size():
-		var ucost: Dictionary = Game.ROOM_UPGRADES[piece.kind]
-		var ub := UiKit.button("Make room for %d  (%s)" % [levels[int(piece.get("level", 1))], Game.cost_text(ucost)], "green", 20, "build")
-		ub.disabled = Game.missing_text(ucost) != "" or piece.get("repair", false)
-		ub.pressed.connect(func(): upgrade_requested.emit())
-		foot.add_child(ub)
-		buttons["upgrade"] = ub
-		notes.append("Bigger takes an hour of work and %d energy" % Game.BUILD_ENERGY)
 	notes.append("More %s at the animal ranch (market)" % word)
 	var pk := Game.piece_pen_key(piece)
 	if Game.is_blank() and pk != "":

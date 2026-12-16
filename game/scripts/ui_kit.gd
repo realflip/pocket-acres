@@ -124,6 +124,9 @@ static func awning(height: int = 46) -> TextureRect:
 
 ## A small bounce when something appears (windows, cards).
 static func pop_in(c: Control, from := 0.9, time := 0.2) -> void:
+	# The pivot follows the size (it isn't known until layout); the tween belongs to c, so
+	# closing the window straight away just drops it.
+	c.resized.connect(func(): c.pivot_offset = c.size * 0.5)
 	var go := func() -> void:
 		c.pivot_offset = c.size * 0.5
 		c.scale = Vector2.ONE * from
@@ -134,7 +137,7 @@ static func pop_in(c: Control, from := 0.9, time := 0.2) -> void:
 	if c.is_inside_tree():
 		go.call()
 	else:
-		c.ready.connect(func(): c.get_tree().process_frame.connect(go, CONNECT_ONE_SHOT), CONNECT_ONE_SHOT)
+		c.ready.connect(go, CONNECT_ONE_SHOT)
 
 
 static func label(text: String, size: int, color: Color = DARK, bold: bool = true) -> Label:

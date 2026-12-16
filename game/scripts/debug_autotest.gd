@@ -780,6 +780,8 @@ func _run_build() -> void:
 	var n3: int = Game.fields().size()
 	b.select_tool("erase")
 	await _click_world(_tile(3, 6))
+	_log("bulldoze field asks first: %s fields=%d" % [b._confirm != null and b._confirm.title == "Bulldoze this field?", Game.fields().size()])
+	await _yes()
 	_log("third field: drawn=%d after erase=%d second kept=%s '%s'" % [n3, Game.fields().size(), main.plot.tiles.get(Vector2i(2000, 0), {}).get("tilled", false), b._status.text])
 	b.select_tool("field")
 	await _shot("b05_resize_handles")
@@ -970,12 +972,12 @@ func _run_build() -> void:
 		_log("erase full shed: '%s'" % b._status.text)
 		Game.take_from_shed("turnip", 99)
 		await _click_world(_tile(10, 12))
-		_log("erase shed 1st click: '%s'" % b._status.text)
+		_log("bulldoze shed asks: '%s' / '%s'" % [b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
 		var lum0 := Game.count("lumber")
-		await _click_world(_tile(10, 12))
-		_log("erase shed 2nd click: '%s' pieces=%s lumber %d -> %d" % [b._status.text, Game.layout.pieces.map(func(q): return q.kind), lum0, Game.count("lumber")])
+		await _yes()
+		_log("bulldoze shed yes: '%s' pieces=%s lumber %d -> %d" % [b._status.text, Game.layout.pieces.map(func(q): return q.kind), lum0, Game.count("lumber")])
 		await _click_world(_tile(13, 11))
-		await _click_world(_tile(13, 11))
+		await _yes()
 		_log("erase coop: pieces=%s animals=%s" % [Game.layout.pieces.map(func(q): return q.kind), Game.animals.keys()])
 		# Silo: blueprint, build, fill with hay; it tops up the feeder overnight.
 		b.select_tool("silo")
@@ -1076,6 +1078,7 @@ func _run_build() -> void:
 	await _test_roadster()
 	await _test_playtest_fixes(b)
 	await _test_playtest2(b)
+	await _test_inbox_7i(b)
 	await _test_chibi()
 	await _test_ambience()
 
@@ -2972,3 +2975,244 @@ func _frames(n: int) -> void:
 
 func _flat_d(a: Vector3, b: Vector3) -> float:
 	return Vector2(a.x - b.x, a.z - b.z).length()
+
+
+## In Build mode: press Yes on the question that's up (Bulldoze / Move).
+func _yes() -> void:
+	var b = main.build
+	if b._confirm != null:
+		b._confirm.buttons["yes"].pressed.emit()
+	await _frames(3)
+
+
+## build-7i: truck Load/Unload 1 / 5 / all, Buy under the price label, rest, past midnight,
+## Move / Bulldoze / Upgrade.
+func _test_inbox_7i(b) -> void:
+	Game.minutes = 10 * 60
+	Game.clock_running = true
+	# Truck panel.
+	var cargo0: Dictionary = Game.cargo.duplicate()
+	for id in Game.cargo.keys():
+		Game.unload_cargo(id, Game.cargo_count(id))
+	Game.add_item("turnip", 12)
+	main.open_truck()
+	await _wait_modal()
+	var tp = main.hud.modal
+	var want := ["load1:turnip", "load5:turnip", "load_all:turnip", "unload1:turnip", "unload5:turnip", "unload_all:turnip"]
+	_log("truck buttons: %s" % [want.filter(func(k): return tp.buttons.has(k))])
+	tp.buttons["load5:turnip"].pressed.emit()
+	await _frames(3)
+	var a := Game.cargo_count("turnip")
+	tp.buttons["load1:turnip"].pressed.emit()
+	await _frames(3)
+	var c := Game.cargo_count("turnip")
+	tp.buttons["unload5:turnip"].pressed.emit()
+	await _frames(3)
+	var d := Game.cargo_count("turnip")
+	tp.buttons["load_all:turnip"].pressed.emit()
+	await _frames(3)
+	var e := Game.cargo_count("turnip")
+	await _shot("i01_truck_panel")
+	tp.buttons["unload_all:turnip"].pressed.emit()
+	await _frames(3)
+	_log("truck load5=%d +1=%d unload5=%d load all=%d unload all=%d" % [a, c, d, e, Game.cargo_count("turnip")])
+	main.close_panels()
+	await _frames(3)
+	Game.remove_item("turnip", mini(12, Game.count("turnip")))
+	for id in cargo0:
+		Game.cargo[id] = cargo0[id]
+	Game.cargo_changed.emit()
+
+	# Rest at the house: +25% of max energy, an hour, once a day.
+	Game.rested_day = 0
+	Game.energy = 30
+	var m0 := Game.minutes
+	main.open_house()
+	await _wait_modal()
+	var hp = main.hud.modal
+	_log("house buttons: %s rest enabled=%s upgrade='%s'" % [hp.buttons.keys(), not hp.buttons.rest.disabled, hp.buttons.upgrade.text])
+	await _shot("i02_house_rest")
+	hp.buttons["rest"].pressed.emit()
+	await _frames(120)
+	_log("rested: energy 30 -> %d (max %d) minutes +%d rested_day=%d again='%s'" % [Game.energy, Game.max_energy(), Game.minutes - m0, Game.rested_day, Game.rest_block()])
+	# A bench works too (on a fresh day).
+	var bench_t := Vector2i(-1, -1)
+	var occ: Dictionary = main.world.occupancy()
+	for i in range(2, Game.LAND_SIZE - 2):
+		for j in range(2, Game.LAND_SIZE - 2):
+			var t := Vector2i(i, j)
+			if bench_t.x < 0 and Game.owned(t) and not occ.has(t) and not Game.layout.decor.has(main.world.tile_key(t)):
+				bench_t = t
+	if bench_t.x >= 0:
+		Game.layout.decor[main.world.tile_key(bench_t)] = {"kind": "bench", "rot": 0.0}
+		main.world.refresh_ornaments()
+		var bt: Dictionary = main._thing_at(Game.tile_world(bench_t.x, bench_t.y))
+		Game.rested_day = 0
+		_log("bench click: %s prompt='%s'" % [bt, main._thing_prompt(bt) if not bt.is_empty() else ""])
+		Game.layout.decor.erase(main.world.tile_key(bench_t))
+		main.world.refresh_ornaments()
+
+	# Past midnight: tools cost double; run out and you pass out, waking with 75%.
+	Game.minutes = 23 * 60 + 50
+	var hoe_day := Game.tool_energy("hoe")
+	Game.minutes = 24 * 60 + 10
+	_log("hoe energy before midnight=%d after=%d late=%s" % [hoe_day, Game.tool_energy("hoe"), Game.is_late()])
+	Game.energy = 1
+	Game.clock_running = true
+	var d0 := Game.day
+	var ok := Game.use_energy(2)
+	await _frames(2)
+	await _wait_sleep()
+	await _frames(20)
+	_log("passed out: used=%s day %d -> %d energy=%d of %d (expect %d)" % [ok, d0, Game.day, Game.energy, Game.max_energy(), roundi(Game.max_energy() * Game.PASS_OUT_ENERGY)])
+	Game.energy = Game.max_energy()
+	Game.minutes = 10 * 60
+
+	# Build mode: Buy / Cancel under the land's price label.
+	main.enter_build()
+	await _frames(10)
+	b.select_tool("land")
+	await _frames(3)
+	var pick := {}
+	for pc in Game.parcels():
+		if pick.is_empty() and not int(pc.id) in Game.layout.get("owned", []) and Game.parcel_joins(pc):
+			pick = pc
+	if not pick.is_empty():
+		var r: Rect2i = pick.rect
+		var centre := Vector3(-Game.LAND_SIZE * 0.5 + r.get_center().x, 0, -Game.LAND_SIZE * 0.5 + r.get_center().y)
+		_focus(centre, 12.0)
+		await _frames(10)
+		b._pick_parcel(r.position)
+		await _frames(5)
+		var lab: Vector2 = main.camera.unproject_position(centre + Vector3(0, 0.9, 0))
+		_log("land card: visible=%s at %s size %s, label on screen at %s; text '%s'" % [b._land_pop.visible, b._land_pop.position, b._land_pop.size, lab, b._land_text.text])
+		await _shot("i03_land_buy_card")
+		b._land_cancel_btn.pressed.emit()
+		await _frames(3)
+		_log("land card after Cancel: visible=%s pending=%d" % [b._land_pop.visible, b._pending_parcel])
+	else:
+		_log("land card: no parcel left to try")
+
+	# Toolbar: Edit group (Move, Bulldoze, Upgrade).
+	b._open_group = "edit"
+	b.select_tool("move")
+	await _frames(3)
+	_log("edit group: sub-bar=%s move=%s erase=%s upgrade=%s" % [b._sub_bar.visible, b._tool_buttons.move.visible, b._tool_buttons.erase.visible, b._tool_buttons.upgrade.visible])
+	await _shot("i04_edit_tools")
+
+	# Move a pen with its building: a quarter of the pen price + a quarter of the building.
+	var moved_pen := false
+	for k in Game.pens().size():
+		var q: Dictionary = Game.pens()[k]
+		var homes: Array = Game.pen_homes(str(int(q.id)))
+		if homes.is_empty() or moved_pen:
+			continue
+		var cost: Dictionary = b._pen_move_cost(q)
+		b.select_tool("move")
+		b._move_press(Vector2i(homes[0].x, homes[0].z))
+		_log("move press on the %s: mode=%s zone=%d cost=%s" % [homes[0].kind, b._move_mode, b._zone_idx, b._cost_words(cost)])
+		var old := Rect2i(q.x, q.z, q.w, q.h)
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2)]:
+			if moved_pen:
+				break
+			var r2 := Rect2i(old.position + dv, old.size)
+			if b._pen_problem(r2) != "":
+				continue
+			Game.add_coins(500)
+			for id in cost.get("items", {}):
+				Game.add_item(id, int(cost.items[id]))
+			var c0 := Game.coins
+			var h0: Vector2i = Vector2i(homes[0].x, homes[0].z)
+			b._apply_field(r2)
+			await _frames(3)
+			_log("move pen asks: '%s' / '%s'" % [b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
+			await _shot("i05_move_pen_ask")
+			await _yes()
+			var q2: Dictionary = Game.pens()[k]
+			var h1: Dictionary = main._piece_by_id(homes[0].id)
+			_log("pen moved: %s -> %s, its %s %s -> %s, coins -%d (pen share %d)" % [old.position, Vector2i(q2.x, q2.z), homes[0].kind, h0, Vector2i(h1.x, h1.z), c0 - Game.coins, ceili(Game.PEN_PRICE * 0.25)])
+			await _shot("i05b_pen_moved")
+			moved_pen = true
+		b._drag_corner = -1
+		b._move_mode = ""
+	if not moved_pen:
+		_log("move pen: no free spot next to any pen")
+
+	# Move another building: Cancel leaves it, Yes pays and moves it.
+	var mp := {}
+	for p in Game.layout.pieces:
+		if mp.is_empty() and Game.piece_done(p) and p.kind in ["silo", "shed", "well", "mill", "preserves", "press"]:
+			mp = p
+	if not mp.is_empty():
+		b.select_tool("move")
+		b._move_press(Vector2i(mp.x, mp.z))
+		_log("move press on the %s: tool=%s moving=%d back_to_move=%s" % [mp.kind, b.tool, b._moving_id, b._back_to_move])
+		var spot := Vector2i(-1, -1)
+		var n: int = Game.PIECES[mp.kind].size
+		var tries: Array = []
+		for rr in range(1, 9):
+			for dx in range(-rr, rr + 1):
+				for dz in range(-rr, rr + 1):
+					if maxi(absi(dx), absi(dz)) == rr:
+						tries.append(Vector2i(dx, dz))
+		for dv in tries:
+			var at: Vector2i = Vector2i(mp.x, mp.z) + dv
+			if spot.x < 0 and b._piece_problem(mp.kind, at, b.piece_rot) == "":
+				spot = at + Vector2i((n - 1) / 2, (n - 1) / 2)
+		if spot.x >= 0:
+			var mc: Dictionary = b._piece_move_cost(mp)
+			for id in mc.get("items", {}):
+				Game.add_item(id, int(mc.items[id]) * 2)
+			Game.add_coins(int(mc.get("coins", 0)) * 2)
+			var x0 := int(mp.x)
+			b._place_piece(spot)
+			await _frames(3)
+			_log("move %s asks: '%s' / '%s'" % [mp.kind, b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
+			b._confirm.buttons["no"].pressed.emit()
+			await _frames(3)
+			_log("after Cancel: x %d -> %d tool=%s" % [x0, int(mp.x), b.tool])
+			b.select_tool("move")
+			b._move_press(Vector2i(mp.x, mp.z))
+			var inv0 := Game.material_count("lumber") + Game.material_count("stone")
+			var c1 := Game.coins
+			b._place_piece(spot)
+			await _frames(3)
+			await _yes()
+			_log("after Yes: x %d -> %d, paid coins %d, materials %d (cost %s) tool=%s" % [x0, int(mp.x), c1 - Game.coins, inv0 - Game.material_count("lumber") - Game.material_count("stone"), b._cost_words(mc), b.tool])
+			# Bulldoze it: asks first, then half back.
+			b.select_tool("erase")
+			b._press_n += 1
+			b._take_down(mp)
+			_log("bulldoze %s asks: '%s' / '%s'" % [mp.kind, b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
+			var c2 := Game.coins
+			await _yes()
+			_log("bulldozed: still there=%s coins +%d" % [not main._piece_by_id(mp.id).is_empty(), Game.coins - c2])
+		else:
+			_log("move %s: no free spot nearby" % mp.kind)
+			b._cancel_pending()
+
+	# Bulldoze a field: Cancel keeps it.
+	if Game.fields().size() > 1:
+		var f: Dictionary = Game.fields()[-1]
+		var nf := Game.fields().size()
+		b.select_tool("erase")
+		b._painted.clear()
+		b._press_n += 1
+		b._paint(Vector2i(f.x, f.z))
+		_log("bulldoze field asks: '%s'" % (b._confirm.title if b._confirm else "no question"))
+		await _shot("i06_bulldoze_ask")
+		b._confirm.buttons["no"].pressed.emit()
+		await _frames(3)
+		_log("after Cancel: fields %d -> %d" % [nf, Game.fields().size()])
+
+	# Upgrade tool: opens the building's own window.
+	b.select_tool("upgrade")
+	var hs: Dictionary = Game.layout.house
+	b._upgrade_press(Vector2i(hs.x, hs.z))
+	await _frames(8)
+	var up = main.hud.modal
+	_log("upgrade tool on the house: build active=%s window=%s first button='%s'" % [b.active, up.get_script() == main.HousePanelScript if up else false, up.buttons.upgrade.text if up and up.buttons.has("upgrade") else "none"])
+	await _shot("i07_upgrade_house")
+	main.close_panels()
+	await _frames(5)
+	Game.energy = Game.max_energy()

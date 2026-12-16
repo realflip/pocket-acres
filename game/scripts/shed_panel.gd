@@ -57,12 +57,13 @@ func _ready() -> void:
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	foot.add_theme_constant_override("separation", 16)
+	# Upgrade always comes first, in every building's window.
+	_upgrade_btn = UiKit.button("Upgrade", "green", 22, "upgrade")
+	_upgrade_btn.pressed.connect(func(): upgrade_requested.emit())
+	foot.add_child(_upgrade_btn)
 	_repair_btn = UiKit.button("Repair", "gold", 22, "build")
 	_repair_btn.pressed.connect(func(): repair_requested.emit())
 	foot.add_child(_repair_btn)
-	_upgrade_btn = UiKit.button("Upgrade", "green", 22, "build")
-	_upgrade_btn.pressed.connect(func(): upgrade_requested.emit())
-	foot.add_child(_upgrade_btn)
 	var close := UiKit.button("Close", "tan", 24)
 	close.pressed.connect(func(): closed.emit())
 	foot.add_child(close)
@@ -163,12 +164,13 @@ func _refresh() -> void:
 		_upgrade_btn.text = "Upgrade to %d  (%s)" % [Game.SHED_CAPS[lvl], Game.cost_text(cost)]
 		_upgrade_btn.disabled = Game.missing_text(cost) != "" or needs_repair
 	else:
-		_upgrade_btn.visible = false
+		_upgrade_btn.text = "Fully upgraded"
+		_upgrade_btn.disabled = true
 	var notes := PackedStringArray()
 	notes.append("%s %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity()])
 	if needs_repair:
 		notes.append("Due for upkeep: holds half until it's repaired")
-	elif _upgrade_btn.visible:
+	elif not _upgrade_btn.disabled:
 		notes.append("Upgrades take an hour of work and %d energy" % Game.BUILD_ENERGY)
 	_foot_note.text = "  ·  ".join(notes)
 

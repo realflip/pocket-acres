@@ -1176,6 +1176,9 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "well", "id": pc.id}
 		if not pc.is_empty() and pc.get("repair", false):
 			return {"kind": "repair", "id": pc.id}
+		var dk: String = world.tile_key(Game.world_tile(p))
+		if str(Game.layout.get("decor", {}).get(dk, {}).get("kind", "")) == "bench":
+			return {"kind": "bench", "id": dk}
 		# The house itself (not its doorstep, which means "go to bed").
 		var hs: Dictionary = Game.layout.get("house", {})
 		if Game.is_blank() and not hs.is_empty() and Game.world_tile(p) in world.house_tiles(hs) \
@@ -1261,6 +1264,9 @@ func _thing_prompt(t: Dictionary) -> String:
 			if Game.house_work() >= 0 and not nh.is_empty():
 				return "%s  · building the %s (%d/%d)" % [hn, str(nh.name).to_lower(), Game.house_work(), nh.sessions]
 			return hn + ("  · grow it into a %s" % str(nh.name).to_lower() if not nh.is_empty() else "")
+		"bench":
+			var rb := Game.rest_block()
+			return "Bench  · " + ("rest an hour, +%d energy" % Game.rest_gain() if rb == "" else rb.to_lower())
 		"silo":
 			var pcsi := _piece_by_id(t.id)
 			if pcsi.get("repair", false):
@@ -1335,6 +1341,9 @@ func _interact_pos(t: Dictionary) -> Vector3:
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
 		"house":
 			return house_door
+		"bench":
+			var bt: PackedStringArray = str(t.id).split(",")
+			return Game.tile_world(int(bt[0]), int(bt[1])) if bt.size() == 2 else player.global_position
 		"tractor":
 			return tractor_node.position if tractor_node else player.global_position
 		"site", "shed", "repair", "home", "silo", "machine", "well":
@@ -1357,6 +1366,8 @@ func _interact_range(t: Dictionary) -> float:
 		"prop": return 0.95
 		"house":
 			return SLEEP_RANGE
+		"bench":
+			return 0.8
 		"tractor":
 			return 1.05
 		"site", "shed", "repair", "home", "silo", "machine", "well":
@@ -1426,6 +1437,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "house":
 		open_house()
+		return
+	if t.kind == "bench":
+		rest_at(_interact_pos(t))
 		return
 	if t.kind == "tractor":
 		open_tractor()
@@ -1792,7 +1806,7 @@ func sleep(passed_out: bool) -> void:
 	var dried: int = plot.grow_day()
 	var report := Game.animals_overnight()
 	var births: Array = Game.animal_births(_birth_rng)
-	Game.start_next_day()
+	Game.start_next_day(Game.PASS_OUT_ENERGY if passed_out else 1.0)
 	Game.clock_running = false
 	var posted: Array = Game.village_morning(_birth_rng)
 	var new_season := Game.day_of_season() == 1
@@ -1869,7 +1883,7 @@ func sleep(passed_out: bool) -> void:
 	if Game.day_of_season() == Game.season_days:
 		Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
 	if passed_out:
-		Game.toast.emit("You passed out... get to bed before 2 AM!", "moon")
+		Game.toast.emit("You passed out and woke up at home with only %d%% energy. Get to bed before you run out!" % roundi(Game.PASS_OUT_ENERGY * 100), "moon")
 	# One message per pen that went short, naming it ("the barn pen: 2 went hungry").
 	var per: Dictionary = report.get("pens", {})
 	var short := false
@@ -2060,7 +2074,7 @@ func _swing_at_prop(t: Dictionary) -> void:
 			Sfx.play("error", -6.0)
 			Game.toast.emit(Game.can_carry(id, int(c.gives[id])) + ". Use it on a building, or make room in the shed", id)
 			return
-	if not Game.use_energy(int(Game.ITEMS[tool].energy)):
+	if not Game.use_energy(Game.tool_energy(tool)):
 		Game.toast.emit("Too tired. Time for bed?", "bed")
 		return
 	var pos := Game.tile_world(p.x, p.z)
@@ -2522,6 +2536,22 @@ func open_journal() -> void:
 	player.input_enabled = false
 
 
+## Rest at the house or on a bench: an hour, a quarter of your max energy, once a day.
+func rest_at(pos: Vector3) -> void:
+	var why := Game.rest_block()
+	if why != "":
+		Sfx.play("error", -6.0)
+		Game.toast.emit(why, "bench")
+		return
+	player.face_toward(pos)
+	await hud.fade_to(0.6, "Resting...", 0.4)
+	var got := Game.rest()
+	await get_tree().create_timer(0.5).timeout
+	await hud.fade_to(0.0, "", 0.4)
+	Vfx.float_text(self, player.global_position + Vector3(0, 1.4, 0), "+%d energy" % got)
+	Game.toast.emit("A good rest: +%d energy (it's %s)" % [got, Game.time_text()], "bench")
+
+
 ## "Go to bed?" before the day ends (a stray click on the door shouldn't skip the evening).
 func ask_bed() -> void:
 	if hud.is_modal_open() or _sleeping:
@@ -2558,6 +2588,9 @@ func open_house() -> void:
 	p.work_requested.connect(func():
 		close_panels()
 		house_session())
+	p.rest_requested.connect(func():
+		close_panels()
+		rest_at(house_door))
 	p.cook_requested.connect(func():
 		close_panels()
 		open_kitchen())
@@ -2748,6 +2781,19 @@ func _update_truck_blocker() -> void:
 
 
 # ---------- coop & barn ----------
+## Build mode's Upgrade tool: open the building's own window (Upgrade is its first button).
+func open_upgrade(target: Dictionary) -> void:
+	if hud.is_modal_open() or _sleeping:
+		return
+	match str(target.get("kind", "")):
+		"house":
+			open_house()
+		"shed":
+			open_shed()
+		"coop", "barn", "stable":
+			open_home(_piece_by_id(target.get("id", -1)))
+
+
 func open_home(p: Dictionary) -> void:
 	if p.is_empty():
 		return
