@@ -1618,6 +1618,19 @@ func _build_nav() -> void:
 			# the mailbox and notice board stand on it.
 			if not Game.owned(Vector2i(i, j)) and not Game.on_lane(Vector2i(i, j)):
 				_nav.fill_solid_region(Rect2i(i * NAV, j * NAV, NAV, NAV), true)
+	# Pad the edge of land you don't own by the farmer's width too, as buildings are: without it
+	# a building next to the edge left a sliver one walking cell wide that the farmer can't
+	# fit through (build-7k: stuck by the silo on the way to the greenhouse site).
+	for i in size:
+		for j in size:
+			var t := Vector2i(i, j)
+			if Game.owned(t) or Game.on_lane(t):
+				continue
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var u: Vector2i = t + d
+				if u.x >= 0 and u.y >= 0 and u.x < size and u.y < size and (Game.owned(u) or Game.on_lane(u)):
+					_solid_box(Game.tile_world(i, j), Vector2(0.5, 0.5) + _PAD2, 0.0)
+					break
 	var hs: Dictionary = Game.layout.get("house", {})
 	if not hs.is_empty():
 		# The cottage and farmhouse sit a little back from the cabin's spot and are wider.

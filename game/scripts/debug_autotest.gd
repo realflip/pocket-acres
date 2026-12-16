@@ -769,9 +769,10 @@ func _run_build() -> void:
 			tilled_after += 1
 	_log("moved field=%s tilled before=%d after=%d '%s'" % [Game.fields(), tilled_before, tilled_after, b._status.text])
 	# More fields: draw a second one on open ground, then a third, and take the third up.
-	main.camera._focus = Vector3(-8.0, 0, -8.0)
+	# In the parcel's far corner, so a 4×4 greenhouse still fits in parcel 0 later.
+	main.camera._focus = Vector3(-7.0, 0, -9.0)
 	await _frames(10)
-	await _drag_world(_tile(3, 3), _tile(4, 4), 6)
+	await _drag_world(_tile(5, 0), _tile(6, 1), 6)
 	var f2_ok: bool = Game.fields().size() == 2 and main.plot.field_count() == 2 and main.plot.has_tile(Vector2i(2000, 3))
 	var f2_tile: Vector2i = main.plot.world_to_tile(main.plot.tile_center(Vector2i(2001, 2)))
 	main.plot.use_item(Vector2i(2000, 0), "hoe", true)
@@ -826,15 +827,16 @@ func _run_build() -> void:
 	await _click_world(_tile(14, 15))
 	_log("barn into the coop's pen refused: '%s'" % b._status.text)
 	# A pen of its own for the barn (north-west land), then the barn against it, door west.
+	# One row down from parcel 0's edge, so the way north into parcel 0 stays open.
 	b.select_tool("pen")
 	main.camera._focus = Vector3(-8.0, 0, -3.5)
 	await _frames(15)
-	await _drag_world(_tile(0, 7), _tile(3, 9), 8)
+	await _drag_world(_tile(0, 8), _tile(3, 10), 8)
 	_log("second pen: pens=%s '%s'" % [Game.pens(), b._status.text])
 	b.select_tool("barn")
 	b.piece_rot = -PI / 2.0
 	await _frames(5)
-	await _click_world(_tile(5, 8))
+	await _click_world(_tile(5, 9))
 	_log("pieces=%s animals=%s pen of each=%s" % [Game.layout.pieces.map(func(p): return p.kind), Game.animals.keys(), Game.layout.pieces.map(func(p): return p.get("pen", -1))])
 	await _frames(20)
 	await _shot("b07_pen_coop_barn")
@@ -2809,6 +2811,7 @@ func _test_greenhouse(b) -> void:
 	_log("greenhouse spot: %s owned=%s parcel=%s" % [spot, Game.layout.get("owned", []), Game.parcel_at(spot)])
 	for tt in [Vector2i(6, 8), Vector2i(5, 5), Vector2i(4, 4), spot]:
 		_log("  path to %s owned=%s: %d" % [tt, Game.owned(tt), main.world.find_path(main.player.global_position, Game.tile_world(tt.x, tt.y)).size()])
+	_nav_map()
 	if spot.x < 0:
 		b.exit()
 		return
@@ -2830,7 +2833,7 @@ func _test_greenhouse(b) -> void:
 		return
 	var gp: Dictionary = gl[0]
 	var pth: Array = main.world.find_path(main.player.global_position, main.world.piece_center(gp))
-	_log("path to greenhouse site from %s: %d pts, ends %s (centre %s)" % [main.player.global_position, pth.size(), pth[-1] if not pth.is_empty() else null, main.world.piece_center(gp)])
+	_log("path to greenhouse site from %s: %d pts, ends %s (centre %s) %s" % [main.player.global_position, pth.size(), pth[-1] if not pth.is_empty() else null, main.world.piece_center(gp), pth])
 	Game.add_item("lumber", 60)
 	Game.add_item("stone", 40)
 	Game.add_item("glass", 20)
@@ -2843,6 +2846,8 @@ func _test_greenhouse(b) -> void:
 		while int(gp.built) == bb and q < 900:
 			q += 1
 			await _frames(1)
+		if int(gp.built) == bb:
+			_log("  greenhouse session %d: no progress, farmer at %s tile %s, %.2f from the centre (range %.2f), path now %s" % [k, main.player.global_position, Game.world_tile(main.player.global_position), Vector2(main.player.global_position.x, main.player.global_position.z).distance_to(Vector2(main.world.piece_center(gp).x, main.world.piece_center(gp).z)), main._interact_range({"kind": "site", "id": gp.id}), main.world.find_path(main.player.global_position, main.world.piece_center(gp))])
 	var ght: Array = main.plot.tiles.keys().filter(func(t): return main.plot.in_greenhouse(t))
 	_log("greenhouse built=%d/%d beds=%d glass left=%d" % [gp.built, Game.PIECES.greenhouse.sessions, ght.size(), Game.count("glass")])
 	if ght.is_empty():
@@ -2987,6 +2992,60 @@ func _shot(name: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out_dir.path_join(name + ".png"))
 	_log("%s player=%s day=%d %s" % [name, main.player.global_position, Game.day, Game.time_text()])
+
+
+## Diagnostic: one row per tile row. ' ' not owned, 'R' reachable from the farmer,
+## '#' all walking cells solid, 'x' some free cells but none reachable; 'P' farmer.
+## Then props / pieces / pens / fields in the owned parcels.
+func _nav_map() -> void:
+	var w = main.world
+	w.find_path(main.player.global_position, main.player.global_position)
+	var nav: AStarGrid2D = w._nav
+	var n: int = w.size * w.NAV
+	var start: Vector2i = w._free_cell_near(w._cell(main.player.global_position))
+	var seen := {start: true}
+	var q: Array[Vector2i] = [start]
+	while not q.is_empty():
+		var c: Vector2i = q.pop_back()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var e: Vector2i = c + d
+			if e.x >= 0 and e.y >= 0 and e.x < n and e.y < n and not seen.has(e) and not nav.is_point_solid(e):
+				seen[e] = true
+				q.append(e)
+	var pt: Vector2i = Game.world_tile(main.player.global_position)
+	for j in w.size:
+		var row := ""
+		for i in w.size:
+			var t := Vector2i(i, j)
+			if t == pt:
+				row += "P"
+				continue
+			var free := 0
+			var reach := 0
+			for a in w.NAV:
+				for b2 in w.NAV:
+					var c := Vector2i(i * w.NAV + a, j * w.NAV + b2)
+					if not nav.is_point_solid(c):
+						free += 1
+						if seen.has(c):
+							reach += 1
+			if not Game.owned(t) and free == 0:
+				row += " "
+			elif reach > 0:
+				row += "R"
+			elif free > 0:
+				row += "x"
+			else:
+				row += "#"
+		_log("navmap %02d |%s|" % [j, row])
+	for p in Game.layout.get("props", []):
+		if Game.owned(Vector2i(p.x, p.z)) and not Game.START_OWNED.has_point(Vector2i(p.x, p.z)):
+			_log("navmap prop %s (%d,%d)" % [p.kind, p.x, p.z])
+	for p in Game.layout.get("pieces", []):
+		_log("navmap piece %s (%d,%d) rot=%.2f" % [p.kind, p.x, p.z, p.rot])
+	for p in Game.pens():
+		_log("navmap pen %s" % [p])
+	_log("navmap fields %s blockers=%s owned=%s" % [Game.fields(), w.nav_blockers, Game.layout.get("owned", [])])
 
 
 func _log(s: String) -> void:
