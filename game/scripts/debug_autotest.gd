@@ -3191,6 +3191,93 @@ func _test_inbox_7i(b) -> void:
 			_log("move %s: no free spot nearby" % mp.kind)
 			b._cancel_pending()
 
+	# Moving the house keeps its level and an upgrade under way (materials dropped off too).
+	var hs0: Dictionary = Game.layout.house.duplicate(true)
+	Game.layout.house["up"] = 2
+	Game.layout.house["paint"] = 1
+	Game.layout["house_site"] = {"delivered": {"lumber": 40, "stone": 10}, "stocked": false}
+	b.select_tool("move")
+	b._move_press(Vector2i(hs0.x, hs0.z))
+	var hspot := Vector2i(-1, -1)
+	for rr in range(1, 7):
+		for dx in range(-rr, rr + 1):
+			for dz in range(-rr, rr + 1):
+				var ht := Vector2i(hs0.x + dx, hs0.z + dz)
+				if hspot.x < 0 and maxi(absi(dx), absi(dz)) == rr and b._house_problem(ht) == "":
+					hspot = ht
+	if hspot.x >= 0:
+		for id in Game.HOUSES[Game.house_level() - 1].get("cost", {}):
+			Game.add_item(id, 200)
+		b._place_house(hspot)
+		await _frames(3)
+		_log("move house asks: '%s'" % (b._confirm.title if b._confirm else "no question"))
+		await _yes()
+		var hn: Dictionary = Game.layout.house
+		_log("house moved %s -> %s: level %d -> %d, up=%s paint=%s site=%s tool=%s" % [Vector2i(hs0.x, hs0.z), Vector2i(hn.x, hn.z), int(hs0.get("level", 1)), Game.house_level(), hn.get("up"), hn.get("paint"), Game.layout.get("house_site", {}).get("delivered"), b.tool])
+	else:
+		_log("move house: no free spot nearby")
+	Game.layout.house = hs0
+	Game.layout.erase("house_site")
+	main.world.refresh_house()
+	main.layout_changed()
+
+	# The farm's old stone well moves too (free, asks first); a built well moves for a quarter.
+	var ow := {}
+	for pr in Game.layout.get("props", []):
+		if pr.kind == "well":
+			ow = pr
+	var occ2: Dictionary = main.world.occupancy()
+	if ow.is_empty():
+		for i in range(2, Game.LAND_SIZE - 2):
+			for j in range(2, Game.LAND_SIZE - 2):
+				if ow.is_empty() and Game.owned(Vector2i(i, j)) and not occ2.has(Vector2i(i, j)) and main.world.prop_at(Vector2i(i, j)).is_empty():
+					main.world.add_prop({"id": 9001, "kind": "well", "x": i, "z": j, "v": 0})
+					ow = main.world.prop_at(Vector2i(i, j))
+	if not ow.is_empty():
+		b.select_tool("move")
+		b._move_press(Vector2i(ow.x, ow.z))
+		var wspot := Vector2i(-1, -1)
+		occ2 = main.world.occupancy()
+		for dv in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(2, 0), Vector2i(-2, 0), Vector2i(0, 2), Vector2i(0, -2)]:
+			var wt: Vector2i = Vector2i(ow.x, ow.z) + dv
+			if wspot.x < 0 and b._start_well_problem(wt) == "" and not occ2.has(wt):
+				wspot = wt
+		_log("move old well press: tool=%s old_well=%s spot=%s" % [b.tool, b._moving_old_well, wspot])
+		if wspot.x >= 0:
+			b._place_start_well(wspot)
+			await _frames(3)
+			_log("move old well asks: '%s' / '%s'" % [b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
+			await _yes()
+			_log("old well now at %s (wanted %s) tool=%s" % [Vector2i(ow.x, ow.z), wspot, b.tool])
+		b._cancel_pending()
+	var bw := {}
+	for p in Game.layout.pieces:
+		if bw.is_empty() and p.kind == "well" and Game.piece_done(p):
+			bw = p
+	if not bw.is_empty():
+		b.select_tool("move")
+		b._move_press(Vector2i(bw.x, bw.z))
+		var bspot := Vector2i(-1, -1)
+		for rr in range(1, 7):
+			for dx in range(-rr, rr + 1):
+				for dz in range(-rr, rr + 1):
+					var bt2 := Vector2i(bw.x + dx, bw.z + dz)
+					if bspot.x < 0 and maxi(absi(dx), absi(dz)) == rr and b._piece_problem("well", bt2, b.piece_rot) == "":
+						bspot = bt2
+		if bspot.x >= 0:
+			for id in Game.PIECES.well.cost:
+				Game.add_item(id, int(Game.PIECES.well.cost[id]))
+			b._place_piece(bspot)
+			await _frames(3)
+			_log("move built well asks: '%s' / '%s'" % [b._confirm.title if b._confirm else "no question", b._confirm.text if b._confirm else ""])
+			await _yes()
+			_log("built well now at %s (wanted %s) tool=%s" % [Vector2i(main._piece_by_id(bw.id).x, main._piece_by_id(bw.id).z), bspot, b.tool])
+		else:
+			_log("move built well: no free spot nearby")
+			b._cancel_pending()
+	else:
+		_log("move built well: none built")
+
 	# Bulldoze a field: Cancel keeps it.
 	if Game.fields().size() > 1:
 		var f: Dictionary = Game.fields()[-1]

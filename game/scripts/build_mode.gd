@@ -114,6 +114,8 @@ var _open_group := ""
 ## Move tool: "pen" / "field" while dragging one; set when a building was picked up with it.
 var _move_mode := ""
 var _back_to_move := false
+## Move tool picked up the farm's old stone well (a prop, not a built well).
+var _moving_old_well := false
 ## The yes / no question on screen (Bulldoze, Move), or null.
 var _confirm: Control = null
 const ConfirmPanelScript := preload("res://scripts/confirm_panel.gd")
@@ -235,7 +237,7 @@ func _start_well() -> Dictionary:
 
 ## In setup the Well tool puts down (or moves) the old well, free: your water until you build more.
 func _start_well_mode() -> bool:
-	return first_setup and Game.built_wells() == 0
+	return (first_setup and Game.built_wells() == 0) or _moving_old_well
 
 
 func _start_well_problem(t: Vector2i) -> String:
@@ -249,12 +251,20 @@ func _start_well_problem(t: Vector2i) -> String:
 	return ""
 
 
-func _place_start_well(t: Vector2i) -> void:
+func _place_start_well(t: Vector2i, asked := false) -> void:
 	var why := _start_well_problem(t)
 	if why != "":
 		_say(why)
 		Sfx.play("error", -6.0)
 		return
+	if _moving_old_well and not asked and not first_setup:
+		var go := func():
+			tool = "well"
+			_moving_old_well = true
+			_place_start_well(t, true)
+		_ask("Move the old well here?", _cost_sentence({}, ""), "Move", go, "move")
+		return
+	var was_move := _moving_old_well
 	var wp := _start_well()
 	var pr: Dictionary = world.prop_at(t)
 	if not pr.is_empty() and pr.kind != "well":
@@ -271,6 +281,12 @@ func _place_start_well(t: Vector2i) -> void:
 	Vfx.dust(world, Game.tile_world(t.x, t.y), 14)
 	Sfx.play("door", -2.0)
 	main.layout_changed()
+	if was_move:
+		_moving_old_well = false
+		_back_to_move = false
+		select_tool("move")
+		_say("Moved the old well.")
+		return
 	if not _stop_ok():
 		select_tool("road")
 		_say("Your well is in. (Pick the Well tool again to move it.) Now paint a road from the gate, then put a truck stop on it.")
@@ -950,7 +966,12 @@ func _place_house(t: Vector2i, paid := false) -> void:
 		return
 	var moved := not hs.is_empty()
 	var cleared := _clear_tiles(_house_clear_tiles(t), true)
-	Game.layout.house = {"x": t.x, "z": t.y, "rot": house_rot}
+	# Keep everything else about the house (its level, an upgrade under way, its paint).
+	var nh: Dictionary = hs.duplicate(true)
+	nh["x"] = t.x
+	nh["z"] = t.y
+	nh["rot"] = house_rot
+	Game.layout.house = nh
 	world.refresh_house()
 	_clear_ghost()
 	_pending = Vector2i(-1, -1)
@@ -1009,6 +1030,7 @@ func _cancel_pending() -> void:
 		_cancel_btn.visible = false
 	if _land_pop:
 		_land_pop.visible = false
+	_moving_old_well = false
 	if _back_to_move and tool != "move":
 		_back_to_move = false
 		tool = "move"
@@ -2067,6 +2089,15 @@ func _move_press(t: Vector2i) -> void:
 		_moving_id = int(pc.id)
 		piece_rot = float(pc.rot)
 		_say("Moving your %s: click where it should go (Cancel or right-click to stop)." % str(Game.PIECES[kind].name).to_lower())
+		Sfx.play("select", -4.0)
+		return
+	var pr: Dictionary = world.prop_at(t)
+	if not pr.is_empty() and pr.kind == "well":
+		select_tool("well")
+		_back_to_move = true
+		_moving_old_well = true
+		_refresh_ui()
+		_say("Moving the old well: click where it should go (Cancel or right-click to stop).")
 		Sfx.play("select", -4.0)
 		return
 	var pk2: int = world.pen_index_at(t)
