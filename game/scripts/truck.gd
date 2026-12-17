@@ -16,6 +16,8 @@ const PRODUCE_COLORS := {
 	"turnip": Color("c99bd6"), "carrot": Color("f28b2c"), "wheat": Color("f4c34f"),
 	"pumpkin": Color("e8742c"), "potato": Color("c99a5b"), "corn": Color("f6cf3c"),
 	"tomato": Color("e8483a"), "melon": Color("7cc35a"),
+	"rice": Color("efe6c8"), "barley": Color("e2c06a"), "oats": Color("e6d9a8"), "soybeans": Color("c9b26a"),
+	"sunflower": Color("f5c628"), "canola": Color("2e2a24"),
 }
 
 ## Where it parks / where you stand to use it / its drive off the land. Set by set_layout()

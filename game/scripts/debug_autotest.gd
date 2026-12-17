@@ -261,6 +261,7 @@ func _run_art() -> void:
 		_log("farmer %s hat pivot=%s" % [o, p.chibi.find_child("HatPivot", true, false) != null])
 	await _test_held_art(p)
 	await _test_motions_art(p)
+	await _test_crops_art(p)
 	Game.set_look("a", "m")
 	await _frames(4)
 	p.model.rotation.y = 0.5
@@ -1104,6 +1105,7 @@ func _run_build() -> void:
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
+	await _test_crops_8a()
 	await _test_chibi()
 	await _test_ambience()
 
@@ -3585,6 +3587,97 @@ func _test_held_art(p) -> void:
 	Game.put_away()
 	await _frames(10)
 	_log("7m put away: held_id='%s' node=%s" % [p.held_id, p.find_child("HeldTool", true, false) != null])
+
+
+## build-8a art review: every field crop growing (2 stages) and ripe, close-ups of the ripe
+## ones, and a rice paddy for sale.
+func _test_crops_art(p) -> void:
+	var root := Node3D.new()
+	root.name = "CropArt"
+	main.add_child(root)
+	var base: Vector3 = Game.tile_world(8, 15)
+	var kinds: Array = CropFields.KINDS.keys()
+	# Two rows of four crops; each crop: growing, more grown, ripe (front to back).
+	var cell := func(i: int) -> Vector3: return base + Vector3((i % 4) * 1.9, 0, (i / 4) * 4.6)
+	for i in kinds.size():
+		for j in 3:
+			for tx in 3:
+				for tz in 2:
+					var patch := CropFields.tile_patch(kinds[i], [0.45, 0.75, 1.0][j], j == 2, i * 100 + j * 10 + tx * 3 + tz)
+					patch.position = cell.call(i) + Vector3(tx * 0.5, 0.03, j * 1.3 + tz * 0.5)
+					root.add_child(patch)
+	var mid: Vector3 = base + Vector3(3.6, 0.3, 4.2)
+	_focus(mid, 7.5)
+	await _frames(20)
+	await _shot("a_crops_all")
+	_log("8a crop art: %d kinds, %d patches" % [kinds.size(), root.get_child_count()])
+	for i in kinds.size():
+		if i % 2 == 0:
+			_focus(cell.call(i) + Vector3(1.7, 0.35, 2.9), 3.2)
+			await _frames(10)
+			await _shot("a_crops_ripe_%s_%s" % [kinds[i], kinds[mini(i + 1, kinds.size() - 1)]])
+	root.queue_free()
+	for pc in Game.parcels():
+		if Game.parcel_crop(pc) == "rice":
+			var r: Rect2i = pc.rect
+			var node: Node3D = main.world._parcels.get_node_or_null("Parcel%d" % pc.id)
+			if node:
+				_focus(node.global_position + Vector3(r.size.x * 0.5, 0.3, r.size.y * 0.5), 6.0)
+				await _frames(20)
+				await _shot("a_crops_rice_paddy")
+				_log("8a rice paddy: parcel %d paddy=%s" % [pc.id, node.find_child("Paddy", true, false) != null])
+			break
+
+
+## build-8a: the new big-field crops plant, ripen and harvest in a big field, and stay out of
+## gardens; their seeds only take a hotbar slot once you have some.
+func _test_crops_8a() -> void:
+	var plot = main.plot
+	var day0: int = Game.day
+	_log("8a parcel crops: %s" % [Game.parcels().map(func(pc): return Game.parcel_crop(pc))])
+	Game.day = Game.season_days + 2 # summer
+	await _frames(3)
+	for id in Game.EXTRA_FIELD_SEEDS:
+		Game.remove_item(id, Game.count(id))
+	var hb0: Array = Game.hotbar().filter(func(id): return str(id).begins_with("seed_"))
+	Game.add_item("seed_rice", 3)
+	var hb1: Array = Game.hotbar().filter(func(id): return str(id).begins_with("seed_"))
+	_log("8a summer hotbar seeds: none owned=%s with rice seeds=%s; market=%s" % [hb0, hb1, Game.shop_items()])
+	Game.remove_item("seed_rice", 3)
+	var big: Array = plot.tiles.keys().filter(func(t): return plot.kind_at(t) == "big")
+	_log("8a big-field tiles=%d" % big.size())
+	if big.size() < 20:
+		Game.day = day0
+		return
+	var seasons := {"rice": 1, "barley": 0, "oats": 0, "soy": 1, "sunflower": 1, "canola": 0}
+	var i := 0
+	var had_barrow: bool = Game.barrow.held
+	Game.barrow.held = true # room for the harvest (hands fill up)
+	for crop in seasons:
+		var t: Vector2i = big[i * 3]
+		i += 1
+		Game.day = int(seasons[crop]) * Game.season_days + 2
+		var sd: String = "seed_" + crop
+		var d: Dictionary = plot.tiles[t]
+		d.tilled = true
+		d.crop = ""
+		d.age = 0
+		d["spr"] = 0
+		Game.add_item(sd, 1)
+		var a1: String = plot.use_item(t, sd, true)
+		d.age = Game.crop_days(crop) / 2
+		plot._refresh(t)
+		var growing: bool = d.get("model") is MultiMeshInstance3D
+		d.age = Game.crop_days(crop)
+		plot._refresh(t)
+		var patch: bool = d.get("model") is MultiMeshInstance3D
+		var item: String = Game.CROPS[crop].item
+		var n0 := Game.count(item)
+		var a2: String = plot.use_item(t, "sickle", true)
+		_log("8a %s: plant='%s' growing patch=%s ripe patch=%s harvest='%s' +%d %s; in a garden: '%s'" % [crop, a1, growing, patch, a2, Game.count(item) - n0, item, Game.crop_refusal(crop, "garden")])
+	Game.barrow.held = had_barrow
+	Game.day = day0
+	await _frames(3)
 
 
 ## build-7n art review: each tool's motion, shot on the frame the tool lands (chibi, then classic).

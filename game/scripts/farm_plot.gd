@@ -459,6 +459,13 @@ func _refresh(t: Vector2i) -> void:
 		model = MeshInstance3D.new()
 		(model as MeshInstance3D).mesh = _seed_mesh
 		model.position.y = 0.03
+	elif d.crop in Game.FIELD_CROPS:
+		# build-8a: field crops are dense rows drawn in code, growing from green shoots to ripe.
+		var days := Game.crop_days(d.crop)
+		var ripe: bool = d.age >= days
+		var g := 1.0 if ripe else lerpf(0.25, 0.85, float(d.age) / maxf(1.0, days))
+		model = CropFields.tile_patch(d.crop, g, ripe, hash(t), Settings.high_graphics())
+		model.position.y = 0.03
 	else:
 		var path: String
 		var days := Game.crop_days(d.crop)
@@ -544,6 +551,8 @@ func _tint(model: Node3D, c: Color) -> void:
 		_tint_mats[c] = m
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		(mi as MeshInstance3D).material_override = _tint_mats[c]
+	if model is MultiMeshInstance3D: # a field-crop patch (build-8a)
+		(model as MultiMeshInstance3D).material_override = _tint_mats[c]
 
 
 ## Little round fruit on a leafy plant (tomatoes on the vine, potatoes poking out of the soil).

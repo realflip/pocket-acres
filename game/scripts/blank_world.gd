@@ -194,9 +194,18 @@ func _add_parcel(pc: Dictionary) -> void:
 			FarmPieces.hay_bale(hb, Vector3(0.22, 0, h * 0.5), 0.3, 0.2)
 			FarmPieces.hay_bale(hb, Vector3(0.24, 0, h * 0.5 + 0.45), -0.2, 0.19)
 	else:
-		# A cornfield: tall plants in rows over furrowed soil.
+		# A rice paddy (build-8a; these grew corn before rice existed): rows of rice standing
+		# in shallow water over the soil.
 		FarmPieces._box(plot, Vector3(cw, 0.05, ch), Vector3(cw * 0.5, 0.025, ch * 0.5), _pmat("soil"))
-		var crop := CropFields.plant_rows("corn", cw, ch, pc.id % 2 == 1, pc.id * 613, Settings.high_graphics())
+		var water := MeshInstance3D.new()
+		var wm := BoxMesh.new()
+		wm.size = Vector3(cw, 0.01, ch)
+		water.mesh = wm
+		water.position = Vector3(cw * 0.5, 0.055, ch * 0.5)
+		water.material_override = _paddy_mat()
+		water.name = "Paddy"
+		plot.add_child(water)
+		var crop := CropFields.plant_rows("rice", cw, ch, pc.id % 2 == 1, pc.id * 613, Settings.high_graphics())
 		crop.position.y = 0.04
 		plot.add_child(crop)
 		_crop_nodes.append(crop)
@@ -1137,6 +1146,17 @@ func _build_countryside() -> void:
 			tr.position = p + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
 			tr.rotation.y = rng.randf() * TAU
 			cs.add_child(tr)
+
+
+## Shallow paddy water: a muddy, slightly shiny blue-green.
+var _paddy: StandardMaterial3D
+func _paddy_mat() -> StandardMaterial3D:
+	if _paddy == null:
+		_paddy = StandardMaterial3D.new()
+		_paddy.albedo_color = Color("6f8f86")
+		_paddy.roughness = 0.12
+		_paddy.metallic_specular = 0.8
+	return _paddy
 
 
 # ---------- animal pen ----------

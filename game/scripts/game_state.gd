@@ -77,6 +77,13 @@ const ITEMS := {
 	"seed_corn": {"name": "Corn Seeds", "plants": "corn", "buy": 60},
 	"seed_tomato": {"name": "Tomato Seeds", "plants": "tomato", "buy": 40},
 	"seed_melon": {"name": "Melon Seeds", "plants": "melon", "buy": 80},
+	# build-8a: more big-field crops.
+	"seed_rice": {"name": "Rice Seeds", "plants": "rice", "buy": 30},
+	"seed_barley": {"name": "Barley Seeds", "plants": "barley", "buy": 15},
+	"seed_oats": {"name": "Oat Seeds", "plants": "oats", "buy": 12},
+	"seed_soy": {"name": "Soybean Seeds", "plants": "soy", "buy": 35},
+	"seed_sunflower": {"name": "Sunflower Seeds", "plants": "sunflower", "buy": 45},
+	"seed_canola": {"name": "Canola Seeds", "plants": "canola", "buy": 35},
 	"turnip": {"name": "Turnip", "sell": 35},
 	"carrot": {"name": "Carrot", "sell": 50},
 	"wheat": {"name": "Wheat", "sell": 30},
@@ -85,6 +92,12 @@ const ITEMS := {
 	"corn": {"name": "Corn", "sell": 45},
 	"tomato": {"name": "Tomato", "sell": 35},
 	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
+	"rice": {"name": "Rice", "sell": 55, "desc": "A big-field crop for summer and autumn."},
+	"barley": {"name": "Barley", "sell": 30, "desc": "A quick big-field grain for spring and summer."},
+	"oats": {"name": "Oats", "sell": 24, "desc": "The quickest big-field grain: spring and autumn."},
+	"soybeans": {"name": "Soybeans", "sell": 35, "desc": "A big-field crop that grows back after picking (summer, autumn)."},
+	"sunflower": {"name": "Sunflower", "sell": 80, "desc": "Tall summer flowers for a big field. Worth the wait."},
+	"canola": {"name": "Canola", "sell": 60, "desc": "Bright yellow spring flowers for a big field, sold for their oil seed."},
 	"egg": {"name": "Egg", "sell": 15, "desc": "Fresh from your hens. Fed chickens lay one each morning."},
 	"milk": {"name": "Milk", "sell": 45, "desc": "From a happy, well-fed cow. Click a cow to milk it."},
 	"jar_turnip": {"name": "Turnip Pickles", "sell": 90, "desc": "From the preserves jar: worth about twice the fresh turnip."},
@@ -159,6 +172,20 @@ const CROPS := {
 		"stages": ["res://assets/crops/crops_leafsStageA.glb", "res://assets/crops/crops_leafsStageB.glb"],
 		"ripe": "res://assets/crops/crop_melon.glb",
 	},
+	# build-8a: big-field crops drawn in code (CropFields.tile_patch); the Kenney paths are only
+	# a fallback.
+	"rice": {"days": 6, "regrow": 0, "item": "rice", "seasons": ["summer", "autumn"],
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"], "ripe": "res://assets/crops/crops_wheatStageB.glb",},
+	"barley": {"days": 4, "regrow": 0, "item": "barley", "seasons": ["spring", "summer"],
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"], "ripe": "res://assets/crops/crops_wheatStageB.glb",},
+	"oats": {"days": 3, "regrow": 0, "item": "oats", "seasons": ["spring", "autumn"],
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"], "ripe": "res://assets/crops/crops_wheatStageB.glb",},
+	"soy": {"days": 5, "regrow": 2, "item": "soybeans", "seasons": ["summer", "autumn"],
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"], "ripe": "res://assets/crops/crops_wheatStageB.glb",},
+	"sunflower": {"days": 6, "regrow": 0, "item": "sunflower", "seasons": ["summer"],
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"], "ripe": "res://assets/crops/crops_wheatStageB.glb",},
+	"canola": {"days": 5, "regrow": 0, "item": "canola", "seasons": ["spring"],
+		"stages": ["res://assets/crops/crops_wheatStageA.glb"], "ripe": "res://assets/crops/crops_wheatStageB.glb",},
 	## Out-of-season crops wither when the season changes. Clear them with the sickle or hoe.
 	"withered": {
 		"days": 999999, "regrow": 0, "item": "", "seasons": [],
@@ -197,8 +224,13 @@ const TRUCK_UPGRADES := [
 	{"name": "Trailer", "cap": 60, "price": 2500, "icon": "trailer", "desc": "Hitch a trailer behind: 60 cargo"},
 ]
 ## Seed packets in display order. The hotbar and the market show the ones for the current season.
-const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin"]
-const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk",
+const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "seed_corn", "seed_melon", "seed_wheat", "seed_pumpkin",
+	"seed_rice", "seed_barley", "seed_oats", "seed_soy", "seed_sunflower", "seed_canola"]
+## build-8a: these big-field seeds only take a hotbar slot once you have some (the hotbar was
+## getting long); the market always sells them in season.
+const EXTRA_FIELD_SEEDS := ["seed_rice", "seed_barley", "seed_oats", "seed_soy", "seed_sunflower", "seed_canola"]
+const FIELD_ITEMS := ["rice", "barley", "oats", "soybeans", "sunflower", "canola"]
+const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola", "egg", "milk",
 	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg", "fibre"]
 const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
 const HEAVY := ["pumpkin", "melon", "hay"] # by hand: one at a time (and walking tires you faster)
@@ -230,7 +262,7 @@ const BIG_FIELD_MAX := 49 # the biggest land parcel (7 x 7)
 const BIG_FIELD_SIDE := 4 # each side at least this long
 const BIG_FIELDS_MAX := 12
 const GARDEN_CROPS := ["turnip", "carrot", "potato", "tomato", "pumpkin", "melon"]
-const FIELD_CROPS := ["wheat", "corn"]
+const FIELD_CROPS := ["wheat", "corn", "rice", "barley", "oats", "soy", "sunflower", "canola"]
 const BIG_HAND_ENERGY := 2 # hand work in a big field costs this many times the energy...
 const BIG_HAND_PICK := 1 # ...and planting or harvesting a tile by hand there costs 1 energy
 const BIG_HAND_PAUSE := 0.9 # seconds between tiles when the farmer works one by hand (0.3 elsewhere)
@@ -316,7 +348,7 @@ const REPAIR_MINUTES := 30
 ## Storage shed: what it holds at each level, and what the next level takes.
 const SHED_CAPS := [50, 100, 200]
 const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
-const SHED_ITEMS := ["lumber", "stone", "glass", "turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "egg", "milk", "hay",
+const SHED_ITEMS := ["lumber", "stone", "glass", "turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola", "egg", "milk", "hay",
 	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
@@ -1507,7 +1539,7 @@ const MILESTONES := [
 	["earn_10k", "Good year", "Earn 10,000 coins at the market", 2000],
 	["earn_50k", "Farm legend", "Earn 50,000 coins at the market", 5000],
 ]
-const CROP_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin"]
+const CROP_ITEMS := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola"]
 
 
 func shipped_total() -> int:
@@ -1802,7 +1834,9 @@ func count_text(id: String, n: int) -> String:
 		return "%d jar%s of %s" % [n, "" if n == 1 else "s", nm]
 	var special := {"milk": ["bottle of milk", "bottles of milk"], "flour": ["bag of flour", "bags of flour"],
 		"cheese": ["round of cheese", "rounds of cheese"], "corn": ["ear of corn", "ears of corn"],
-		"wheat": ["bundle of wheat", "bundles of wheat"], "tomato": ["tomato", "tomatoes"], "potato": ["potato", "potatoes"]}
+		"wheat": ["bundle of wheat", "bundles of wheat"], "tomato": ["tomato", "tomatoes"], "potato": ["potato", "potatoes"],
+		"rice": ["sack of rice", "sacks of rice"], "barley": ["bundle of barley", "bundles of barley"], "oats": ["bundle of oats", "bundles of oats"],
+		"soybeans": ["basket of soybeans", "baskets of soybeans"], "canola": ["sack of canola", "sacks of canola"]}
 	if special.has(id):
 		return "%d %s" % [n, special[id][0 if n == 1 else 1]]
 	return "%d %s%s" % [n, nm, "" if n == 1 else "s"]
@@ -1924,7 +1958,7 @@ func greenhouse_unlocked() -> bool:
 
 ## Seeds on the hotbar: this season's, plus any others you own if you have a greenhouse.
 func hotbar_seeds() -> Array:
-	var out := season_seeds()
+	var out := season_seeds().filter(func(id): return not id in EXTRA_FIELD_SEEDS or count(id) > 0)
 	if has_greenhouse():
 		for id in SEEDS:
 			if not id in out and count(id) > 0:
@@ -2461,13 +2495,14 @@ static func crop_refusal(crop: String, kind: String) -> String:
 	if crop_fits(crop, kind):
 		return ""
 	if kind == "big":
-		return "Big fields grow wheat and corn. Plant vegetables in a garden"
-	return "%s grows in a big field (Build mode: Field → Big field), not in a garden" % str(ITEMS[CROPS[crop].item].name)
+		return "Big fields grow field crops (wheat, corn, rice, barley, oats, soybeans, sunflowers, canola). Plant vegetables in a garden"
+	return "Plant %s in a big field (Build mode: Field → Big field), not in a garden" % str(ITEMS[CROPS[crop].item].name).to_lower()
 
 
-## The crop standing on a parcel for sale: "wheat" or "corn" (the old "rice" parcels grow corn).
+## The crop standing on a parcel for sale: "wheat" or "rice" (build-8a: the rice parcels grow
+## rice now; they grew corn before rice existed).
 static func parcel_crop(pc: Dictionary) -> String:
-	return "wheat" if pc.kind == "wheat" else "corn"
+	return "wheat" if pc.kind == "wheat" else "rice"
 
 
 ## Can a parcel be bought with its crop now? Summer and autumn (spring's is still short,
