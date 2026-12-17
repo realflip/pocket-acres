@@ -45,17 +45,17 @@ void fragment() {
 
 const WHEAT := {
 	"spring": ["4f8a2c", "8fcb56", "a6d46a"], "summer": ["b07a2c", "e9c25e", "f4d77a"],
-	"autumn": ["9c6a2a", "dcae55", "e9c46e"], "winter": ["9c8a6a", "c8b48a", "d0bc92"],
+	"autumn": ["bf8c38", "ecc462", "f8dc86"], "winter": ["9c8a6a", "c8b48a", "d0bc92"],
 }
 const CORN := {
 	"spring": ["3f7a2a", "7cbf4e", "a8c860"], "summer": ["3a7a28", "6fb243", "d9c15a"],
-	"autumn": ["8a6a36", "c9a45c", "e0c27a"], "winter": ["8a7a5e", "b0a07c", "b8a684"],
+	"autumn": ["a98c4a", "dcbc6c", "efd690"], "winter": ["8a7a5e", "b0a07c", "b8a684"],
 }
 
 ## The for-sale rice fields: green paddies, golden in autumn.
 const RICE := {
 	"spring": ["3f7f2a", "7cc24a", "9fd060"], "summer": ["3c7c2a", "74bb46", "b8cf6a"],
-	"autumn": ["8a8a3a", "c9c060", "e3c770"], "winter": ["8f8466", "b8aa86", "c2b48e"],
+	"autumn": ["a8a246", "dcd06a", "f0da80"], "winter": ["8f8466", "b8aa86", "c2b48e"],
 }
 
 ## build-8a: your own big-field crops. Per kind: the plant mesh, its look growing (green) and

@@ -137,6 +137,7 @@ func _ready() -> void:
 		farm = FARM_SCENE.instantiate()
 		add_child(farm)
 		FarmLook.apply(farm) # textured grass, soil, wheat, roofs, siding
+		FarmLook.new_trees(farm) # build-8d: our own trees, as on the blank farm
 	_build_backdrop()
 
 	plot = PlotScript.new()
@@ -1020,7 +1021,7 @@ var _harvest_at := 0
 
 func _on_harvested(t: Vector2i, item: String) -> void:
 	var c: Vector3 = plot.tile_center(t)
-	_at_impact(plot.fx_delay, func(): Vfx.float_text(self, c, "+1 " + Game.item_name(item)))
+	_at_impact(plot.fx_delay, func(): Vfx.float_item(self, c, item))
 	# A big harvest makes the farmer happy (a little hop once the work's done).
 	var now := Time.get_ticks_msec()
 	_harvest_burst = (_harvest_burst + 1) if now - _harvest_at < 4000 else 1
@@ -1571,7 +1572,7 @@ func _do_interact(t: Dictionary) -> void:
 			if Game.milk_cow(t.id):
 				Game.toast.emit("+1 %s from %s" % [Game.item_name(prod), a.name], prod)
 				Sfx.play("milk" if prod == "milk" else "harvest")
-				Vfx.float_text(self, apos, "+1 " + Game.item_name(prod))
+				Vfx.float_item(self, apos, prod)
 				did = true
 			if Game.pet_animal(t.id):
 				Sfx.play("pet", -3.0)
@@ -1627,7 +1628,7 @@ func _do_interact(t: Dictionary) -> void:
 			if n > 0:
 				Sfx.play("eggs")
 				Vfx.sparkle(self, hd.COOP_EGGS, Color("fff3d6"), 8)
-				Vfx.float_text(self, hd.COOP_EGGS, "+%d Egg%s" % [n, "" if n == 1 else "s"])
+				Vfx.float_item(self, hd.COOP_EGGS, "egg", n)
 				Game.toast.emit("+%d Egg%s" % [n, "" if n == 1 else "s"], "egg")
 	refresh_herds()
 
@@ -2432,7 +2433,7 @@ func use_machine(p: Dictionary) -> void:
 		if n > 0:
 			player.do_action(world.piece_center(p), "reach")
 			Sfx.play("harvest", -2.0)
-			Vfx.float_text(self, world.piece_center(p) + Vector3(0, 0.8, 0), "+%d %s" % [n, Game.item_name(out)])
+			Vfx.float_item(self, world.piece_center(p) + Vector3(0, 0.8, 0), out, n)
 			world.refresh_pieces()
 			main_season_adopt()
 			save_game()

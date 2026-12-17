@@ -119,3 +119,44 @@ static func float_text(parent: Node, pos: Vector3, text: String, color := Color(
 	tw.tween_property(l, "global_position:y", l.global_position.y + 0.7, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.6)
 	tw.chain().tween_callback(l.queue_free)
+
+
+## build-8d: a calm "+n" pop-up: the item's icon and a short number that float up and fade
+## (falls back to the "+1 Turnip" text when the item has no icon).
+static func float_item(parent: Node, pos: Vector3, item: String, n: int = 1) -> void:
+	var path := "res://ui/icons/%s.png" % item
+	if not ResourceLoader.exists(path):
+		float_text(parent, pos, "+%d %s" % [n, Game.item_name(item)])
+		return
+	var root := Node3D.new()
+	parent.add_child(root)
+	root.global_position = pos + Vector3(0, 0.6, 0)
+	var ic := Sprite3D.new()
+	ic.texture = load(path)
+	ic.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	ic.no_depth_test = true
+	ic.shaded = false
+	ic.pixel_size = 0.26 / 128.0
+	ic.render_priority = 10
+	ic.position.x = -0.13
+	root.add_child(ic)
+	var l := Label3D.new()
+	l.text = "+%d" % n
+	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.no_depth_test = true
+	l.pixel_size = 0.0045
+	l.font = UiKit.font(true)
+	l.font_size = 48
+	l.outline_size = 12
+	l.modulate = Color("fff7e8")
+	l.outline_modulate = Color("8a5a36")
+	l.render_priority = 11
+	l.outline_render_priority = 10
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	l.position.x = 0.02
+	root.add_child(l)
+	var tw := root.create_tween().set_parallel(true)
+	tw.tween_property(root, "global_position:y", root.global_position.y + 0.6, 1.1).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(ic, "modulate:a", 0.0, 0.5).set_delay(0.6)
+	tw.tween_property(l, "modulate:a", 0.0, 0.5).set_delay(0.6)
+	tw.chain().tween_callback(root.queue_free)

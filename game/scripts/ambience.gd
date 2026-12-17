@@ -521,7 +521,7 @@ func _place_puddles() -> void:
 			for k in 10:
 				var t := Game.world_tile(p)
 				var occ: Dictionary = main.world.occupancy("", false)
-				if not occ.get(t, "") in ["field", "house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "mill"]:
+				if not occ.get(t, "") in ["field", "house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "mill", "pond"]:
 					break
 				p = _random_ground()
 		d.position = p + Vector3(0, 0.1, 0)

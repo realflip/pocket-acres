@@ -1578,22 +1578,15 @@ func _site(p: Dictionary, model: Node3D) -> Node3D:
 			FarmPieces._box(root, Vector3(0.5, 0.06, 0.1), c + Vector3(0, 0.03 + (k / 2) * 0.06, -0.06 + (k % 2) * 0.12), plank)
 		for k in 5:
 			FarmPieces._ball(root, 0.07, c + Vector3(0.38 + (k % 3) * 0.1, 0.05 + (k / 3) * 0.08, -0.05 + (k % 2) * 0.1), FarmPieces.mat("a39b90", 0.95))
-	# A sign: what it needs, or how far along it is.
-	var lb := Label3D.new()
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.font = UiKit.font(true)
-	lb.font_size = 56
-	lb.pixel_size = 0.0055
-	lb.outline_size = 14
-	lb.outline_modulate = Color("5a3a22")
-	lb.modulate = Color("fff7e8")
-	lb.no_depth_test = true
-	if not p.get("stocked", false):
-		lb.text = "%s  %d/%d\nNeeds %s" % [info.name, built, sessions, Game.cost_text(Game.site_missing(p, info.cost))]
-	else:
-		lb.text = "%s  %d/%d" % [info.name, built, sessions]
-	lb.position = Vector3(0, maxf(1.0, _model_top(model) * f + 0.6) if built > 0 else 0.9, 0)
-	root.add_child(lb)
+	# A calm sign (build-8d): a hammer and how far along it is, or a crate while materials are
+	# missing; the full text shows when the farmer walks up.
+	var stocked: bool = p.get("stocked", false)
+	var full := "%s  %d/%d" % [info.name, built, sessions]
+	if not stocked:
+		full += "\nNeeds %s" % Game.cost_text(Game.site_missing(p, info.cost))
+	var bb := WorldBubble.make("build" if stocked else "crate", "%d/%d" % [built, sessions], "plain" if stocked else "warn", full)
+	bb.position = Vector3(0, maxf(1.0, _model_top(model) * f + 0.4) if built > 0 else 0.75, 0)
+	root.add_child(bb)
 	return root
 
 
@@ -2010,41 +2003,32 @@ static func _piece_model(kind: String) -> Node3D:
 		"well": return FarmPieces.well()
 		"mill": return FarmPieces.mill()
 		"press": return FarmPieces.press()
+		"pond": return DuckPond.new()
 	return FarmPieces.barn()
 
 
-## A machine at work: "Ready tomorrow", or "Ready!" with what's inside.
+## A machine at work (build-8d bubble): a clock while it works; when it's ready, what came out
+## and how many, bobbing. The full line shows when the farmer is close.
 func _add_machine_sign(n: Node3D, p: Dictionary) -> void:
-	var lb := Label3D.new()
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.font = UiKit.font(true)
-	lb.font_size = 46
-	lb.pixel_size = 0.005
-	lb.outline_size = 12
 	var ready := Game.machine_ready(p)
-	lb.outline_modulate = Color("3f8f2e") if ready else Color("8a5a36")
-	lb.modulate = Color("fff7e8")
-	lb.no_depth_test = true
 	var j: Dictionary = p.job
-	lb.text = ("Ready! %d %s" % [j.n, Game.item_name(Game.machine_output(p.kind, j["in"]))]) if ready else "Working…\nready tomorrow"
-	lb.position = Vector3(0, _model_top(n) + 0.35, 0)
-	n.add_child(lb)
+	var out: String = Game.machine_output(p.kind, j["in"])
+	var bb: WorldBubble
+	if ready:
+		bb = WorldBubble.make(out if ResourceLoader.exists("res://ui/icons/%s.png" % out) else "check", "×%d" % j.n, "ready",
+			"Ready! %d %s" % [j.n, Game.item_name(out)], true)
+	else:
+		bb = WorldBubble.make("clock", "", "plain", "Working…\nready tomorrow")
+	bb.position = Vector3(0, _model_top(n) + 0.25, 0)
+	n.add_child(bb)
 
 
-## Upkeep due: a sign over the building and a loose plank leaning on it.
+## Upkeep due: a red hammer bubble over the building (the cost when you walk up) and a loose
+## plank leaning on it.
 func _add_repair_sign(n: Node3D, p: Dictionary) -> void:
-	var lb := Label3D.new()
-	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	lb.font = UiKit.font(true)
-	lb.font_size = 52
-	lb.pixel_size = 0.005
-	lb.outline_size = 14
-	lb.outline_modulate = Color("7a2a1e")
-	lb.modulate = Color("fff7e8")
-	lb.no_depth_test = true
-	lb.text = "Needs upkeep\n%s" % Game.cost_text(Game.REPAIR[p.kind])
-	lb.position = Vector3(0, _model_top(n) + 0.45, 0)
-	n.add_child(lb)
+	var bb := WorldBubble.make("build", "", "alert", "Needs upkeep\n%s" % Game.cost_text(Game.REPAIR[p.kind]))
+	bb.position = Vector3(0, _model_top(n) + 0.3, 0)
+	n.add_child(bb)
 	var half: float = Game.PIECES[p.kind].size * 0.5
 	var plank := FarmPieces._box(n, Vector3(0.12, 0.8, 0.04), Vector3(half - 0.35, 0.38, half - 0.25), FarmPieces.mat("d9a066"))
 	plank.rotation.z = 0.35

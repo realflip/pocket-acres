@@ -299,6 +299,9 @@ const PIECES := {
 		"rule": "Anywhere on your land. Put in up to 10 wheat; flour is ready the next morning."},
 	"press": {"name": "Cheese press", "size": 1, "cost": {}, "price": 1800, "sessions": 0, "animals": {},
 		"rule": "Anywhere on your land, once you have a barn. Put in up to 5 milk; cheese is ready the next morning."},
+	# Decor you place like a machine (2 × 2, bought with coins): build-8d.
+	"pond": {"name": "Duck pond", "size": 2, "cost": {}, "price": 900, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Reeds, lily pads and two wild ducks paddling about (it freezes over in winter)."},
 }
 ## The farmhouse kitchen: cook meals from your crops and goods; eat them for energy.
 const KITCHEN := {"name": "Kitchen", "price": 3000, "desc": "Cook meals in your farmhouse: eat them for energy"}

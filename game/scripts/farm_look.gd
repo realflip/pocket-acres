@@ -285,3 +285,28 @@ static func apply(root: Node) -> int:
 				m3.set_surface_override_material(i, _table[key])
 				swapped += 1
 	return swapped
+
+
+## build-8d: the starter farm gets the same trees as the blank farm (our 7g models: two round
+## broadleaf kinds, a poplar and a pine) in place of its old Kenney trees. Same spots and turns;
+## the trees' own collision ("Tree-colonly") stays as it was. Returns how many were swapped.
+static func new_trees(root: Node3D) -> int:
+	var kinds := {"A_tree_oak": 0, "A_tree_fat": 1, "A_tree_detailed": 2, "A_tree_default": 3}
+	var n := 0
+	for c in root.get_children():
+		var nm := String(c.name)
+		if not nm.begins_with("A_tree_") or not c is Node3D:
+			continue
+		var base := nm.get_slice(".", 0).trim_suffix("_i")
+		var old := c as Node3D
+		var tr := FarmPieces.tree(int(kinds.get(base, n)) + 4 * (n % 2))
+		tr.name = "Tree8d_%d" % n
+		tr.position = old.position
+		tr.rotation.y = old.rotation.y
+		# The Kenney trees were scaled 1.3–2.0; ours are bigger to start with.
+		tr.scale *= clampf(old.scale.x / 1.55, 0.85, 1.3)
+		old.visible = false
+		old.name = "Old_" + nm
+		root.add_child(tr)
+		n += 1
+	return n

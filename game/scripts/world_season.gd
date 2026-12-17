@@ -5,11 +5,11 @@ extends Node3D
 
 const GRASS := {
 	"spring": ["5aa83c", "8acb50"], "summer": ["4f9a30", "76bb40"],
-	"autumn": ["9aa23e", "c8b358"], "winter": ["d9e2ea", "f6f8fb"],
+	"autumn": ["a6ad46", "d2c060"], "winter": ["d9e2ea", "f6f8fb"],
 }
 const WHEAT := {
 	"spring": ["6fb244", "9bd264"], "summer": ["dea040", "f8d470"],
-	"autumn": ["c98a34", "e8b85a"], "winter": ["dea040", "f8d470"],
+	"autumn": ["dca244", "f4cc6a"], "winter": ["dea040", "f8d470"],
 }
 ## Leaf materials -> colour per season.
 const LEAVES := {

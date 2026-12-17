@@ -79,6 +79,18 @@ func _run() -> void:
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
 	main.camera.zoom = 7.0
+	if not Game.is_blank():
+		var nt: int = main.farm.find_children("Tree8d_*", "", false, false).size()
+		var old_shown := 0
+		for o in main.farm.find_children("Old_A_tree_*", "", false, false):
+			old_shown += 1 if (o as Node3D).visible else 0
+		_log("8d starter trees: new=%d old still shown=%d" % [nt, old_shown])
+		main.camera.target = null
+		main.camera._focus = Vector3(-2.0, 0.6, -4.5)
+		await _frames(20)
+		await _shot("s00_starter_trees")
+		main.camera.target = main.player
+		await _frames(10)
 
 	# Hana puts 12 hay in the truck.
 	Game.minutes = 9 * 60 + 30
@@ -265,6 +277,7 @@ func _run_art() -> void:
 	await _test_pond_art()
 	_test_ui_sounds_8b()
 	await _test_train_traffic_art()
+	await _test_8d_art(p)
 	Game.set_look("a", "m")
 	await _frames(4)
 	p.model.rotation.y = 0.5
@@ -285,12 +298,28 @@ func _run_art() -> void:
 	_focus(Vector3(0, 0.3, 1.0), 15.0)
 	await _frames(25)
 	await _shot("a_overview")
+	# build-8d: autumn (the fields for sale, the wheat and the grass are a little brighter now).
+	Game.day = Game.season_days * 2 + 4
+	Game.day_started.emit(Game.day)
+	await _frames(30)
+	await _shot("a_autumn")
+	_focus(Game.tile_world(8, 8) + Vector3(0, 0.3, 0), 7.0)
+	await _frames(20)
+	await _shot("a_autumn_fields")
+	_log("8d autumn: season=%s" % Game.season())
 	Game.day = Game.season_days * 3 + 4
 	Game.day_started.emit(Game.day)
 	await _frames(30)
 	_focus(hw + Vector3(0, 0.6, 2.5), 8.0)
 	await _frames(20)
 	await _shot("a_winter")
+	var wp := _ponds()
+	if not wp.is_empty():
+		var wn := _pond_node(wp[0])
+		_focus(main.world.piece_center(wp[0]) + Vector3(0, 0.2, 0), 3.2)
+		await _frames(20)
+		await _shot("a_duck_pond_winter")
+		_log("8d frozen pond: frozen=%s ducks=%d" % [wn.is_frozen() if wn else false, wn.ducks_out() if wn else -1])
 	_log("art review done: season=%s roofs=%d snow roof=%s" % [Game.season(), FarmPieces.roof_mats.size(), FarmPieces.roof_mats[0].albedo_color if not FarmPieces.roof_mats.is_empty() else "-"])
 	_finish()
 
@@ -1109,6 +1138,7 @@ func _run_build() -> void:
 	await _test_tools_7m(b)
 	await _test_motions_7n()
 	await _test_crops_8a()
+	await _test_8d(b)
 	await _test_chibi()
 	await _test_ambience()
 
@@ -4020,3 +4050,131 @@ func _test_tools_7m(b) -> void:
 	_log("7m build group button after x: tool='%s'" % b.tool)
 	b.exit()
 	await _frames(10)
+
+
+# ---------- build-8d: duck pond, calm world labels (bubbles), autumn colours ----------
+
+## Place a piece with Build mode's own rules, as near `near` as it fits. Returns the spot or (-1,-1).
+func _place_kind(b, kind: String, near: Vector2i) -> Vector2i:
+	if not b.active:
+		b.enter()
+	b.select_tool(kind)
+	b.piece_rot = 0.0
+	await _frames(2)
+	var spot := Vector2i(-1, -1)
+	var best := 1e9
+	for j in range(0, Game.LAND_SIZE):
+		for i in range(0, Game.LAND_SIZE):
+			var at: Vector2i = b._piece_origin(kind, Vector2i(i, j))
+			if b._piece_problem(kind, at, 0.0) == "":
+				var d := Vector2(i - near.x, j - near.y).length()
+				if d < best:
+					best = d
+					spot = Vector2i(i, j)
+	if spot.x >= 0:
+		b._show_piece_ghost(spot)
+		b._place_piece(spot)
+	b.exit()
+	await _frames(6)
+	return spot
+
+
+func _ponds() -> Array:
+	var out := []
+	for p in Game.layout.get("pieces", []):
+		if p.kind == "pond":
+			out.append(p)
+	return out
+
+
+func _pond_node(p: Dictionary) -> DuckPond:
+	var n: Node3D = main.world._piece_nodes.get(int(p.id))
+	return n as DuckPond if n is DuckPond else (n.find_child("DuckPond", true, false) as DuckPond if n else null)
+
+
+## Art review: the duck pond up close, the four kinds of bubble (one with its full text, as when
+## the farmer is close), and an icon "+1" pop-up.
+func _test_8d_art(p) -> void:
+	Game.add_coins(Game.PIECES.pond.price)
+	var spot := await _place_kind(main.build, "pond", Vector2i(16, 8))
+	var ponds := _ponds()
+	var pn: DuckPond = _pond_node(ponds[0]) if not ponds.is_empty() else null
+	_log("8d pond placed at %s: pieces=%d node=%s ducks=%d" % [spot, ponds.size(), pn != null, pn.ducks_out() if pn else -1])
+	if pn:
+		_focus(pn.global_position + Vector3(0, 0.2, 0), 3.2)
+		await _frames(40)
+		await _shot("a_duck_pond")
+	# Bubbles in a row on open grass: site (stocked), site (needs materials), machine working,
+	# machine ready (bobbing), upkeep. The farmer stands by the first, so its full text shows.
+	var base: Vector3 = Game.tile_world(14, 14)
+	var specs := [
+		["build", "2/4", "plain", "Barn  2/4"],
+		["crate", "0/3", "warn", "Storage shed  0/3\nNeeds 12 lumber, 5 stone"],
+		["clock", "", "plain", "Working…\nready tomorrow"],
+		["flour", "×10", "ready", "Ready! 10 Flour"],
+		["build", "", "alert", "Needs upkeep\n10 lumber, 2 stone"],
+	]
+	var made := []
+	for k in specs.size():
+		var s: Array = specs[k]
+		var bb := WorldBubble.make(s[0], s[1], s[2], s[3], s[2] == "ready")
+		main.add_child(bb)
+		bb.global_position = base + Vector3(k * 1.5 - 3.0, 1.0, 0)
+		made.append(bb)
+	p.global_position = made[0].global_position * Vector3(1, 0, 1) + Vector3(0.4, 0.05, 0.6)
+	_focus(base + Vector3(0, 0.9, 0), 5.5)
+	await _frames(30)
+	_log("8d bubbles: %d made, near detail=%s others=%s" % [made.size(), made[0].detail_shown(), [made[1].detail_shown(), made[2].detail_shown(), made[3].detail_shown(), made[4].detail_shown()]])
+	Vfx.float_item(main, base + Vector3(1.2, 0, 0.8), "turnip", 1)
+	await _frames(12)
+	await _shot("a_bubbles")
+	for bb in made:
+		bb.queue_free()
+
+
+## Build run: buy a duck pond in Build mode (coins, the 2 × 2 spot is solid), the bubbles over
+## the machines show their full text only when the farmer is close, and the pond freezes in winter.
+func _test_8d(b) -> void:
+	Game.add_coins(Game.PIECES.pond.price)
+	var c0 := Game.coins
+	var spot := await _place_kind(b, "pond", Vector2i(12, 12))
+	var ponds := _ponds()
+	if ponds.is_empty():
+		_log("8d FAIL: no pond placed")
+		return
+	var pp: Dictionary = ponds[0]
+	var pn := _pond_node(pp)
+	_log("8d pond at %s coins -%d done=%s ducks=%d thing=%s" % [spot, c0 - Game.coins, Game.piece_done(pp), pn.ducks_out() if pn else -1, main._thing_at(main.world.piece_center(pp))])
+	# Bubbles over the machines from _test_machines (refresh them: jobs were collected).
+	var bubble: WorldBubble = null
+	for q in Game.layout.pieces:
+		if Game.MACHINES.has(q.kind):
+			q.job = {"in": {"preserves": "turnip", "mill": "wheat", "press": "milk"}[q.kind], "n": 2, "ready": Game.day + 1}
+			main.world.refresh_pieces()
+			await _frames(2)
+			var node: Node3D = main.world._piece_nodes.get(int(q.id))
+			bubble = node.find_child("Bubble", true, false) as WorldBubble if node else null
+			if bubble:
+				var pc: Vector3 = main.world.piece_center(q)
+				main.player.global_position = pc + Vector3(6.0, 0.05, 0.0)
+				await _frames(20)
+				var far := bubble.detail_shown()
+				main.player.global_position = pc + Vector3(1.4, 0.05, 0.6)
+				await _frames(20)
+				_log("8d bubble over %s: icon=%s far detail=%s near detail=%s old Label3D signs=%d" % [q.kind, bubble.icon_name, far, bubble.detail_shown(), node.find_children("*", "Label3D", false, false).size()])
+				await _shot("m03_bubble_near")
+			q.job = {}
+			break
+	main.world.refresh_pieces()
+	if bubble == null:
+		_log("8d bubble: no machine bubble found")
+	# Winter: the pond freezes, the ducks go.
+	var d0 := Game.day
+	Game.day = Game.season_days * 3 + 1
+	Game.day_started.emit(Game.day)
+	await _frames(5)
+	pn = _pond_node(_ponds()[0])
+	_log("8d winter pond: frozen=%s ducks=%d" % [pn.is_frozen() if pn else false, pn.ducks_out() if pn else -1])
+	Game.day = d0
+	Game.day_started.emit(Game.day)
+	await _frames(5)
