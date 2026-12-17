@@ -260,6 +260,7 @@ func _run_art() -> void:
 		await _shot("a_farmer_%s" % o)
 		_log("farmer %s hat pivot=%s" % [o, p.chibi.find_child("HatPivot", true, false) != null])
 	await _test_held_art(p)
+	await _test_motions_art(p)
 	Game.set_look("a", "m")
 	await _frames(4)
 	p.model.rotation.y = 0.5
@@ -1102,6 +1103,7 @@ func _run_build() -> void:
 	await _test_inbox_7i(b)
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
+	await _test_motions_7n()
 	await _test_chibi()
 	await _test_ambience()
 
@@ -1374,7 +1376,7 @@ func _run_phase1() -> void:
 	while not main.plot.tiles[Vector2i(1, 5)].watered and guard < 600:
 		guard += 1
 		await _frames(1)
-	await _frames(3)
+	await get_tree().create_timer(main.player.last_impact + 0.05).timeout # 7n: splash on the impact frame
 	await _shot("p07_vfx_water")
 	await _wait_idle()
 	_log("after water step=%d" % Game.tutorial_step)
@@ -2950,6 +2952,8 @@ func _wait_idle() -> void:
 		guard += 1
 		await _frames(1)
 	await _frames(10)
+	# build-7n: the last tile shows its change when the tool lands.
+	await get_tree().create_timer(main.player.action_left() + 0.05).timeout
 
 
 func _wait_sleep() -> void:
@@ -3581,6 +3585,143 @@ func _test_held_art(p) -> void:
 	Game.put_away()
 	await _frames(10)
 	_log("7m put away: held_id='%s' node=%s" % [p.held_id, p.find_child("HeldTool", true, false) != null])
+
+
+## build-7n art review: each tool's motion, shot on the frame the tool lands (chibi, then classic).
+func _test_motions_art(p) -> void:
+	Game.set_look("a", "m")
+	await _frames(10)
+	_focus(p.global_position + Vector3(0, 0.45, 0), 2.6)
+	var list := [["hoe", "hoe"], ["can", "can"], ["seeds", "seeds"], ["hoe", "harvest"], ["sickle", "sickle"],
+		["scythe", "scythe"], ["shovel", "shovel"], ["axe", "axe"], ["pickaxe", "pickaxe"]]
+	for look in ["a", "classic"]:
+		if look == "classic":
+			Game.set_look("classic", "m")
+			await _frames(14)
+		for pair in list:
+			await _hold(pair[0])
+			p.model.rotation.y = 0.5
+			await _frames(4)
+			var at: float = p.do_action(Vector3.INF, pair[1])
+			await get_tree().create_timer(at).timeout
+			await _shot("a_motion_%s_%s" % [look, pair[1]])
+			_log("7n motion %s on %s: playing='%s' impact=%.2fs of %.2fs held='%s'" % [pair[1], look, p.motion, at, at + p.action_left(), p.held_id])
+			await get_tree().create_timer(p.action_left() + 0.1).timeout
+		# Wind-up frame of the hoe (tool raised) for a look at the pose itself.
+		await _hold("hoe")
+		p.do_action(Vector3.INF, "hoe")
+		await get_tree().create_timer(0.4 * 0.55).timeout
+		await _shot("a_motion_%s_hoe_windup" % look)
+		await get_tree().create_timer(p.action_left() + 0.1).timeout
+		_log("7n %s after motions: playing='%s' (none)" % [look, p.motion])
+	Game.set_look("a", "m")
+	await _frames(10)
+
+
+## build-7n: a tile changes in the game at once, but shows the change when the tool lands;
+## the farmer can't walk off mid-swing; jobs wait for each motion to finish.
+func _test_motions_7n() -> void:
+	var p = main.player
+	main.cancel_jobs()
+	Game.energy = Game.max_energy()
+	var t := Vector2i(-99, -99)
+	for tt in main.plot.tiles:
+		if t.x == -99 and main.plot.action_for(tt, "hoe") == "till":
+			t = tt
+	if t.x == -99:
+		_log("7n: no untilled tile to try")
+		return
+	await _hold("hoe")
+	var c: Vector3 = main.plot.tile_center(t)
+	p.global_position = c + Vector3(0.5, 0, 0.5)
+	await _frames(5)
+	main._target = t
+	main.use_pressed()
+	var d: Dictionary = main.plot.tiles[t]
+	_log("7n till: motion='%s' impact=%.2fs tilled=%s soil shown=%s (not yet) lock=%.2f" % [p.motion, p.last_impact, d.tilled, d.node != null, p._action_lock])
+	await get_tree().create_timer(p.last_impact + 0.06).timeout
+	d = main.plot.tiles[t]
+	_log("7n till landed: soil shown=%s" % [d.node != null])
+	await get_tree().create_timer(p.action_left() + 0.1).timeout
+	# A tree: the axe's blow lands on the impact frame, and the next tool still works after it.
+	await _test_swing_7n()
+	# A row of jobs: each tile waits for the last motion.
+	var row: Array[Vector2i] = []
+	for tt in main.plot.tiles:
+		if row.size() < 3 and main.plot.action_for(tt, "hoe") == "till":
+			row.append(tt)
+	var t0 := Time.get_ticks_msec()
+	main.start_jobs(row, "hoe")
+	await _wait_idle()
+	var tilled := row.filter(func(x): return main.plot.tiles[x].tilled).size()
+	var shown := row.filter(func(x): return main.plot.tiles[x].node != null).size()
+	_log("7n job row of %d: tilled=%d shown=%d took=%.1fs" % [row.size(), tilled, shown, (Time.get_ticks_msec() - t0) / 1000.0])
+	# Watering: the can tips on the impact frame.
+	await _hold("can")
+	Game.can_water = maxi(Game.can_water, 5)
+	var wt := Vector2i(-99, -99)
+	for tt in main.plot.tiles:
+		if wt.x == -99 and main.plot.action_for(tt, "can") == "water":
+			wt = tt
+	if wt.x != -99:
+		main._target = wt
+		p.global_position = main.plot.tile_center(wt) + Vector3(0.5, 0, 0.5)
+		await _frames(3)
+		main._target = wt
+		main.use_pressed()
+		_log("7n water %s: motion='%s' watered=%s can=%d" % [wt, p.motion, main.plot.tiles[wt].watered, Game.can_water])
+		await get_tree().create_timer(p.last_impact + 0.02).timeout
+		await _shot("m02_water_impact")
+		await get_tree().create_timer(p.action_left() + 0.1).timeout
+
+
+func _test_swing_7n() -> void:
+	var p = main.player
+	var id := 960
+	var spot := Vector2i(-99, -99)
+	var occ: Dictionary = main.world.occupancy()
+	for x in range(4, 20):
+		for z in range(6, 22):
+			var tw: Vector3 = Game.tile_world(x, z)
+			if spot.x == -99 and main.world.prop_at(Vector2i(x, z)).is_empty() and not occ.has(Vector2i(x, z)) \
+					and not main.plot.has_tile(main.plot.world_to_tile(tw)):
+				spot = Vector2i(x, z)
+	if spot.x == -99:
+		_log("7n swing: no free tile for a test tree")
+		return
+	main.world.add_prop({"id": id, "kind": "tree", "x": spot.x, "z": spot.y, "v": 0})
+	await _frames(5)
+	var pr: Dictionary = main._prop_by_id(id)
+	if pr.is_empty():
+		_log("7n swing: test tree missing")
+		return
+	# Empty hands first (by hand you carry 5 lumber at most); put it back afterwards.
+	var kept_l: int = Game.count("lumber")
+	Game.remove_item("lumber", kept_l)
+	Game.energy = Game.max_energy()
+	await _hold("axe")
+	var at0: Vector3 = Game.tile_world(pr.x, pr.z)
+	p.global_position = at0 + Vector3(0.7, 0, 0.7)
+	await _frames(3)
+	var e0: int = Game.energy
+	main._do_interact({"kind": "prop", "id": id})
+	await _frames(2)
+	_log("7n axe swing: motion='%s' busy=%s energy -%d" % [p.motion, not main._interact.is_empty(), e0 - Game.energy])
+	var g := 0
+	while g < 600 and not main._prop_by_id(id).is_empty() and main._prop_by_id(id).kind == "tree":
+		g += 1
+		await _frames(1)
+	_log("7n tree felled after %d frames: now=%s interact empty=%s" % [g, main._prop_by_id(id).get("kind", "gone"), main._interact.is_empty()])
+	await get_tree().create_timer(p.action_left() + 0.1).timeout
+	await _hold("shovel")
+	main._do_interact({"kind": "prop", "id": id})
+	g = 0
+	while g < 600 and not main._prop_by_id(id).is_empty():
+		g += 1
+		await _frames(1)
+	_log("7n stump dug after the axe: gone=%s frames=%d" % [main._prop_by_id(id).is_empty(), g])
+	Game.remove_item("lumber", Game.count("lumber"))
+	Game.add_item("lumber", kept_l)
 
 
 ## Functional: the tool in hand follows the hotbar; right-click puts it away (or first cancels

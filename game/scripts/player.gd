@@ -17,6 +17,15 @@ var anim: AnimationPlayer
 var chibi: Node3D = null
 var _heavy_walk := 0.0
 const ChibiScript := preload("res://scripts/chibi.gd")
+const ToolMotion := preload("res://scripts/tool_motion.gd")
+const PoseModScript := preload("res://scripts/tool_pose_mod.gd")
+## build-7n: the tool motion playing ("" = none), its time so far, and the classic farmer's
+## bone layer that plays it (the chibi plays it on its pivots).
+var motion := ""
+var _motion_t := 0.0
+var _pose_mod: SkeletonModifier3D = null
+## Seconds from the start of the last action until its tool landed (the tests use it).
+var last_impact := 0.0
 const CHIBI_SCALE := 0.64
 var _current_anim := ""
 var _action_lock := 0.0
@@ -89,6 +98,8 @@ func _build_model() -> void:
 	_hand = null
 	_held = null
 	held_id = ""
+	_pose_mod = null
+	motion = ""
 	var look: Dictionary = Game.look
 	if str(look.get("outfit", "a")) == "classic":
 		model = load("res://assets/characters/Farmer_m.gltf").instantiate()
@@ -139,6 +150,10 @@ func _make_hand() -> void:
 		if sk == null or sk.find_bone("Wrist.R") < 0:
 			_hand = null
 			return
+		_pose_mod = PoseModScript.new()
+		_pose_mod.name = "ToolPose"
+		_pose_mod.model = model
+		sk.add_child(_pose_mod)
 		var ba := BoneAttachment3D.new()
 		ba.bone_name = "Wrist.R"
 		sk.add_child(ba)
@@ -202,6 +217,25 @@ func _process(delta: float) -> void:
 		_refresh_held()
 	if _held:
 		_held.visible = _hands_free()
+	_update_motion(delta)
+
+
+## Step the tool motion and pose the farmer (and the tool in his hand) for this frame.
+func _update_motion(delta: float) -> void:
+	var p := {}
+	if motion != "":
+		_motion_t += delta
+		var dur := ToolMotion.duration(motion)
+		if _motion_t >= dur or ride:
+			motion = ""
+		else:
+			p = ToolMotion.sample(motion, _motion_t / dur)
+	if chibi:
+		chibi.pose = p
+	if _pose_mod:
+		_pose_mod.pose = p
+	if _held:
+		_held.rotation.x = HELD_TILT.get(held_id, 0.0) + (float(p.wrist) if not p.is_empty() else 0.0)
 
 
 func _physics_process(delta: float) -> void:
@@ -272,18 +306,43 @@ func _physics_process(delta: float) -> void:
 		_play("Idle")
 
 
-## Plays the tool/interact animation and briefly roots the farmer in place.
-func do_action(face_point: Vector3 = Vector3.INF) -> void:
+## Plays a tool motion (ToolMotion id; "" = the held tool's, or a reach) and roots the farmer
+## in place while it plays. Returns the seconds until the tool lands (0 while driving).
+func do_action(face_point: Vector3 = Vector3.INF, kind := "") -> float:
 	if face_point != Vector3.INF:
 		var d := face_point - global_position
 		if Vector2(d.x, d.z).length() > 0.05:
 			model.rotation.y = atan2(d.x, d.z)
-	_action_lock = 0.35
+	if ride:
+		last_impact = 0.0
+		return 0.0
+	motion = motion_for(kind)
+	_motion_t = 0.0
+	_action_lock = ToolMotion.duration(motion)
+	last_impact = ToolMotion.impact_time(motion)
 	_current_anim = ""
 	if chibi:
 		chibi.action()
-		return
-	_play("Interact")
+	else:
+		_play("Idle") # the bone layer does the moving
+	return last_impact
+
+
+## Which motion an action plays.
+func motion_for(kind := "") -> String:
+	if ToolMotion.has(kind):
+		return kind
+	return ToolMotion.FOR_HELD.get(held_id, "reach")
+
+
+## Seconds until an action of this kind would land (0 while driving).
+func impact_of(kind := "") -> float:
+	return 0.0 if ride else ToolMotion.impact_time(motion_for(kind))
+
+
+## Seconds left of the motion playing now.
+func action_left() -> float:
+	return maxf(0.0, ToolMotion.duration(motion) - _motion_t) if motion != "" else 0.0
 
 
 func face_toward(p: Vector3) -> void:

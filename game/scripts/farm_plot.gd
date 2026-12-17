@@ -274,6 +274,9 @@ func action_for(t: Vector2i, item: String) -> String:
 
 
 # ---------- actions ----------
+## build-7n: seconds until the farmer's tool lands. While main sets it, use_item changes the
+## tile's state at once but shows the change (new soil, the crop popping) only then.
+var fx_delay := 0.0
 ## Returns the action performed ("" if nothing happened).
 ## free = true: no energy (the extra tiles a copper tool works).
 func use_item(t: Vector2i, item: String, free := false) -> String:
@@ -304,7 +307,8 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			var crop: String = d.crop
 			var info: Dictionary = Game.CROPS[crop]
 			var item_id: String = info.item
-			_pop_crop(d)
+			if fx_delay <= 0.01:
+				_pop_crop(d)
 			if info.regrow > 0:
 				d.age = Game.crop_days(crop) - Game.crop_regrow(crop)
 			else:
@@ -343,7 +347,16 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			d.age = 0
 			d["dry"] = 0
 			Game.chore_event("plant")
-	_refresh(t)
+	if fx_delay > 0.01:
+		var pop := act == "harvest" and item != "harvester"
+		get_tree().create_timer(fx_delay).timeout.connect(func():
+			if not tiles.has(t):
+				return
+			if pop:
+				_pop_crop(tiles[t])
+			_refresh(t))
+	else:
+		_refresh(t)
 	tile_changed.emit(t)
 	return act
 

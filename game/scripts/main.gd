@@ -815,7 +815,7 @@ func use_pressed() -> void:
 	if Game.MEALS.has(sel):
 		var got := Game.eat(sel)
 		if got > 0:
-			player.do_action()
+			player.do_action(Vector3.INF, "reach")
 			Sfx.play("pickup", -2.0)
 			Vfx.float_text(self, player.global_position + Vector3(0, 1.4, 0), "+%d energy" % got)
 		else:
@@ -853,13 +853,17 @@ func use_pressed() -> void:
 		return
 	if not plot.has_tile(_target):
 		return
-	var done: String = plot.use_item(_target, Game.selected_item())
-	if done == "" and plot.plant_refusal(_target, Game.selected_item()) != "":
-		Game.toast.emit(plot.plant_refusal(_target, Game.selected_item()), Game.selected_item())
+	var item := Game.selected_item()
+	var tgt := _target
+	plot.fx_delay = player.impact_of(_tile_motion(plot.action_for(tgt, item), item))
+	var done: String = plot.use_item(tgt, item)
+	if done == "" and plot.plant_refusal(tgt, item) != "":
+		Game.toast.emit(plot.plant_refusal(tgt, item), item)
 	if done != "":
-		player.do_action(plot.tile_center(_target))
-		_tile_fx(_target, done)
-		_copper_row(_target, Game.selected_item(), done, _row_dir(_target))
+		var at: float = player.do_action(plot.tile_center(tgt), _tile_motion(done, item))
+		_at_impact(at, func(): _tile_fx(tgt, done))
+		_copper_row(tgt, item, done, _row_dir(tgt))
+	plot.fx_delay = 0.0
 
 
 # ---------- job queue ----------
@@ -939,12 +943,14 @@ func _process_jobs(delta: float) -> void:
 			cancel_jobs()
 		return
 	player.stop_walking()
+	plot.fx_delay = player.impact_of(_tile_motion(plot.action_for(t, job_item), job_item))
 	var done: String = plot.use_item(t, job_item)
 	if done == "":
+		plot.fx_delay = 0.0
 		cancel_jobs() # e.g. out of energy
 		return
-	player.do_action(c)
-	_tile_fx(t, done)
+	var at: float = player.do_action(c, _tile_motion(done, job_item))
+	_at_impact(at, func(): _tile_fx(t, done))
 	job_queue.pop_front()
 	# Copper tools: along the selection if the next job is next door, else straight ahead.
 	var rd := _row_dir(t)
@@ -953,9 +959,10 @@ func _process_jobs(delta: float) -> void:
 		if absi(nd.x) + absi(nd.y) == 1:
 			rd = nd
 	_copper_row(t, job_item, done, rd)
+	plot.fx_delay = 0.0
 	_job_walk_tile = Vector2i(-99, -99)
-	# By hand, a big field is slow going.
-	_job_cooldown = Game.BIG_HAND_PAUSE if plot.kind_at(t) == "big" else 0.3
+	# By hand, a big field is slow going. The next tile waits for this motion to finish.
+	_job_cooldown = maxf(Game.BIG_HAND_PAUSE if plot.kind_at(t) == "big" else 0.3, player.action_left())
 	_refresh_markers()
 
 
@@ -983,12 +990,37 @@ func _tile_fx(t: Vector2i, act: String) -> void:
 			Vfx.dust(self, c, 8, Color("9aa3ad"))
 
 
+## build-7n: the motion a tile action plays.
+func _tile_motion(act: String, item: String) -> String:
+	match act:
+		"till":
+			return "hoe"
+		"water":
+			return "can"
+		"plant":
+			return "seeds"
+		"harvest":
+			return "harvest"
+		"clear":
+			return "sickle" if item == "sickle" else "hoe"
+	return "reach"
+
+
+## Run f when the tool lands (now if there's no wait).
+func _at_impact(delay: float, f: Callable) -> void:
+	if delay <= 0.01:
+		f.call()
+	else:
+		get_tree().create_timer(delay).timeout.connect(f)
+
+
 var _harvest_burst := 0
 var _harvest_at := 0
 
 
 func _on_harvested(t: Vector2i, item: String) -> void:
-	Vfx.float_text(self, plot.tile_center(t), "+1 " + Game.item_name(item))
+	var c: Vector3 = plot.tile_center(t)
+	_at_impact(plot.fx_delay, func(): Vfx.float_text(self, c, "+1 " + Game.item_name(item)))
 	# A big harvest makes the farmer happy (a little hop once the work's done).
 	var now := Time.get_ticks_msec()
 	_harvest_burst = (_harvest_burst + 1) if now - _harvest_at < 4000 else 1
@@ -1495,7 +1527,7 @@ func _do_interact(t: Dictionary) -> void:
 			return
 		var n := Game.fill_silo()
 		if n > 0:
-			player.do_action(world.piece_center(ps))
+			player.do_action(world.piece_center(ps), "reach")
 			Sfx.play("hay", -2.0)
 			Vfx.dust(self, world.piece_center(ps) + Vector3(0, 0.6, 0), 10, Color("e8c45a"))
 			Game.toast.emit("Put %d hay in the silo (%d/%d)" % [n, Game.silo_hay, Game.silo_capacity()], "hay")
@@ -1510,7 +1542,7 @@ func _do_interact(t: Dictionary) -> void:
 	match t.kind:
 		"pet":
 			if pet:
-				player.do_action(pet.position)
+				player.do_action(pet.position, "reach")
 				pet.pat()
 				Sfx.play("pet", -3.0)
 				Game.toast.emit("%s %s" % [str(Game.pet.get("name", "")), "wags happily" if Game.pet.get("kind") == "dog" else "purrs"], "heart")
@@ -1532,7 +1564,7 @@ func _do_interact(t: Dictionary) -> void:
 					herd_of(t.id).heart_pop(t.id)
 				ride_horse(t.id)
 				return
-			player.do_action(apos)
+			player.do_action(apos, "reach")
 			Sfx.play({"cow": "moo", "sheep": "pet"}.get(a.kind, "cluck"), -4.0, 0.1)
 			var did := false
 			var prod := Game.product_of(a.kind)
@@ -1562,7 +1594,7 @@ func _do_interact(t: Dictionary) -> void:
 		"water":
 			var pk: String = t.get("pen", "0")
 			var hd := herd_by_key(pk)
-			player.do_action(hd.TROUGH)
+			player.do_action(hd.TROUGH, "reach")
 			if int(Game.pen(pk).water) >= Game.herd(pk).size():
 				Game.toast.emit("The water trough is already full", "water")
 			elif Game.refill_water(pk):
@@ -1572,7 +1604,7 @@ func _do_interact(t: Dictionary) -> void:
 		"feeder":
 			var pk: String = t.get("pen", "0")
 			var hd := herd_by_key(pk)
-			player.do_action(hd.FEEDER)
+			player.do_action(hd.FEEDER, "reach")
 			if int(Game.pen(pk).hay) >= Game.herd(pk).size():
 				Game.toast.emit("The hay feeder is already full", "feeder")
 			else:
@@ -1590,7 +1622,7 @@ func _do_interact(t: Dictionary) -> void:
 		"eggs":
 			var pk: String = t.get("pen", "0")
 			var hd := herd_by_key(pk)
-			player.do_action(hd.COOP_EGGS)
+			player.do_action(hd.COOP_EGGS, "reach")
 			var n := Game.collect_eggs(pk)
 			if n > 0:
 				Sfx.play("eggs")
@@ -2113,7 +2145,21 @@ func _swing_at_prop(t: Dictionary) -> void:
 		Game.toast.emit("Too tired. Time for bed?", "bed")
 		return
 	var pos := Game.tile_world(p.x, p.z)
-	player.do_action(pos)
+	var at: float = player.do_action(pos, tool)
+	if at > 0.01:
+		# The swing is under way: it lands on the impact frame (stay "busy" with it till then).
+		_interact = t
+		_swing_at = Time.get_ticks_msec() + 600000
+		await get_tree().create_timer(at).timeout
+		_swing_at = 0
+		var still := _interact == t
+		if still:
+			_interact = {}
+		p = _prop_by_id(t.id)
+		if p.is_empty():
+			return
+		if not still:
+			t = {} # cancelled mid-swing: this blow lands, then stop
 	match p.kind:
 		"tree", "stump":
 			Sfx.play("till", -2.0, 0.25)
@@ -2125,8 +2171,9 @@ func _swing_at_prop(t: Dictionary) -> void:
 			Sfx.play("harvest", -6.0, 0.2)
 			Vfx.leaves(self, pos)
 	if not world.hit_prop(p):
-		_interact = t # keep swinging
-		_swing_at = Time.get_ticks_msec() + 420
+		if not t.is_empty() and _interact.is_empty():
+			_interact = t # keep swinging (once the swing has finished)
+			_swing_at = Time.get_ticks_msec() + int(player.action_left() * 1000.0) + 60
 		return
 	var what: String = p.kind
 	world.finish_prop(p)
@@ -2205,7 +2252,7 @@ func _build_session(t: Dictionary) -> void:
 	var c: Vector3 = world.piece_center(p)
 	player.input_enabled = false
 	for k in 3:
-		player.do_action(c)
+		player.do_action(c, "hammer")
 		Sfx.play("till", -2.0, 0.3)
 		Vfx.dust(self, c + Vector3(randf_range(-0.6, 0.6), 0.4, randf_range(-0.6, 0.6)), 8, Color("c49a66"))
 		await get_tree().create_timer(0.45).timeout
@@ -2238,7 +2285,7 @@ func fill_can_at(pos: Vector3) -> void:
 	if Game.can_water >= Game.can_capacity():
 		Game.toast.emit("Your watering can is full (%d)" % Game.can_water, "can")
 		return
-	player.do_action(pos)
+	player.do_action(pos, "reach")
 	Sfx.play("water", 0.0)
 	Vfx.splash(self, pos + Vector3(0, 0.3, 0))
 	Game.refill_can()
@@ -2383,7 +2430,7 @@ func use_machine(p: Dictionary) -> void:
 		var out := Game.machine_output(p.kind, p.job["in"])
 		var n := Game.machine_collect(p)
 		if n > 0:
-			player.do_action(world.piece_center(p))
+			player.do_action(world.piece_center(p), "reach")
 			Sfx.play("harvest", -2.0)
 			Vfx.float_text(self, world.piece_center(p) + Vector3(0, 0.8, 0), "+%d %s" % [n, Game.item_name(out)])
 			world.refresh_pieces()
@@ -2720,7 +2767,7 @@ func open_shed() -> void:
 func _hammer_at(c: Vector3, times: int) -> void:
 	player.input_enabled = false
 	for k in times:
-		player.do_action(c)
+		player.do_action(c, "hammer")
 		Sfx.play("till", -2.0, 0.3)
 		Vfx.dust(self, c + Vector3(randf_range(-0.5, 0.5), 0.4, randf_range(-0.5, 0.5)), 8, Color("c49a66"))
 		await get_tree().create_timer(0.45).timeout
@@ -2811,7 +2858,8 @@ func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
 		if not plot.has_tile(t2) or plot.action_for(t2, item) != done:
 			continue
 		if plot.use_item(t2, item, true) == done:
-			_tile_fx(t2, done)
+			var tt: Vector2i = t2
+			_at_impact(plot.fx_delay, func(): _tile_fx(tt, done))
 			job_queue.erase(t2)
 	_refresh_markers()
 

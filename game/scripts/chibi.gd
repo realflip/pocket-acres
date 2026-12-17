@@ -25,7 +25,8 @@ var _eye_rest := {}
 var _shine: Array[Node3D] = []
 var _t := 0.0
 var _phase := 0.0
-var _act := 0.0 # tool swing time left
+## build-7n: the tool motion this frame (ToolMotion channels, set by player.gd); empty = none.
+var pose := {}
 var _blink := 2.5
 var _blink_t := 0.0
 var _emote := ""
@@ -35,9 +36,6 @@ var _rng := RandomNumberGenerator.new()
 var _idle_t := 0.0
 var _next_idle := 9.0
 var _queued := ""
-
-const ACT_TIME := 0.38
-
 
 func setup(o: String, g: String) -> void:
 	outfit = o if OUTFITS.has(o) else "a"
@@ -141,16 +139,15 @@ static func _style(mi: MeshInstance3D) -> void:
 			m.rim_tint = 0.6
 
 
-## A tool swing (hoe, can, sickle...).
+## A tool motion starts (player.gd drives `pose` through it).
 func action() -> void:
-	_act = ACT_TIME
 	_emote = ""
 
 
 ## Little moments: "stretch", "wipe", "yawn", "happy". `queue`: play it as soon as the
 ## farmer stands still (e.g. a happy hop after a big harvest).
 func emote(kind: String, queue := false) -> void:
-	if _act > 0.0 or state in ["Walk", "Run"]:
+	if not pose.is_empty() or state in ["Walk", "Run"]:
 		if queue:
 			_queued = kind
 		return
@@ -181,6 +178,9 @@ func _process(delta: float) -> void:
 	var bob := 0.0
 	var head_x := 0.0
 	var head_z := sin(_t * 0.8) * 0.035
+	var twist := 0.0
+	var crouch := 0.0
+	var snap := 0.35 # how fast the pivots follow (quicker during a tool motion)
 	var breathe := 1.0 + sin(_t * 2.2) * 0.012
 	if riding:
 		leg = -1.25
@@ -195,16 +195,17 @@ func _process(delta: float) -> void:
 		lean = 0.16 if run else 0.06
 		bob = absf(cos(_phase)) * (0.05 if run else 0.035)
 		head_z = sin(_phase) * 0.04
-	if _act > 0.0:
-		_act -= delta
-		var k := 1.0 - clampf(_act / ACT_TIME, 0.0, 1.0) # 0 -> 1 over the swing
-		# Raise the right arm forward, then chop down; the body leans into it.
-		var raise := -2.3 if k < 0.35 else lerpf(-2.3, 0.35, ease((k - 0.35) / 0.65, 0.4))
-		arm_r = raise if k >= 0.35 else lerpf(0.0, -2.3, k / 0.35)
-		arm_l = arm_r * 0.6
-		lean = 0.18 * sin(k * PI)
-		head_x = 0.12 * sin(k * PI)
-	elif _emote != "":
+	if not pose.is_empty() and not riding:
+		arm_r = pose.ar
+		arm_l = pose.al
+		arm_r_side = pose.ars
+		arm_l_side = pose.als
+		lean = pose.lean
+		twist = pose.twist
+		crouch = pose.crouch
+		head_x = pose.head
+		snap = 0.7
+	if pose.is_empty() and _emote != "":
 		_emote_t -= delta
 		var e := _emote
 		if _emote_t <= 0.0:
@@ -240,11 +241,12 @@ func _process(delta: float) -> void:
 				arm_r_side = 0.5
 	_set_x(_leg_l, leg)
 	_set_x(_leg_r, -leg if not riding else leg)
-	_set_x(_arm_l, arm_l, arm_l_side)
-	_set_x(_arm_r, arm_r, arm_r_side)
+	_set_x(_arm_l, arm_l, arm_l_side, snap)
+	_set_x(_arm_r, arm_r, arm_r_side, snap)
 	if _body:
-		_body.rotation.x = lerpf(_body.rotation.x, lean, minf(1.0, delta * 10.0))
-		_body.position = _rest[_body] + Vector3(0, bob, 0)
+		_body.rotation.x = lerpf(_body.rotation.x, lean, minf(1.0, delta * (24.0 if snap > 0.5 else 10.0)))
+		_body.rotation.y = lerpf(_body.rotation.y, twist, minf(1.0, delta * 18.0))
+		_body.position = _rest[_body] + Vector3(0, bob - crouch, 0)
 		_body.scale = Vector3(1.0, breathe, 1.0)
 	if _head:
 		_head.rotation.x = lerpf(_head.rotation.x, head_x, minf(1.0, delta * 8.0))
@@ -254,7 +256,7 @@ func _process(delta: float) -> void:
 
 
 func _update_idle(delta: float) -> void:
-	var still := state == "Idle" and not riding and _act <= 0.0 and _emote == ""
+	var still := state == "Idle" and not riding and pose.is_empty() and _emote == ""
 	if not still:
 		_idle_t = 0.0
 		return
@@ -277,11 +279,11 @@ func _update_idle(delta: float) -> void:
 		emote("stretch" if _rng.randf() < 0.7 else "happy")
 
 
-func _set_x(p: Node3D, x: float, z := 0.0) -> void:
+func _set_x(p: Node3D, x: float, z := 0.0, snap := 0.35) -> void:
 	if p == null:
 		return
-	p.rotation.x = lerpf(p.rotation.x, x, 0.35)
-	p.rotation.z = lerpf(p.rotation.z, z, 0.35)
+	p.rotation.x = lerpf(p.rotation.x, x, snap)
+	p.rotation.z = lerpf(p.rotation.z, z, snap)
 
 
 func _update_blink(delta: float) -> void:
