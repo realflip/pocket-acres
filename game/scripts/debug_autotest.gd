@@ -262,6 +262,8 @@ func _run_art() -> void:
 	await _test_held_art(p)
 	await _test_motions_art(p)
 	await _test_crops_art(p)
+	await _test_pond_art()
+	_test_ui_sounds_8b()
 	Game.set_look("a", "m")
 	await _frames(4)
 	p.model.rotation.y = 0.5
@@ -3627,6 +3629,52 @@ func _test_crops_art(p) -> void:
 				await _shot("a_crops_rice_paddy")
 				_log("8a rice paddy: parcel %d paddy=%s" % [pc.id, node.find_child("Paddy", true, false) != null])
 			break
+
+
+## build-8b art review: the dock and the Kenney rowboat on the pond, out fishing and tied up.
+func _test_pond_art() -> void:
+	var cs = main.countryside
+	var w = main.world
+	if cs == null or w.dock_pos == Vector3.INF:
+		_log("8b pond: no countryside here")
+		return
+	var dock: Node3D = w.find_child("Dock", true, false)
+	var hull: Node3D = cs._boat.find_child("Hull", true, false)
+	# Clearance: closest the fishing loop comes to the dock's deck (centre line, 0.78 long).
+	var turn := Basis(Vector3.UP, w.dock_yaw)
+	var a: Vector3 = w.dock_pos
+	var b: Vector3 = w.dock_pos + turn * Vector3(0.78, 0, 0)
+	var c: Vector3 = w.pond_center
+	var near := 99.0
+	for k in 72:
+		var t := k * TAU / 72.0
+		var q := c + Vector3(0.15 + cos(t) * 0.55, 0, -0.1 + sin(t) * 0.32)
+		near = minf(near, q.distance_to(Geometry3D.get_closest_point_to_segment(q, a, b)))
+	_log("8b pond: dock=%s model=%s boat hull=%s loop-to-dock clearance=%.2f mooring in pond=%s" % [dock != null, dock != null and dock.find_children("*", "MeshInstance3D", true, false).size() > 0, hull != null, near, (w.boat_mooring - c).length() < 1.2])
+	var wx: String = Game.weather
+	Game.weather = "sun"
+	cs._boat_out = 1.0
+	await _frames(30)
+	_focus(c + Vector3(-0.3, 0.2, 0.2), 4.0)
+	await _frames(20)
+	await _shot("a_pond_fishing")
+	_log("8b fishing: boat out, fisher=%s, %.2f from the dock" % [cs._fisher.visible, cs._boat.position.distance_to(w.boat_mooring)])
+	Game.weather = "rain"
+	cs._boat_out = 0.0
+	await _frames(30)
+	await _shot("a_pond_moored")
+	_log("8b moored: fisher=%s oars=%s, %.2f from the mooring" % [cs._fisher.visible, cs._oars != null and cs._oars.visible, Vector2(cs._boat.position.x, cs._boat.position.z).distance_to(Vector2(w.boat_mooring.x, w.boat_mooring.z))])
+	Game.weather = wx
+	await _frames(5)
+
+
+## build-8b: button / hover / select play the Kenney UI Pack sounds.
+func _test_ui_sounds_8b() -> void:
+	var names := {}
+	for n in ["click", "hover", "select", "coin"]:
+		names[n] = Sfx.stream_name(n)
+		Sfx.play(n)
+	_log("8b ui sounds: %s" % [names])
 
 
 ## build-8a: the new big-field crops plant, ripen and harvest in a big field, and stay out of

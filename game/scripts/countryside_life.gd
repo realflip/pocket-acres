@@ -218,41 +218,79 @@ func _update_train(delta: float) -> void:
 
 
 # ---------- the boat ----------
+const BOAT_MODEL := "res://assets/watercraft/boat-row-small.glb" # Kenney Watercraft Kit (CC0)
+const BOAT_SCALE := 0.28 # the model is 2.4 long; ~0.66 on the pond
+var _boat_out := 0.0 # 0 = tied up at the dock, 1 = out on the water (eases between)
+var _fisher: Node3D
+var _oars: Node3D # the Kenney model's paddles: stowed (hidden) while tied up
+
+
 func _make_boat() -> void:
 	if world.pond_center == Vector3.INF:
 		return
 	_boat = Node3D.new()
 	_boat.name = "Rowboat"
 	add_child(_boat)
-	var wood := FarmPieces.mat("a8754a", 0.8)
 	var dark := FarmPieces.mat("7a4e2e", 0.8)
-	FarmPieces._box(_boat, Vector3(0.62, 0.12, 0.3), Vector3(0, 0.06, 0), wood)
-	FarmPieces._box(_boat, Vector3(0.62, 0.05, 0.04), Vector3(0, 0.13, 0.15), dark)
-	FarmPieces._box(_boat, Vector3(0.62, 0.05, 0.04), Vector3(0, 0.13, -0.15), dark)
-	FarmPieces._box(_boat, Vector3(0.06, 0.04, 0.28), Vector3(-0.05, 0.13, 0), dark)
+	if ResourceLoader.exists(BOAT_MODEL):
+		var m := ModelUtil.load_model(BOAT_MODEL)
+		m.name = "Hull"
+		m.scale = Vector3.ONE * BOAT_SCALE
+		m.rotation.y = PI / 2.0 # its length runs along +X like the rest of the boat
+		_boat.add_child(m)
+		_oars = m.find_child("paddles", true, false)
+	else:
+		var wood := FarmPieces.mat("a8754a", 0.8)
+		FarmPieces._box(_boat, Vector3(0.62, 0.12, 0.3), Vector3(0, 0.06, 0), wood)
+		FarmPieces._box(_boat, Vector3(0.06, 0.04, 0.28), Vector3(-0.05, 0.13, 0), dark)
+	_fisher = Node3D.new()
+	_fisher.name = "Fisher"
+	_boat.add_child(_fisher)
 	var fisher := ChibiScript.new()
 	fisher.setup("b", "m")
 	fisher.scale = Vector3.ONE * 0.33
-	fisher.position = Vector3(-0.08, 0.04, 0)
+	fisher.position = Vector3(-0.08, 0.05, 0)
 	fisher.rotation.y = PI / 2.0
 	fisher.riding = true
-	_boat.add_child(fisher)
-	var rod := FarmPieces._cyl(_boat, 0.006, 0.008, 0.6, Vector3(0.12, 0.35, 0.05), dark)
+	_fisher.add_child(fisher)
+	var rod := FarmPieces._cyl(_fisher, 0.006, 0.008, 0.6, Vector3(0.12, 0.36, 0.05), dark)
 	rod.rotation.z = -0.9
+	_boat_out = 1.0 if _fishing_weather() else 0.0
+	_place_boat(0.0)
+
+
+## Someone rows out to fish on calm days outside winter; otherwise the boat stays tied up.
+func _fishing_weather() -> bool:
+	return _daytime() and Game.season() != "winter" and not Game.weather in ["rain", "storm"]
 
 
 func _update_boat(delta: float) -> void:
 	if _boat == null:
 		return
-	_boat.visible = _daytime() and Game.season() != "winter" and not Game.weather in ["rain", "storm"]
+	_boat_out = move_toward(_boat_out, 1.0 if _fishing_weather() else 0.0, delta * 0.12)
+	_place_boat(delta)
+
+
+func _place_boat(delta: float) -> void:
 	_boat_t += delta * 0.08
 	var c: Vector3 = world.pond_center
-	var p := c + Vector3(cos(_boat_t) * 0.75, 0.02 + sin(_t * 1.6) * 0.01, sin(_boat_t) * 0.45)
+	# The fishing loop sits a little off the dock side of the pond so the boat clears the dock.
+	var loop := c + Vector3(0.15 + cos(_boat_t) * 0.55, 0.02, -0.1 + sin(_boat_t) * 0.32)
+	var moor: Vector3 = world.boat_mooring if world.boat_mooring != Vector3.INF else loop
+	var w := smoothstep(0.0, 1.0, _boat_out)
+	var p := moor.lerp(loop, w)
+	p.y = 0.02 + sin(_t * 1.6) * (0.004 + 0.006 * w)
 	var d := p - _boat.position
 	_boat.position = p
-	if d.length() > 0.0001:
-		_boat.rotation.y = atan2(-d.z, d.x)
-	_boat.rotation.z = sin(_t * 1.3) * 0.04
+	# Heading: along the dock when tied up (or nearly), else the way it's going.
+	var head: float = world.dock_yaw
+	if w > 0.15 and d.length() > 0.0001:
+		head = atan2(-d.z, d.x)
+	_boat.rotation.y = lerp_angle(_boat.rotation.y, head, minf(1.0, delta * 2.0) if delta > 0.0 else 1.0)
+	_boat.rotation.z = sin(_t * 1.3) * (0.015 + 0.025 * w)
+	_fisher.visible = _boat_out > 0.0 or _fishing_weather()
+	if _oars:
+		_oars.visible = _fisher.visible
 
 
 # ---------- neighbours ----------

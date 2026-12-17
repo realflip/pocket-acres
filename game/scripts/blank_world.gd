@@ -25,6 +25,11 @@ var _fence: Node3D
 var fence_posts: Array = []
 ## Life beyond the fence (see CountrysideLife): the pond, the railway, the village, the mailbox.
 var pond_center := Vector3.INF
+## The fishing dock on the pond's farm side (build-8b) and where the rowboat ties up beside it.
+var dock_pos := Vector3.INF
+var dock_yaw := 0.0
+var boat_mooring := Vector3.INF
+const DOCK_ANGLE := 0.75 * PI # round the pond's rim, towards your farm
 var track_z := 0.0
 var road_z_world := 0.0
 var village_houses: Array = [] # world positions
@@ -1052,6 +1057,29 @@ func refresh_notice_board() -> void:
 
 
 # ---------- countryside around your land (looks only) ----------
+func _near_dock(a: float) -> bool:
+	return absf(wrapf(a - DOCK_ANGLE, -PI, PI)) < 0.32
+
+
+## A little wooden fishing dock (our own model, tools/make_art.py "dock") running from the bank
+## out over the water; the rowboat ties up along its side when nobody is out fishing.
+func _build_dock(cs: Node3D, pc: Vector3) -> void:
+	var shore := Vector3(cos(DOCK_ANGLE) * 1.6, 0, sin(DOCK_ANGLE) * 1.12) * 1.08
+	var out := -shore.normalized()
+	dock_yaw = atan2(-out.z, out.x)
+	dock_pos = pc + shore
+	var turn := Basis(Vector3.UP, dock_yaw)
+	boat_mooring = dock_pos + turn * Vector3(0.8, 0.02, -0.34) # beside the rope post, clear of the bank
+	var dock := FarmPieces.art_model("dock")
+	if dock == null: # model not built yet: a plain plank deck
+		dock = Node3D.new()
+		FarmPieces._box(dock, Vector3(0.78, 0.035, 0.36), Vector3(0.39, 0.125, 0), FarmPieces.mat("b58a5e", 0.88))
+	dock.name = "Dock"
+	dock.position = dock_pos
+	dock.rotation.y = dock_yaw
+	cs.add_child(dock)
+
+
 func _build_countryside() -> void:
 	var cs := Node3D.new()
 	cs.name = "Countryside"
@@ -1067,12 +1095,18 @@ func _build_countryside() -> void:
 	water.roughness = 0.05
 	water.metallic_specular = 0.9
 	FarmPieces._cyl(cs, 1.6, 1.6, 0.04, pc + Vector3(0, 0.01, 0), water).scale = Vector3(1.0, 1.0, 0.7)
+	# (Stones and reeds where the dock meets the bank are left out; the random draws stay the
+	# same so the rest of the countryside doesn't shift.)
 	for k in 14:
 		var a := k * TAU / 14.0 + rng.randf_range(-0.1, 0.1)
-		FarmPieces._ball(cs, rng.randf_range(0.1, 0.17), pc + Vector3(cos(a) * 1.65, 0.03, sin(a) * 1.15), FarmPieces.mat("a39b90", 0.95))
+		var r := rng.randf_range(0.1, 0.17)
+		if not _near_dock(a):
+			FarmPieces._ball(cs, r, pc + Vector3(cos(a) * 1.65, 0.03, sin(a) * 1.15), FarmPieces.mat("a39b90", 0.95))
 	for k in 5:
 		var a := rng.randf() * TAU
-		FarmPieces._cyl(cs, 0.012, 0.015, 0.5, pc + Vector3(cos(a) * 1.4, 0.25, sin(a) * 0.95), FarmPieces.mat("5f8f3a", 0.9))
+		if not _near_dock(a):
+			FarmPieces._cyl(cs, 0.012, 0.015, 0.5, pc + Vector3(cos(a) * 1.4, 0.25, sin(a) * 0.95), FarmPieces.mat("5f8f3a", 0.9))
+	_build_dock(cs, pc)
 	var lane_x := hx
 	var road_z := Game.tile_world(0, ROAD_ROW).z
 	_build_country_road(cs, lane_x, road_z)

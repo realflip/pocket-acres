@@ -390,7 +390,7 @@ def tree_pine(name, seed):
 
 
 BUILDERS = {}
-SIZES = {"tractor": 2.4, "wheelbarrow": 1.6, "mailbox": 1.4}
+SIZES = {"tractor": 2.4, "wheelbarrow": 1.6, "mailbox": 1.4, "dock": 1.3}
 
 
 def builder(name):
@@ -762,6 +762,41 @@ def _mailbox():
     P.append(box(c, "flagt", (0.02, 0.1, 0.06), (0.115, 0.1, 0.97), "Hub"))
     P.append(box(c, "doorh", (0.03, 0.02, 0.03), (0, -0.18, 0.82), "Metal"))
     finish(c, P, "Mailbox")
+    return c
+
+
+@builder("dock")
+def _dock():
+    """A little wooden fishing dock (build-8b). The shore end is at the origin and the deck runs
+    out along +X; the deck top is at z = 0.14 (the pond's water is at about 0.03 in the game).
+    The far left post stands tall with a rope on it: the rowboat ties up beside it (+Y side)."""
+    c = new_coll("dock")
+    L, W, top, th = 0.78, 0.36, 0.14, 0.035
+    rng = random.Random(8)
+    P = []
+    # deck planks across the dock, a little uneven
+    n = 7
+    pw = L / n
+    for i in range(n):
+        x = pw * (i + 0.5)
+        P.append(box(c, "plank%d" % i, (pw - 0.016, W + rng.uniform(-0.02, 0.02), th),
+                     (x, rng.uniform(-0.01, 0.01), top - th / 2 + rng.uniform(-0.004, 0.004)), "Wood",
+                     rot=(0, 0, rng.uniform(-0.03, 0.03)), bevel=0.005))
+    # two stringers under the planks
+    for y in (-W / 2 + 0.05, W / 2 - 0.05):
+        P.append(box(c, "stringer", (L, 0.05, 0.05), (L / 2, y, top - th - 0.025), "WoodDark", bevel=0.006))
+    # posts down into the water (the near pair is short, on the bank)
+    for (x, y, z1) in ((0.05, -W / 2 + 0.03, top), (0.05, W / 2 - 0.03, top),
+                       (L * 0.55, -W / 2 + 0.03, top), (L * 0.55, W / 2 - 0.03, top),
+                       (L - 0.04, -W / 2 + 0.03, top + 0.04), (L - 0.04, W / 2 - 0.03, top + 0.16)):
+        P.append(cyl(c, "post", 0.03, 0.03, z1 + 0.12, (x, y, (z1 - 0.12) / 2), "WoodDark", verts=8))
+    # rope wound round the tall mooring post
+    for k in range(3):
+        P.append(cyl(c, "rope%d" % k, 0.038, 0.038, 0.018, (L - 0.04, W / 2 - 0.03, top + 0.06 + k * 0.022), "Burlap", verts=10))
+    # a bait bucket and a little tackle box
+    P.append(cyl(c, "bucket", 0.04, 0.05, 0.08, (L * 0.72, -0.08, top + 0.04), "Metal", verts=12))
+    P.append(box(c, "tackle", (0.12, 0.07, 0.05), (L * 0.35, -0.1, top + 0.025), "Red", bevel=0.008))
+    finish(c, P, "Dock")
     return c
 
 

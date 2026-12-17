@@ -6,6 +6,10 @@ const SFX_DIR := "res://audio/sfx/"
 const POOL_SIZE := 14
 const MUSIC_DAY := "res://audio/music/music_day.ogg"
 const MUSIC_NIGHT := "res://audio/music/music_night.ogg"
+## UI sounds from the Kenney UI Pack (CC0, build-8b): a call to the old name plays the Kenney
+## file instead, trimmed (dB) to sit at the level of our own sounds. Our synth versions stay as
+## a fallback if a file is missing.
+const UI_SOUNDS := {"click": ["ui_click", -5.0], "hover": ["ui_tap", -12.0], "select": ["ui_switch", -6.0]}
 
 var _streams := {} # name -> AudioStream
 var _pool: Array[AudioStreamPlayer] = []
@@ -70,6 +74,9 @@ func _music_player(path: String) -> AudioStreamPlayer:
 ## Play a one-shot. pitch_var adds a little random pitch so repeats don't sound robotic.
 func play(name: String, volume_db: float = 0.0, pitch_var: float = 0.06, min_gap_ms: int = 40) -> void:
 	var s: AudioStream = _streams.get(name)
+	if UI_SOUNDS.has(name) and _streams.has(UI_SOUNDS[name][0]):
+		s = _streams[UI_SOUNDS[name][0]]
+		volume_db += UI_SOUNDS[name][1]
 	if s == null:
 		return
 	var now := Time.get_ticks_msec()
@@ -83,6 +90,13 @@ func play(name: String, volume_db: float = 0.0, pitch_var: float = 0.06, min_gap
 	p.pitch_scale = 1.0 + randf_range(-pitch_var, pitch_var)
 	p.bus = "Ambience" if name.begins_with("bird") else "SFX"
 	p.play()
+
+
+## Which stream a name plays (the Kenney UI file for click/hover/select); for the autotest.
+func stream_name(name: String) -> String:
+	if UI_SOUNDS.has(name) and _streams.has(UI_SOUNDS[name][0]):
+		return UI_SOUNDS[name][0]
+	return name if _streams.has(name) else ""
 
 
 func step() -> void:

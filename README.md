@@ -21,10 +21,10 @@ Controls: WASD / left stick to walk, Shift to run, mouse wheel or +/- to zoom.
 3. Godot re-imports automatically.
 
 ## Updating our own models
-Run `blender -b --factory-startup --python tools/make_art.py -- [names] [--preview] [--save]`. It rebuilds the houses, trees, tractor, wheelbarrow and mailbox into `game/assets/art/` (`--preview` renders them to `renders/art_models/`).
+Run `blender -b --factory-startup --python tools/make_art.py -- [names] [--preview] [--save]`. It rebuilds the houses, trees, tractor, wheelbarrow, mailbox, hand tools and pond dock into `game/assets/art/` (`--preview` renders them to `renders/art_models/`).
 
 ## Smoke test
 `Godot --path game -- --autotest=<folder>` walks the farmer around, saves screenshots and a position log, then quits.
 
 ## Credits
-3D assets: Kenney (Nature Kit, CC0) and Quaternius (Ultimate Modular characters, Animals, LowPoly Farm Buildings; all CC0), retextured with our own textures (`tools/make_textures.py`). Everything else (chibis, houses, trees, tractor, wheelbarrow, mailbox (`tools/make_art.py`), truck, UI skin, crops in the fields, sounds) is made for this project. See `game/assets/licenses/`.
+3D assets: Kenney (Nature Kit; Watercraft Kit rowboat; all CC0) and Quaternius (Ultimate Modular characters, Animals, LowPoly Farm Buildings; all CC0), retextured with our own textures (`tools/make_textures.py`). Everything else (chibis, houses, trees, tractor, wheelbarrow, mailbox (`tools/make_art.py`), truck, UI skin, crops in the fields, the pond dock, sounds) is made for this project, except the button click / hover / switch sounds from Kenney's UI Pack (CC0). See `game/assets/licenses/`.
