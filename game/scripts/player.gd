@@ -198,9 +198,11 @@ func _refresh_held() -> void:
 	_held.visible = _hands_free()
 
 
-## The tool is tucked away while you drive, push the barrow or lug something heavy.
+## The tool is tucked away while you drive or push the barrow. (build-7o: not for heavy loads
+## carried by hand any more: nothing shows the load, so the tool just seemed to vanish,
+## e.g. after the scythe gave a bundle of hay.)
 func _hands_free() -> bool:
-	return ride == null and not Game.barrow.held and Game.heavy_carried() == 0
+	return ride == null and not Game.barrow.held
 
 
 func _process(delta: float) -> void:

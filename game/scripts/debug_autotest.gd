@@ -3741,6 +3741,11 @@ func _test_tools_7m(b) -> void:
 	_right_click()
 	await _frames(20)
 	_log("7m right-click while selecting: selecting=%s held='%s' (tool kept)" % [main._selecting, p.held_id])
+	# 7o: hay carried by hand (e.g. from the scythe) no longer hides the tool.
+	Game.add_item("hay")
+	await _frames(4)
+	_log("7o hay by hand: heavy=%d tool shown=%s (shown)" % [Game.heavy_carried(), p._held != null and p._held.visible])
+	Game.remove_item("hay")
 	Game.barrow.held = true
 	await _frames(4)
 	_log("7m barrow in hand: tool shown=%s" % [p._held != null and p._held.visible])
