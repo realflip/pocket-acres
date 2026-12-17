@@ -1,7 +1,8 @@
 extends Node3D
 ## Builds the farm scene and runs the moment-to-moment loop.
 ## Mouse: hover shows the action, click a tile = walk there and do it,
-## Shift+drag = select a rectangle of tiles and work through them, right-click cancels.
+## Shift+drag = select a rectangle of tiles and work through them, right-click cancels
+## (and with nothing to cancel, puts the tool in your hand away).
 ## Keyboard/controller: E acts on the tile in front of the farmer.
 
 const FARM_SCENE := preload("res://assets/farm/farm.glb")
@@ -675,9 +676,13 @@ func _unhandled_input(event: InputEvent) -> void:
 				_on_select_release()
 			return
 		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			# Right-click stops what you're doing; if you weren't doing anything, it puts the tool away.
+			var busy: bool = _selecting or not job_queue.is_empty() or not _interact.is_empty() or _going_to_bed or _going_to_truck
 			cancel_jobs()
 			_selecting = false
 			_refresh_markers()
+			if not busy:
+				Game.put_away()
 			return
 		if event.pressed and (event.shift_pressed or event.ctrl_pressed):
 			if event.button_index == MOUSE_BUTTON_WHEEL_DOWN:

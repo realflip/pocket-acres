@@ -259,6 +259,7 @@ func _run_art() -> void:
 		await _frames(20)
 		await _shot("a_farmer_%s" % o)
 		_log("farmer %s hat pivot=%s" % [o, p.chibi.find_child("HatPivot", true, false) != null])
+	await _test_held_art(p)
 	Game.set_look("a", "m")
 	await _frames(4)
 	p.model.rotation.y = 0.5
@@ -1100,6 +1101,7 @@ func _run_build() -> void:
 	await _test_playtest2(b)
 	await _test_inbox_7i(b)
 	await _test_fields_7j(b)
+	await _test_tools_7m(b)
 	await _test_chibi()
 	await _test_ambience()
 
@@ -3509,3 +3511,136 @@ func _test_fields_7j(b) -> void:
 	Game.day_started.emit(Game.day)
 	await _frames(5)
 
+
+# ---------- build-7m: hand-held tools ----------
+## Select a hotbar item ("seeds" = the first seed on the bar) and give the hand a moment.
+func _hold(id: String) -> void:
+	var hb: Array = Game.hotbar()
+	var i := hb.find(id)
+	if id == "seeds":
+		for k in hb.size():
+			if str(hb[k]).begins_with("seed_"):
+				i = k
+				break
+	if i < 0:
+		_log("7m: '%s' not on the hotbar %s" % [id, hb])
+		return
+	Game.select_slot(i)
+	await _frames(8)
+
+
+func _right_click() -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_RIGHT
+	ev.pressed = true
+	ev.position = _screen_pos(main.player.global_position)
+	ev.global_position = ev.position
+	Input.parse_input_event(ev)
+	var up := ev.duplicate() as InputEventMouseButton
+	up.pressed = false
+	Input.parse_input_event(up)
+
+
+## Art review: every tool in the chibi's hand, the hoe on each outfit (and the classic farmer),
+## mid-swing, and an iron hoe.
+func _test_held_art(p) -> void:
+	Game.set_look("a", "m")
+	await _frames(6)
+	p.model.rotation.y = 0.5
+	_focus(p.global_position + Vector3(0, 0.45, 0), 2.4)
+	for id in ["hoe", "can", "seeds", "sickle", "scythe", "axe", "pickaxe", "shovel"]:
+		await _hold(id)
+		await _frames(10)
+		await _shot("a_held_%s" % id)
+		_log("7m held %s: held_id='%s' node=%s" % [id, p.held_id, p.find_child("HeldTool", true, false) != null])
+	await _hold("hoe")
+	for o in ["b", "c", "d", "classic"]:
+		Game.set_look(o, "f" if o in ["c", "d"] else "m")
+		await _frames(14)
+		p.model.rotation.y = 0.5
+		await _frames(6)
+		await _shot("a_held_hoe_%s" % o)
+		_log("7m hoe on %s: held_id='%s'" % [o, p.held_id])
+	await _hold("axe")
+	await _frames(6)
+	p.do_action()
+	await _frames(9)
+	await _shot("a_held_classic_swing")
+	Game.set_look("a", "m")
+	await _frames(10)
+	p.model.rotation.y = 0.5
+	p.do_action()
+	await _frames(9)
+	await _shot("a_held_chibi_swing")
+	await _hold("hoe")
+	Game.tools_up["hoe"] = 2
+	await _frames(30)
+	await _shot("a_held_hoe_iron")
+	_log("7m iron hoe: level=%d" % p._held_level)
+	Game.tools_up.erase("hoe")
+	Game.put_away()
+	await _frames(10)
+	_log("7m put away: held_id='%s' node=%s" % [p.held_id, p.find_child("HeldTool", true, false) != null])
+
+
+## Functional: the tool in hand follows the hotbar; right-click puts it away (or first cancels
+## what you're doing); in Build mode right-click / ✕ cancel a half-done step, then deselect.
+func _test_tools_7m(b) -> void:
+	var p = main.player
+	main.cancel_jobs()
+	await _frames(5)
+	for id in ["hoe", "can", "seeds", "axe"]:
+		await _hold(id)
+		_log("7m hold %s: held='%s' shown=%s" % [id, p.held_id, p._held != null and p._held.visible])
+	_right_click()
+	await _frames(20)
+	_log("7m right-click: slot=%d item='%s' held='%s'" % [Game.selected_slot, Game.selected_item(), p.held_id])
+	await _hold("hoe")
+	main._selecting = true
+	_right_click()
+	await _frames(20)
+	_log("7m right-click while selecting: selecting=%s held='%s' (tool kept)" % [main._selecting, p.held_id])
+	Game.barrow.held = true
+	await _frames(4)
+	_log("7m barrow in hand: tool shown=%s" % [p._held != null and p._held.visible])
+	Game.barrow.held = false
+	await _frames(4)
+	_log("7m barrow down: tool shown=%s" % [p._held != null and p._held.visible])
+	# Build mode.
+	main.enter_build()
+	await _frames(10)
+	b.select_tool("road")
+	await _frames(3)
+	_log("7m build: tool='%s' x shown=%s" % [b.tool, b._put_away_btn.visible])
+	_right_click()
+	await _frames(5)
+	_log("7m build right-click: tool='%s' x shown=%s sub bar=%s hint='%s'" % [b.tool, b._put_away_btn.visible, b._sub_bar.visible, b._hint.text])
+	await _shot("m01_build_nothing_selected")
+	var roads0: int = str(Game.layout).length()
+	b._press(Vector2i(12, 12))
+	b._release(Vector2i(12, 12))
+	await _frames(3)
+	_log("7m build click with nothing selected: layout unchanged=%s" % [str(Game.layout).length() == roads0])
+	# A half-done step (land picked, waiting for Buy) is cancelled first, the tool second.
+	b.select_tool("land")
+	await _frames(3)
+	var pick := {}
+	for pc in Game.parcels():
+		if pick.is_empty() and not int(pc.id) in Game.layout.get("owned", []) and Game.parcel_joins(pc):
+			pick = pc
+	if not pick.is_empty():
+		b._pick_parcel((pick.rect as Rect2i).position)
+		await _frames(3)
+		var before: int = b._pending_parcel
+		_right_click()
+		await _frames(3)
+		_log("7m build land picked=%d -> right-click: pending=%d tool='%s'" % [before, b._pending_parcel, b.tool])
+	# ✕ (touch) does the same.
+	b._put_away_btn.pressed.emit()
+	await _frames(3)
+	_log("7m build x pressed: tool='%s'" % b.tool)
+	b._group_buttons[b.GROUPS[0][0]].pressed.emit()
+	await _frames(3)
+	_log("7m build group button after x: tool='%s'" % b.tool)
+	b.exit()
+	await _frames(10)

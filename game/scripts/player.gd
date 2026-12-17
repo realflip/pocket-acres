@@ -40,6 +40,25 @@ var _stuck_time := 0.0
 var _last_dist := INF
 var _step_t := 0.0
 
+## build-7m: the selected tool sits in the farmer's right hand (models from tools/make_art.py).
+const HELD_MODELS := {"hoe": "tool_hoe", "can": "tool_can", "sickle": "tool_sickle", "axe": "tool_axe",
+	"pickaxe": "tool_pickaxe", "shovel": "tool_shovel", "scythe": "tool_scythe", "seeds": "tool_seeds"}
+## How far each tool leans forward in the hand (radians).
+const HELD_TILT := {"hoe": 0.45, "shovel": 0.35, "scythe": 0.25, "axe": 0.3, "pickaxe": 0.3, "sickle": 0.3}
+## Upgraded tools: the metal turns copper (1) or iron (2).
+const HELD_METAL := {1: "c27a45", 2: "aeb7c2"}
+## How far the palm is past the classic farmer's wrist bone (metres).
+const PALM_OFFSET := 0.05
+## The chibis have big heads and small hands: their tools are a size up so they read.
+const CHIBI_TOOL_SCALE := 1.2
+var _hand: Node3D = null # marker at the right hand; follows the chibi's arm or the classic's wrist bone
+var _hand_wait := 0 # frames until the classic farmer is posed and the marker can be placed
+var _held: Node3D = null
+## What's in the farmer's hand: a HELD_MODELS key, or "" (nothing, or something not shown).
+var held_id := ""
+var _held_level := 0
+var _held_check := 0.0
+
 
 func _ready() -> void:
 	var shape := CollisionShape3D.new()
@@ -53,6 +72,7 @@ func _ready() -> void:
 
 	_build_model()
 	Game.look_changed.connect(_build_model)
+	Game.hotbar_changed.connect(func(_slot: int): _refresh_held())
 
 
 ## (Re)build the farmer's model from Game.look: the classic farmer or a chibi outfit.
@@ -66,6 +86,9 @@ func _build_model() -> void:
 	anim = null
 	chibi = null
 	_current_anim = ""
+	_hand = null
+	_held = null
+	held_id = ""
 	var look: Dictionary = Game.look
 	if str(look.get("outfit", "a")) == "classic":
 		model = load("res://assets/characters/Farmer_m.gltf").instantiate()
@@ -88,6 +111,97 @@ func _build_model() -> void:
 	model.rotation.y = rot
 	model.position = pos
 	_play("Idle")
+	_make_hand()
+
+
+## A marker at the right hand for the held tool. Its axes are the farmer's own (Y up, Z forward)
+## while the arm hangs at rest, so the tool models (grip at the origin, shaft up, working end
+## forward) sit right; after that it moves with the arm.
+func _make_hand() -> void:
+	_hand = Node3D.new()
+	_hand.name = "HandMount"
+	if chibi:
+		var arm: Node3D = chibi._arm_r
+		if arm == null:
+			_hand = null
+			return
+		arm.add_child(_hand)
+		var at := arm.global_transform * Vector3(0.13, -0.27, 0.045)
+		for n in arm.find_children("*hand*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			at = mi.global_transform * mi.get_aabb().get_center()
+			break
+		_hand.global_transform = Transform3D(model.global_basis.orthonormalized(), at)
+		_hand_wait = 0
+	else:
+		var sks := model.find_children("*", "Skeleton3D", true, false)
+		var sk: Skeleton3D = sks[0] if not sks.is_empty() else null
+		if sk == null or sk.find_bone("Wrist.R") < 0:
+			_hand = null
+			return
+		var ba := BoneAttachment3D.new()
+		ba.bone_name = "Wrist.R"
+		sk.add_child(ba)
+		ba.add_child(_hand)
+		_hand_wait = 4
+	_refresh_held()
+
+
+## Show the selected tool in the hand (or nothing). Seeds of any kind show the seed sack.
+func _refresh_held() -> void:
+	var item := Game.selected_item()
+	var id := "seeds" if item.begins_with("seed_") else (item if HELD_MODELS.has(item) else "")
+	if _hand == null or _hand_wait > 0:
+		id = ""
+	var lvl := int(Game.tools_up.get(id, 0))
+	if id == held_id and lvl == _held_level and (_held != null) == (id != ""):
+		return
+	if _held:
+		_held.get_parent().remove_child(_held) # (so the new one gets the name)
+		_held.queue_free()
+		_held = null
+	held_id = id
+	_held_level = lvl
+	if id == "":
+		return
+	_held = FarmPieces.art_model(HELD_MODELS[id])
+	if _held == null:
+		held_id = ""
+		return
+	_held.name = "HeldTool"
+	_held.rotation.x = HELD_TILT.get(id, 0.0)
+	if chibi:
+		_held.scale = Vector3.ONE * CHIBI_TOOL_SCALE
+	if HELD_METAL.has(lvl):
+		for n in _held.find_children("*", "MeshInstance3D", true, false):
+			var mi := n as MeshInstance3D
+			for si in mi.mesh.get_surface_count():
+				var m := mi.get_surface_override_material(si)
+				if m and m.resource_name == "ART_Metal":
+					mi.set_surface_override_material(si, FarmPieces.mat(HELD_METAL[lvl], 0.4))
+	_hand.add_child(_held)
+	_held.visible = _hands_free()
+
+
+## The tool is tucked away while you drive, push the barrow or lug something heavy.
+func _hands_free() -> bool:
+	return ride == null and not Game.barrow.held and Game.heavy_carried() == 0
+
+
+func _process(delta: float) -> void:
+	if _hand_wait > 0 and _hand:
+		_hand_wait -= 1
+		if _hand_wait == 0:
+			var ba := _hand.get_parent() as Node3D
+			var fingers := ba.global_basis.y.normalized()
+			_hand.global_transform = Transform3D(model.global_basis.orthonormalized(), ba.global_position + fingers * PALM_OFFSET)
+			_refresh_held()
+	_held_check -= delta
+	if _held_check <= 0.0:
+		_held_check = 0.25 # the hotbar can change under you (seeds run out, the season turns)
+		_refresh_held()
+	if _held:
+		_held.visible = _hands_free()
 
 
 func _physics_process(delta: float) -> void:

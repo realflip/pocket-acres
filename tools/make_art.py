@@ -26,6 +26,7 @@ COLORS = {
     "Brass": "e3c26a", "Paper": "fff6e0", "Green": "5f8a6a", "Pot": "b8643c", "Flower": "e86a8a",
     "Cream": "f3e6c8", "Blue": "3f6f8f", "Light": "fff3c4",
     "RoofBrown": "6d4c3d", "RoofRed": "a2483a", "Brick": "a0503a", "DoorDark": "6b3a2e",
+    "Burlap": "c9a66b",
 }
 
 
@@ -764,6 +765,152 @@ def _mailbox():
     return c
 
 
+# ---------------------------------------------------------------- hand tools (build-7m)
+# Held in the farmer's right hand. The grip is at the origin, the shaft runs along +Z and the
+# working end faces -Y (the farmer's front in the game). Sizes are in metres for the ~1.2 m
+# farmer, a little chunky so they read from the game camera. The Metal parts take the
+# copper / iron colour when the tool is upgraded.
+TOOL_R = 0.02
+
+
+def shaft(c, z0, z1, r=TOOL_R, material="Wood", y=0.0):
+    return cyl(c, "shaft", r, r, z1 - z0, (0, y, (z0 + z1) / 2.0), material, verts=8)
+
+
+def arc_blade(c, name, centre, r, a0, a1, width, thick, material, segs=10, taper=(1.0, 0.2)):
+    """A flat curved blade in the YZ plane, extruded along X: the arc of radius r around
+    centre (y, z) from angle a0 to a1 (degrees; 0 = +Y, 90 = +Z), inner edge width inside it;
+    the width tapers from taper[0] to taper[1] along the arc (a pointed tip)."""
+    bm = bmesh.new()
+    rows = []
+    for i in range(segs + 1):
+        t = i / segs
+        a = math.radians(a0 + (a1 - a0) * t)
+        w = width * (taper[0] + (taper[1] - taper[0]) * t)
+        row = []
+        for rr in (r, r - w):
+            y = centre[0] + rr * math.cos(a)
+            z = centre[1] + rr * math.sin(a)
+            row.append((bm.verts.new((-thick / 2, y, z)), bm.verts.new((thick / 2, y, z))))
+        rows.append(row)
+    for i in range(segs):
+        (o0, o1), (n0, n1) = rows[i]
+        (p0, p1), (m0, m1) = rows[i + 1]
+        bm.faces.new((o0, p0, m0, n0))
+        bm.faces.new((o1, n1, m1, p1))
+        bm.faces.new((o0, o1, p1, p0))
+        bm.faces.new((n0, m0, m1, n1))
+    for i in (0, segs):
+        (o0, o1), (n0, n1) = rows[i]
+        bm.faces.new((o0, n0, n1, o1))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return mesh_obj(name, bm, c, material)
+
+
+@builder("tool_hoe")
+def _tool_hoe():
+    """Blade down: the farmer leans on it, the blade just in front of the feet."""
+    c = new_coll("tool_hoe")
+    P = [shaft(c, -0.2, 0.34)]
+    P.append(cyl(c, "cap", 0.026, 0.026, 0.03, (0, 0, 0.345), "WoodDark", verts=8))
+    P.append(cyl(c, "collar", 0.027, 0.027, 0.05, (0, 0, -0.19), "Metal", verts=8))
+    P.append(box(c, "neck", (0.026, 0.07, 0.026), (0, -0.03, -0.215), "Metal"))
+    P.append(box(c, "blade", (0.15, 0.014, 0.1), (0, -0.07, -0.25), "Metal", rot=(math.radians(-18), 0, 0), bevel=0.005))
+    finish(c, P, "Hoe")
+    return c, 1.0
+
+
+@builder("tool_can")
+def _tool_can():
+    """Hangs from the hand by its top handle; the spout points forward."""
+    c = new_coll("tool_can")
+    P = [cyl(c, "body", 0.085, 0.08, 0.14, (0, 0.01, -0.14), "Green", verts=14, bevel=0.012)]
+    P.append(cyl(c, "rim", 0.06, 0.06, 0.02, (0, 0.03, -0.065), "Green", verts=12))
+    P.append(box(c, "grip", (0.026, 0.13, 0.026), (0, 0.015, 0.0), "Green", bevel=0.008))
+    P.append(box(c, "post_f", (0.022, 0.022, 0.07), (0, -0.045, -0.035), "Green"))
+    P.append(box(c, "post_b", (0.022, 0.022, 0.07), (0, 0.075, -0.035), "Green"))
+    a = math.radians(55)
+    L = 0.17
+    base = Vector((0, -0.055, -0.17))
+    tip = base + Vector((0, -math.sin(a), math.cos(a))) * L
+    P.append(cyl(c, "spout", 0.016, 0.011, L, tuple((base + tip) / 2), "Green", verts=8, rot=(a, 0, 0)))
+    P.append(cyl(c, "rose", 0.016, 0.028, 0.035, tuple(tip), "Brass", verts=10, rot=(a, 0, 0)))
+    P.append(cyl(c, "band", 0.088, 0.088, 0.02, (0, 0.01, -0.19), "Metal", verts=14))
+    finish(c, P, "WateringCan")
+    return c, 1.0
+
+
+@builder("tool_seeds")
+def _tool_seeds():
+    """A small burlap seed sack held by its tied neck."""
+    c = new_coll("tool_seeds")
+    P = [ball(c, "sack", 0.075, (0, 0, -0.12), "Burlap", sub=2, scale=(1.0, 0.85, 1.15))]
+    P.append(cyl(c, "neck", 0.03, 0.022, 0.05, (0, 0, -0.03), "Burlap", verts=8))
+    P.append(cyl(c, "tie", 0.026, 0.026, 0.016, (0, 0, -0.035), "WoodDark", verts=8))
+    P.append(cyl(c, "tuft", 0.018, 0.034, 0.03, (0, 0, 0.005), "Burlap", verts=8))
+    finish(c, P, "SeedBag")
+    return c, 1.0
+
+
+@builder("tool_sickle")
+def _tool_sickle():
+    """Short handle, the hooked blade on top curling forward."""
+    c = new_coll("tool_sickle")
+    P = [shaft(c, -0.08, 0.07, r=0.022)]
+    P.append(cyl(c, "ferrule", 0.025, 0.025, 0.02, (0, 0, 0.075), "Metal", verts=8))
+    P.append(arc_blade(c, "blade", (-0.075, 0.08), 0.08, 0, 165, 0.035, 0.012, "Metal", segs=12))
+    finish(c, P, "Sickle")
+    return c, 1.0
+
+
+@builder("tool_scythe")
+def _tool_scythe():
+    """A long snath with a side grip; the blade on top sweeps forward."""
+    c = new_coll("tool_scythe")
+    P = [shaft(c, -0.18, 0.62, r=0.018)]
+    P.append(box(c, "nib", (0.02, 0.09, 0.02), (0, -0.045, 0.24), "WoodDark", bevel=0.006))
+    P.append(cyl(c, "collar", 0.024, 0.024, 0.03, (0, 0, 0.6), "Metal", verts=8))
+    P.append(arc_blade(c, "blade", (0.0, 0.2), 0.42, 90, 128, 0.05, 0.01, "Metal", segs=12))
+    finish(c, P, "Scythe")
+    return c, 1.4
+
+
+@builder("tool_axe")
+def _tool_axe():
+    """Head up: the blade faces forward."""
+    c = new_coll("tool_axe")
+    P = [shaft(c, -0.06, 0.34, r=0.019)]
+    P.append(box(c, "head", (0.04, 0.11, 0.07), (0, -0.03, 0.31), "Metal", bevel=0.007))
+    P.append(box(c, "poll", (0.042, 0.035, 0.06), (0, 0.04, 0.31), "Metal", bevel=0.007))
+    P.append(box(c, "bit", (0.018, 0.05, 0.14), (0, -0.095, 0.31), "Metal", bevel=0.005))
+    finish(c, P, "Axe")
+    return c, 1.0
+
+
+@builder("tool_pickaxe")
+def _tool_pickaxe():
+    """Head up: a curved pick, points forward and back."""
+    c = new_coll("tool_pickaxe")
+    P = [shaft(c, -0.06, 0.35, r=0.019)]
+    for a1 in (35, 145):
+        P.append(arc_blade(c, "pick", (0.0, 0.13), 0.22, 90, a1, 0.045, 0.024, "Metal", segs=8, taper=(1.0, 0.25)))
+    finish(c, P, "Pickaxe")
+    return c, 1.0
+
+
+@builder("tool_shovel")
+def _tool_shovel():
+    """Blade down, a T grip on top."""
+    c = new_coll("tool_shovel")
+    P = [shaft(c, -0.2, 0.3)]
+    P.append(box(c, "grip", (0.09, 0.026, 0.026), (0, 0, 0.31), "WoodDark", bevel=0.008))
+    P.append(cyl(c, "collar", 0.024, 0.03, 0.06, (0, 0, -0.21), "Metal", verts=8))
+    P.append(box(c, "blade", (0.12, 0.014, 0.13), (0, -0.012, -0.3), "Metal", rot=(math.radians(-8), 0, 0), bevel=0.012))
+    P.append(cyl(c, "tip", 0.06, 0.06, 0.014, (0, -0.02, -0.365), "Metal", verts=12, rot=(math.radians(82), 0, 0)))
+    finish(c, P, "Shovel")
+    return c, 1.0
+
+
 # ---------------------------------------------------------------- export & preview
 def export(coll, name):
     os.makedirs(OUT, exist_ok=True)
@@ -778,7 +925,7 @@ def export(coll, name):
     return path
 
 
-def preview(coll, name, size=3.0, focus=(0, 0, 1.0)):
+def preview(coll, name, size=3.0, focus=(0, 0, 1.0), ground=0.0):
     os.makedirs(PREV, exist_ok=True)
     sc = bpy.context.scene
     for c in bpy.data.collections:
@@ -810,6 +957,7 @@ def preview(coll, name, size=3.0, focus=(0, 0, 1.0)):
         if bg:
             bg.inputs[0].default_value = (0.9, 0.88, 0.82, 1)
             bg.inputs[1].default_value = 0.9
+    bpy.data.objects["_ground"].location.z = ground
     cam.data.ortho_scale = size
     d = Vector((1, -1, 0.95)).normalized()  # like the game: looking down at about 35 degrees
     f = Vector(focus)
@@ -852,7 +1000,10 @@ def main():
         coll, size = r if isinstance(r, tuple) else (r, SIZES.get(n, 4.2))
         export(coll, n)
         if "--preview" in argv:
-            preview(coll, n, size, (0, 0, size * 0.32))
+            if n.startswith("tool_"):
+                preview(coll, n, size, (0, 0, 0.12), ground=-0.5)
+            else:
+                preview(coll, n, size, (0, 0, size * 0.32))
         tris = sum(len(o.data.polygons) for o in coll.all_objects if o.type == "MESH")
         done.append("%s faces=%d" % (n, tris))
     if "--save" in argv:

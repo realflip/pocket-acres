@@ -1949,6 +1949,14 @@ func toggle_slot(i: int) -> void:
 		select_slot(i)
 
 
+## Put away whatever is in your hand (right-click, or tap its slot again).
+func put_away() -> void:
+	if selected_slot < 0:
+		return
+	selected_slot = -1
+	hotbar_changed.emit(selected_slot)
+
+
 func select_slot(i: int) -> void:
 	selected_slot = wrapi(i, 0, hotbar().size())
 	hotbar_changed.emit(selected_slot)

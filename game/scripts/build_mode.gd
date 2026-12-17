@@ -84,6 +84,7 @@ var _actions: HBoxContainer
 var _ok_btn: Button
 var _rotate_btn: Button
 var _cancel_btn: Button
+var _put_away_btn: Button # ✕: put the selected tool away (touch has no right-click)
 ## Buying land: a little Buy / Cancel card that sits just under the parcel's price label.
 var _land_pop: PanelContainer
 var _land_text: Label
@@ -403,6 +404,11 @@ func _build_ui() -> void:
 	var sep := Control.new()
 	sep.custom_minimum_size.x = 10
 	h.add_child(sep)
+	_put_away_btn = UiKit.button("", "tan", 22, "cancel")
+	_put_away_btn.custom_minimum_size = Vector2(76, 98)
+	_put_away_btn.tooltip_text = "Put the tool away (right-click)"
+	_put_away_btn.pressed.connect(put_away)
+	h.add_child(_put_away_btn)
 	_done_btn = UiKit.button("Done", "green", 26, "check")
 	_done_btn.custom_minimum_size = Vector2(150, 98)
 	_done_btn.pressed.connect(exit)
@@ -520,20 +526,28 @@ func _refresh_res() -> void:
 
 
 func _refresh_ui() -> void:
-	# A tool can be in several groups (Bulldoze): keep whichever one is open.
-	var grp := _group_of(tool)
-	for g in GROUPS:
-		if g[0] == _open_group and tool in g[3]:
-			grp = g
-	_open_group = grp[0]
-	for gid in _group_buttons:
-		_style_tool_button(_group_buttons[gid], gid == grp[0])
-	var tools_in: Array = grp[3]
-	_sub_bar.visible = tools_in.size() > 1
-	_sub_row.set_meta("group", grp[0])
-	for id in _tool_buttons:
-		_tool_buttons[id].visible = id in tools_in
-		_style_tool_button(_tool_buttons[id], id == tool)
+	if tool == "":
+		# Nothing in hand (right-click or ✕): no group lit, no sub-bar.
+		for gid in _group_buttons:
+			_style_tool_button(_group_buttons[gid], false)
+		_sub_bar.visible = false
+		_hint.text = "Nothing selected: pick something from the bar below."
+	else:
+		# A tool can be in several groups (Bulldoze): keep whichever one is open.
+		var grp := _group_of(tool)
+		for g in GROUPS:
+			if g[0] == _open_group and tool in g[3]:
+				grp = g
+		_open_group = grp[0]
+		for gid in _group_buttons:
+			_style_tool_button(_group_buttons[gid], gid == grp[0])
+		var tools_in: Array = grp[3]
+		_sub_bar.visible = tools_in.size() > 1
+		_sub_row.set_meta("group", grp[0])
+		for id in _tool_buttons:
+			_tool_buttons[id].visible = id in tools_in
+			_style_tool_button(_tool_buttons[id], id == tool)
+	_put_away_btn.visible = tool != ""
 	for t in TOOLS:
 		if t[0] == tool:
 			_hint.text = _size_text(tool) + t[3]
@@ -607,7 +621,7 @@ func handle_input(event: InputEvent) -> void:
 				_down = false
 				_release(_tile_under_mouse())
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			_cancel_pending()
+			put_away()
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
@@ -1030,6 +1044,39 @@ func _confirm_pending() -> void:
 		Sfx.play("error", -6.0)
 		return
 	_place_house(_pending)
+
+
+## Right-click or ✕: first cancel whatever is half done (a spot waiting for OK, a move, a
+## Bulldoze); with nothing half done, put the selected tool away (clicks then do nothing).
+func put_away() -> void:
+	if _busy():
+		_down = false
+		_drag_corner = -1
+		_move_mode = ""
+		_field_preview.visible = false
+		_cancel_pending()
+		_update_field_handles()
+		_refresh_ui()
+		return
+	if tool == "":
+		return
+	tool = ""
+	_down = false
+	_zone_idx = -1
+	_drag_corner = -1
+	world.show_parcel_labels(false)
+	_clear_ghost()
+	_cursor.visible = false
+	_field_preview.visible = false
+	_say("")
+	_update_field_handles()
+	_refresh_ui()
+	Sfx.play("close", -8.0)
+
+
+func _busy() -> bool:
+	return _pending != Vector2i(-1, -1) or _pending_parcel >= 0 or _moving_id >= 0 or _remove_id >= 0 \
+		or _moving_old_well or _move_mode != "" or _back_to_move or (_down and _drag_corner >= 0)
 
 
 func _cancel_pending() -> void:

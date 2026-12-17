@@ -188,7 +188,7 @@ const ART_PARTS := {
 	"Green": ["", "6f9a78", 0.6], "Red": ["", "c8423a", 0.5], "Metal": ["", "8a8f96", 0.45],
 	"Rubber": ["", "33302d", 0.85], "Hub": ["", "f2c94c", 0.5], "Seat": ["", "3a3a3a", 0.7],
 	"Brass": ["", "e3c26a", 0.3], "Light": ["", "fff3c4", 0.2], "Pot": ["", "b8643c", 0.85],
-	"Flower": ["", "e86a8a", 0.7], "Bark": ["", "7a4e2e", 0.9],
+	"Flower": ["", "e86a8a", 0.7], "Bark": ["", "7a4e2e", 0.9], "Burlap": ["", "c9a66b", 0.95],
 }
 static var _art_mats := {}
 ## Roof materials (ours and the Quaternius ones) with their summer colour, for snow.
