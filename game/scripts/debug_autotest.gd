@@ -264,6 +264,7 @@ func _run_art() -> void:
 	await _test_crops_art(p)
 	await _test_pond_art()
 	_test_ui_sounds_8b()
+	await _test_train_traffic_art()
 	Game.set_look("a", "m")
 	await _frames(4)
 	p.model.rotation.y = 0.5
@@ -2559,10 +2560,11 @@ func _test_ambience() -> void:
 		Game.minutes = 10 * 60 + 5
 		cl._next_walker = 0.0
 		cl._next_train = 0.0
+		cl._next_car = 0.0
 		var h0: Vector3 = main.hana.position
 		main.player.global_position = Game.tile_world(3, 3) + Vector3(0, 0.05, 0)
 		await _frames(150)
-		_log("beyond: walkers=%d mail=%s train=%s boat=%s hana by the mailbox=%.2f (outside the farm=%s) village=%d" % [cl._walkers.size(), not cl._mail.is_empty(), cl._train.visible, cl._boat != null and cl._boat.visible, main.hana.position.distance_to(main.world.mailbox_pos), not Game.owned(Game.world_tile(main.hana.position)), main.world.village_houses.size()])
+		_log("beyond: walkers=%d mail=%s train=%s (%s %s) cars=%d (%s) boat=%s hana by the mailbox=%.2f (outside the farm=%s) village=%d" % [cl._walkers.size(), not cl._mail.is_empty(), cl._train.visible, cl.train_kind, cl.train_cars, cl.cars_sent, cl.last_car, cl._boat != null and cl._boat.visible, main.hana.position.distance_to(main.world.mailbox_pos), not Game.owned(Game.world_tile(main.hana.position)), main.world.village_houses.size()])
 		# Talk to Hana by the mailbox, from inside the gate.
 		main.player.global_position = Game.tile_world(10, 14) + Vector3(0, 0.05, 0)
 		main.camera.target = main.player
@@ -3666,6 +3668,93 @@ func _test_pond_art() -> void:
 	_log("8b moored: fisher=%s oars=%s, %.2f from the mooring" % [cs._fisher.visible, cs._oars != null and cs._oars.visible, Vector2(cs._boat.position.x, cs._boat.position.z).distance_to(Vector2(w.boat_mooring.x, w.boat_mooring.z))])
 	Game.weather = wx
 	await _frames(5)
+
+
+## build-8c art review: the Kenney steam trains on the Kenney track, and the road traffic
+## (pickup with hay, box truck, tractor). Then: people step onto the verge for a car, and a car
+## waits for the farm truck.
+func _test_train_traffic_art() -> void:
+	var cs = main.countryside
+	var w = main.world
+	if cs == null:
+		_log("8c: no countryside here")
+		return
+	var track: Node3D = w.find_child("Track", true, false)
+	_log("8c track: kenney tiles=%s count=%d kenney train=%s" % [track != null, track.multimesh.instance_count if track else 0, cs._kenney_train])
+	cs.set_process(false)
+	for spec in [["freight", 1.0, "a_train_freight"], ["passenger", -1.0, "a_train_passenger"]]:
+		cs._send_train(spec[0], spec[1])
+		var dir: float = spec[1]
+		# Middle of the train in front of the camera.
+		cs._train_x = dir * cs._train_len * 0.5
+		cs._train.position = Vector3(cs._train_x, 0.05, w.track_z)
+		cs._train_smoke.emitting = true
+		_focus(Vector3(0, 0.5, w.track_z), 7.0)
+		await _frames(40)
+		await _shot(spec[2])
+		_log("8c train %s dir=%d cars=%s length=%.2f spinning wheels=%d smoke at=%s" % [cs.train_kind, int(dir), cs.train_cars, cs._train_len, cs._train_wheels.size(), cs._train_smoke_at.position])
+	cs._train.visible = false
+	cs._train_smoke.emitting = false
+	var lane_x := Game.tile_world(Game.LANE_X, 0).x
+	for spec in [["truck-flat", 1.0], ["delivery", -1.0], ["tractor", 1.0]]:
+		if not cs._car.is_empty():
+			cs._car.node.queue_free()
+			cs._car = {}
+		cs._send_car(spec[0], spec[1])
+		cs._car.node.position.x = lane_x + 2.0
+		_focus(Vector3(lane_x + 2.0, 0.4, w.road_z_world), 4.5)
+		await _frames(20)
+		await _shot("a_car_%s" % spec[0])
+		_log("8c car %s dir=%d wheels=%d" % [spec[0], int(spec[1]), cs._car.wheels.size()])
+	cs._car.node.queue_free()
+	cs._car = {}
+	cs.set_process(true)
+	# A walker in the middle of the road steps aside; the car slows, then passes.
+	var walker: Node3D = cs._person("b", "m")
+	walker.position = Vector3(lane_x + 3.0, 0, w.road_z_world)
+	cs._walkers.append({"node": walker, "path": [walker.position + Vector3(0.4, 0, 0)], "speed": 0.05, "wait": 0.0})
+	cs._next_car = 99.0
+	cs._send_car("van", 1.0)
+	cs._car.node.position.x = lane_x - 1.0
+	var slowest := 9.0
+	var max_dz := 0.0
+	var passed := false
+	for i in 240:
+		await _frames(1)
+		if cs._car.is_empty():
+			passed = true
+			break
+		slowest = minf(slowest, float(cs._car.speed))
+		max_dz = maxf(max_dz, absf(walker.position.z - w.road_z_world))
+		if cs._car.node.position.x > walker.position.x + 1.5:
+			passed = true
+			break
+	_log("8c verge: walker stepped %.2f off the middle, car slowest %.2f, got past=%s" % [max_dz, slowest, passed])
+	if not cs._car.is_empty():
+		cs._car.node.queue_free()
+		cs._car = {}
+	# The farm truck out on the road: no new car, and a car behind it waits.
+	var tr: Node3D = main.truck
+	var tpos := tr.position
+	var tvis := tr.visible
+	tr.visible = true
+	tr.position = Vector3(lane_x + 3.0, tr.position.y, w.road_z_world + 0.15)
+	cs._next_car = 0.0
+	await _frames(3)
+	var spawned: bool = not cs._car.is_empty()
+	cs._send_car("sedan", 1.0)
+	cs._car.node.position.x = lane_x - 1.0
+	await _frames(150)
+	var gap: float = tr.position.x - cs._car.node.position.x
+	_log("8c farm truck on the road: new car sent=%s, car behind it waits %.2f back (speed %.2f)" % [spawned, gap, float(cs._car.speed)])
+	cs._car.node.queue_free()
+	cs._car = {}
+	tr.position = tpos
+	tr.visible = tvis
+	cs._walkers = cs._walkers.filter(func(d): return is_instance_valid(d.node) and d.node != walker)
+	if is_instance_valid(walker):
+		walker.queue_free()
+	cs._next_car = 40.0
 
 
 ## build-8b: button / hover / select play the Kenney UI Pack sounds.

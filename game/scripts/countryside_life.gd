@@ -1,7 +1,8 @@
 extends Node3D
 ## Life beyond your fence (blank-canvas farms): villagers strolling along the country road,
 ## the mail carrier coming up the lane to your mailbox each morning, a little train on the
-## far railway now and then, and someone out fishing in a rowboat on the pond.
+## far railway now and then, a car or truck along the road, and someone out fishing in a
+## rowboat on the pond.
 
 const ChibiScript := preload("res://scripts/chibi.gd")
 
@@ -140,26 +141,34 @@ func _update_mail(delta: float) -> void:
 		_mail = {}
 
 
-# ---------- the train ----------
+# ---------- the train (build-8c: Kenney Train Kit, CC0) ----------
+## Now and then a steam train goes by on the far railway, either way: a freight train
+## (hoppers, logs, coal, lumber, a tank wagon) or a short passenger train. The models are the
+## Kenney Train Kit's, their front is +Z; they run on blank_world's Kenney track at the same scale.
+const TRAIN_DIR := "res://assets/train/"
+const TRAIN_SCALE := 0.6
+const TRAIN_SPEED := 2.4
+const TRAIN_GAP := 0.1 # between cars
+const TRAIN_LOCOS := ["train-locomotive-a", "train-locomotive-b", "train-locomotive-c"]
+const TRAIN_FREIGHT := ["train-carriage-box", "train-carriage-lumber", "train-carriage-coal", "train-carriage-wood", "train-carriage-tank", "train-carriage-flatbed-wood"]
+const TRAIN_COACHES := ["train-locomotive-passenger-a", "train-locomotive-passenger-b"]
+const TRAIN_CHIMNEY := Vector3(0, 1.55, 0.85) # on the engines, model space
+var _train_dir := 1.0 # +1 heading east, -1 west
+var _train_len := 0.0
+var _train_wheels: Array[Node3D] = []
+var _train_smoke_at: Marker3D
+var _kenney_train := false
+## The last train sent: "freight" / "passenger" and its cars (engine first). For the autotest.
+var train_kind := ""
+var train_cars: Array[String] = []
+
+
 func _make_train() -> void:
 	_train = Node3D.new()
 	_train.name = "Train"
 	add_child(_train)
-	var red := FarmPieces.mat("c4483e", 0.5)
-	var dark := FarmPieces.mat("2a2624", 0.6)
-	var cream := FarmPieces.mat("f4efe6", 0.6)
-	var green := FarmPieces.mat("4f8a5a", 0.6)
-	var glass := FarmPieces.mat("9fd3e8", 0.15)
-	# Engine (front is +X): boiler, cab, chimney, wheels.
-	FarmPieces._cyl(_train, 0.22, 0.22, 0.8, Vector3(0.3, 0.38, 0), red).rotation.z = PI / 2.0
-	FarmPieces._box(_train, Vector3(0.45, 0.55, 0.5), Vector3(-0.25, 0.45, 0), red)
-	FarmPieces._box(_train, Vector3(0.5, 0.06, 0.56), Vector3(-0.25, 0.75, 0), dark)
-	FarmPieces._box(_train, Vector3(0.3, 0.2, 0.52), Vector3(-0.25, 0.56, 0), glass)
-	FarmPieces._cyl(_train, 0.06, 0.08, 0.22, Vector3(0.55, 0.68, 0), dark)
-	FarmPieces._box(_train, Vector3(1.25, 0.1, 0.5), Vector3(0.05, 0.16, 0), dark)
-	var smoke_at := Marker3D.new()
-	smoke_at.position = Vector3(0.55, 0.8, 0)
-	_train.add_child(smoke_at)
+	_train_smoke_at = Marker3D.new()
+	_train.add_child(_train_smoke_at)
 	_train_smoke = CPUParticles3D.new()
 	_train_smoke.amount = 18
 	_train_smoke.lifetime = 2.0
@@ -182,7 +191,112 @@ func _make_train() -> void:
 	g.set_color(1, Color(1, 1, 1, 0))
 	_train_smoke.color_ramp = g
 	_train_smoke.local_coords = false
-	smoke_at.add_child(_train_smoke)
+	_train_smoke_at.add_child(_train_smoke)
+	_kenney_train = ResourceLoader.exists(TRAIN_DIR + TRAIN_LOCOS[0] + ".glb")
+	if not _kenney_train:
+		_make_old_train()
+		_train_len = 3.0
+	_train.visible = false
+
+
+## Build a new train on the rails (front at the root's origin, cars trailing along -X).
+func _send_train(kind := "", dir := 0.0) -> void:
+	_train_dir = dir if dir != 0.0 else (1.0 if _rng.randf() < 0.5 else -1.0)
+	if _kenney_train:
+		for c in _train.get_children():
+			if c.name.begins_with("Car"):
+				_train.remove_child(c)
+				c.queue_free()
+		_train_wheels.clear()
+		train_kind = kind if kind != "" else ("passenger" if _rng.randf() < 0.35 else "freight")
+		train_cars = [TRAIN_LOCOS[_rng.randi() % TRAIN_LOCOS.size()]]
+		if train_kind == "passenger":
+			var first := _rng.randi() % 2
+			for k in _rng.randi_range(2, 3):
+				train_cars.append(TRAIN_COACHES[(first + k) % 2])
+		else:
+			var pool: Array = TRAIN_FREIGHT.duplicate()
+			for k in _rng.randi_range(3, 5):
+				train_cars.append(pool[_rng.randi() % pool.size()])
+		var cursor := 0.0
+		for k in train_cars.size():
+			var m := ModelUtil.load_model(TRAIN_DIR + train_cars[k] + ".glb")
+			var ext := _z_extent(m)
+			var car := Node3D.new()
+			car.name = "Car%d" % k
+			m.scale = Vector3.ONE * TRAIN_SCALE
+			m.rotation.y = PI / 2.0 # model +Z (its front) -> the train's +X
+			car.add_child(m)
+			car.position = Vector3(cursor - ext.y * TRAIN_SCALE, 0, 0)
+			_train.add_child(car)
+			if k == 0:
+				_train_smoke_at.position = car.position + Vector3(TRAIN_CHIMNEY.z, TRAIN_CHIMNEY.y, 0) * TRAIN_SCALE
+			cursor = car.position.x + ext.x * TRAIN_SCALE - TRAIN_GAP
+			for w in m.find_children("wheel*", "Node3D", true, false):
+				if not String(w.name).begins_with("wheels"): # "wheels-front/back" are whole bogies
+					_train_wheels.append(w)
+		_train_len = -cursor
+	else:
+		train_kind = "old"
+		train_cars = []
+	_train.rotation.y = 0.0 if _train_dir > 0.0 else PI
+	_train_smoke.gravity = Vector3(-0.6 * _train_dir, 0.1, 0)
+	_train_x = -_train_dir * (float(Game.LAND_SIZE) * 0.5 + 9.0)
+	_train.position = Vector3(_train_x, 0.05, world.track_z)
+	_train.visible = true
+	Sfx.play("train" if Sfx.stream_name("train") != "" else "truck", -16.0, 0.05)
+
+
+## A model's front-to-back extent along its own Z (min, max), unscaled.
+func _z_extent(root: Node3D) -> Vector2:
+	var lo := INF
+	var hi := -INF
+	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var xf := Transform3D()
+		var n: Node = mi
+		while n != root and n is Node3D:
+			xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		var box: AABB = xf * (mi as MeshInstance3D).get_aabb()
+		lo = minf(lo, box.position.z)
+		hi = maxf(hi, box.end.z)
+	return Vector2(lo, hi) if lo < hi else Vector2(-1.3, 1.3)
+
+
+func _update_train(delta: float) -> void:
+	var edge := float(Game.LAND_SIZE) * 0.5 + 9.0
+	if _train.visible:
+		_train_x += TRAIN_SPEED * _train_dir * delta
+		_train.position = Vector3(_train_x, 0.05, world.track_z)
+		_train_smoke.emitting = true
+		var spin := TRAIN_SPEED * delta / (0.27 * TRAIN_SCALE) # the engines' driving wheels
+		for w in _train_wheels:
+			w.rotation.x += spin
+		if _train_x * _train_dir > edge + _train_len:
+			_train.visible = false
+			_train_smoke.emitting = false
+		return
+	_next_train -= delta
+	if _next_train <= 0.0:
+		_next_train = _rng.randf_range(70.0, 140.0)
+		if Game.hour() >= 6.0 and Game.hour() < 22.0:
+			_send_train()
+
+
+func _make_old_train() -> void:
+	var red := FarmPieces.mat("c4483e", 0.5)
+	var dark := FarmPieces.mat("2a2624", 0.6)
+	var cream := FarmPieces.mat("f4efe6", 0.6)
+	var green := FarmPieces.mat("4f8a5a", 0.6)
+	var glass := FarmPieces.mat("9fd3e8", 0.15)
+	# Engine (front is +X): boiler, cab, chimney, wheels.
+	FarmPieces._cyl(_train, 0.22, 0.22, 0.8, Vector3(0.3, 0.38, 0), red).rotation.z = PI / 2.0
+	FarmPieces._box(_train, Vector3(0.45, 0.55, 0.5), Vector3(-0.25, 0.45, 0), red)
+	FarmPieces._box(_train, Vector3(0.5, 0.06, 0.56), Vector3(-0.25, 0.75, 0), dark)
+	FarmPieces._box(_train, Vector3(0.3, 0.2, 0.52), Vector3(-0.25, 0.56, 0), glass)
+	FarmPieces._cyl(_train, 0.06, 0.08, 0.22, Vector3(0.55, 0.68, 0), dark)
+	FarmPieces._box(_train, Vector3(1.25, 0.1, 0.5), Vector3(0.05, 0.16, 0), dark)
+	_train_smoke_at.position = Vector3(0.55, 0.8, 0)
 	# Two carriages.
 	for k in 2:
 		var cx := -1.05 - k * 1.05
@@ -195,26 +309,130 @@ func _make_train() -> void:
 		for sz in [-0.24, 0.24]:
 			var w := FarmPieces._cyl(_train, 0.09, 0.09, 0.05, Vector3(wx, 0.1, sz), dark)
 			w.rotation.x = PI / 2.0
-	_train.visible = false
 
 
-func _update_train(delta: float) -> void:
-	var edge := float(Game.LAND_SIZE) * 0.5 + 9.0
-	if _train.visible:
-		_train_x += 2.4 * delta
-		_train.position = Vector3(_train_x, 0.05, world.track_z)
-		_train_smoke.emitting = true
-		if _train_x > edge:
-			_train.visible = false
-			_train_smoke.emitting = false
+# ---------- road traffic (build-8c: Kenney Car Kit, CC0) ----------
+## Now and then a pickup, a van, a box truck, a car or a neighbour's tractor drives along the
+## country road. One at a time (it's a one-lane dirt road): people on the road step onto the
+## verge to let it by, it slows behind anyone still in the way, and it waits for your farm truck.
+const TRAFFIC_DIR := "res://assets/traffic/"
+const TRAFFIC_SCALE := 0.6 # 2.7 long in the kit -> about 1.6, a bit under your farm truck
+## [model, speed (units/s), weight]
+const TRAFFIC := [
+	["truck", 1.7, 3], # green pickup
+	["truck-flat", 1.6, 2], # white pickup, a few hay bales in the bed
+	["van", 1.8, 2],
+	["delivery", 1.4, 2], # box truck
+	["sedan", 1.9, 2],
+	["suv", 1.8, 1],
+	["tractor", 0.7, 1],
+]
+const TRAFFIC_EDGE := 7.0 # past the land's half-width: where cars appear / leave
+var _car: Dictionary = {} # node, model, dir, base, speed, wheels
+var _next_car := 15.0
+## How many vehicles have driven by, and the last one's model (for the autotest).
+var cars_sent := 0
+var last_car := ""
+
+
+func _traffic_ready() -> bool:
+	return ResourceLoader.exists(TRAFFIC_DIR + "van.glb")
+
+
+func _farm_truck_on_road() -> bool:
+	var t: Node3D = main.truck if main else null
+	return t != null and t.visible and absf(t.position.z - world.road_z_world) < 0.9
+
+
+func _send_car(model := "", dir := 0.0) -> void:
+	if model == "":
+		var total := 0
+		for v in TRAFFIC:
+			total += int(v[2])
+		var pick := _rng.randi() % total
+		for v in TRAFFIC:
+			pick -= int(v[2])
+			if pick < 0:
+				model = v[0]
+				break
+	var speed := 1.6
+	for v in TRAFFIC:
+		if v[0] == model:
+			speed = float(v[1])
+	dir = dir if dir != 0.0 else (1.0 if _rng.randf() < 0.5 else -1.0)
+	var n := Node3D.new()
+	n.name = "Car"
+	var m := ModelUtil.load_model(TRAFFIC_DIR + model + ".glb")
+	m.scale = Vector3.ONE * TRAFFIC_SCALE
+	m.rotation.y = PI / 2.0 if dir > 0.0 else -PI / 2.0 # model front is +Z
+	n.add_child(m)
+	if model == "truck-flat":
+		var hay := FarmPieces.mat("d6ad4c", 0.95)
+		var twine := FarmPieces.mat("7a5a34", 0.9)
+		for k in 2:
+			var b := FarmPieces._box(m, Vector3(0.7, 0.28, 0.4), Vector3(0, 0.7, -0.98 + k * 0.46), hay)
+			b.rotation.y = _rng.randf_range(-0.08, 0.08)
+			for tx in [-0.18, 0.18]:
+				FarmPieces._box(b, Vector3(0.035, 0.29, 0.41), Vector3(tx, 0, 0), twine)
+	var wheels: Array[Node3D] = []
+	for w in m.find_children("wheel*", "Node3D", true, false):
+		wheels.append(w)
+	n.position = Vector3(-dir * (float(Game.LAND_SIZE) * 0.5 + TRAFFIC_EDGE), 0.02, world.road_z_world)
+	add_child(n)
+	_car = {"node": n, "model": model, "dir": dir, "base": speed, "speed": speed, "wheels": wheels}
+	cars_sent += 1
+	last_car = model
+
+
+## Free road ahead of the car's bumper: up to people still in the middle of the road, or the
+## back of your farm truck if it's out.
+func _gap_ahead(x: float, dir: float) -> float:
+	var gap := 99.0
+	var road: float = world.road_z_world
+	for c in get_children():
+		if c.get_script() == ChibiScript and absf((c as Node3D).position.z - road) < 0.45:
+			var d := ((c as Node3D).position.x - x) * dir
+			if d > 0.0:
+				gap = minf(gap, d - 0.9)
+	if _farm_truck_on_road():
+		var d: float = (main.truck.position.x - x) * dir
+		if d > -0.5:
+			gap = minf(gap, d - 1.9) # half the car + half the farm truck
+	return gap
+
+
+func _update_traffic(delta: float) -> void:
+	var road: float = world.road_z_world
+	if _car.is_empty():
+		_next_car -= delta
+		if _next_car <= 0.0:
+			_next_car = _rng.randf_range(30.0, 70.0)
+			var h := Game.hour()
+			if h >= 6.0 and h < 21.5 and _calm() and _traffic_ready() and not _farm_truck_on_road():
+				_send_car()
 		return
-	_next_train -= delta
-	if _next_train <= 0.0:
-		_next_train = _rng.randf_range(70.0, 140.0)
-		if Game.hour() >= 6.0 and Game.hour() < 22.0:
-			_train_x = -edge
-			_train.visible = true
-			Sfx.play("truck", -20.0, 0.1)
+	var n: Node3D = _car.node
+	var dir := float(_car.dir)
+	var want := float(_car.base)
+	var ahead := _gap_ahead(n.position.x, dir)
+	if ahead < 1.4:
+		want = minf(want, maxf(0.0, (ahead - 0.3) * 1.3)) # ease off, stop just short
+	_car.speed = move_toward(float(_car.speed), want, delta * 2.5)
+	n.position.x += dir * float(_car.speed) * delta
+	var spin := float(_car.speed) * delta / (0.3 * TRAFFIC_SCALE)
+	for w in _car.wheels:
+		(w as Node3D).rotation.x += spin
+	# Anyone walking near it steps onto the nearer verge until it's by.
+	for c in get_children():
+		if c.get_script() != ChibiScript:
+			continue
+		var p := (c as Node3D).position
+		if absf(p.x - n.position.x) < 3.0 and absf(p.z - road) < 0.95:
+			var side := 1.0 if p.z >= road else -1.0
+			(c as Node3D).position.z = move_toward(p.z, road + side * 0.8, delta * 1.8)
+	if n.position.x * dir > float(Game.LAND_SIZE) * 0.5 + TRAFFIC_EDGE:
+		n.queue_free()
+		_car = {}
 
 
 # ---------- the boat ----------
@@ -511,4 +729,5 @@ func _process(delta: float) -> void:
 	_update_visit(delta)
 	_update_festival(delta)
 	_update_train(delta)
+	_update_traffic(delta)
 	_update_boat(delta)

@@ -127,4 +127,20 @@ for i in range(4):
         f0 = base * rng.uniform(0.85, 1.15)
         notes.append((k * rng.uniform(0.07, 0.12), sine_sweep(f0, f0 * rng.uniform(1.15, 1.5), 0.06, 0.6) * env(int(SR*0.06), 0.004, curve=5)))
     save(f"bird{i}", mix(*notes), 0.25)
+# --- build-8c: a distant steam train (two whistle blasts over soft chuffs). Kept last so the
+# random draws above (bird chirps) stay the same.
+def whistle(d, bend=0.0):
+    tt = t(d)
+    y = np.zeros(len(tt))
+    for f, w in ((392, 1.0), (494, 0.8), (587, 0.6)):
+        fr = f * (1 + bend * np.minimum(1, tt / 0.15) - 0.015 * np.maximum(0, tt - d + 0.2) / 0.2)
+        ph = 2 * np.pi * np.cumsum(fr) / SR
+        y += w * (np.sin(ph) + 0.25 * np.sin(2 * ph))
+    breath = bp(noise(d), 900, 3000) * 0.35
+    shape = np.minimum(1, tt / 0.06) * np.minimum(1, (d - tt) / 0.12)
+    return lp(y + breath, 2600) * shape
+def chuffs(n, gap, d=0.16):
+    return mix(*[(k * gap, bp(noise(d), 200, 1400) * env(int(SR * d), 0.01, curve=7) * (0.7 + 0.3 * (k % 2))) for k in range(n)])
+train = mix((0, chuffs(14, 0.24) * 0.5), (0.25, whistle(0.55, 0.01)), (0.95, whistle(1.0, 0.01)))
+save("train", lp(train, 3000), 0.5)
 print("ok", len(os.listdir(OUT)))

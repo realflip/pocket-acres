@@ -1118,14 +1118,15 @@ func _build_countryside() -> void:
 	var rail := FarmPieces.mat("8a8d93", 0.4)
 	var sleeper := FarmPieces.mat("6b4a32", 0.9)
 	FarmPieces._box(cs, Vector3(total, 0.03, 0.9), Vector3(0, 0.015, track_z), FarmPieces.mat("a99a86", 0.95))
-	for dz in [-0.22, 0.22]:
-		FarmPieces._box(cs, Vector3(total, 0.05, 0.05), Vector3(0, 0.07, track_z + dz), rail)
-	var sl: Array = []
-	var x := -total * 0.5
-	while x < total * 0.5:
-		sl.append(Vector3(x, 0.035, track_z))
-		x += 0.35
-	_multi(cs, _box_mesh(Vector3(0.12, 0.04, 0.7), sleeper), sl)
+	if not _build_track_tiles(cs, total):
+		for dz in [-0.22, 0.22]:
+			FarmPieces._box(cs, Vector3(total, 0.05, 0.05), Vector3(0, 0.07, track_z + dz), rail)
+		var sl: Array = []
+		var x := -total * 0.5
+		while x < total * 0.5:
+			sl.append(Vector3(x, 0.035, track_z))
+			x += 0.35
+		_multi(cs, _box_mesh(Vector3(0.12, 0.04, 0.7), sleeper), sl)
 	# A little village across the road to the south-east, chimneys and all.
 	village_houses = []
 	for k in 3:
@@ -1828,6 +1829,41 @@ func _clear_line(a: Vector3, b: Vector3) -> bool:
 			var c2 := _cell(p + o)
 			if _nav.is_in_boundsv(c2) and _nav.is_point_solid(c2):
 				return false
+	return true
+
+
+## build-8c: the railway is laid with the Kenney Train Kit's track tiles (CC0), scaled to the
+## Kenney trains in CountrysideLife (TRAIN_SCALE). False if the model is missing.
+const TRACK_MODEL := "res://assets/train/track-detailed.glb"
+const TRACK_SCALE := 0.6 # one 1x1 Kenney tile -> 0.6; its rails sit 0.18 either side of the middle
+
+
+func _build_track_tiles(cs: Node3D, total: float) -> bool:
+	if not ResourceLoader.exists(TRACK_MODEL):
+		return false
+	var m := ModelUtil.load_model(TRACK_MODEL)
+	var src: MeshInstance3D = null
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		src = mi
+		break
+	if src == null or src.mesh == null:
+		m.free()
+		return false
+	var mesh := src.mesh.duplicate() as Mesh
+	for i in mesh.get_surface_count():
+		var mat = src.get_surface_override_material(i)
+		if mat == null:
+			mat = mesh.surface_get_material(i)
+		mesh.surface_set_material(i, mat)
+	m.free()
+	var items: Array = []
+	var basis := Basis(Vector3.UP, PI / 2.0).scaled(Vector3.ONE * TRACK_SCALE)
+	var x := -total * 0.5 + TRACK_SCALE * 0.5
+	while x < total * 0.5:
+		items.append(Transform3D(basis, Vector3(x, 0.03, track_z)))
+		x += TRACK_SCALE
+	var mmi := _multi(cs, mesh, items)
+	mmi.name = "Track"
 	return true
 
 
