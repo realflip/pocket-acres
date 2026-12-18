@@ -2,7 +2,8 @@ extends Node3D
 ## The farm truck: parked at the east end of the path. Shows crates for its cargo
 ## and drives off the island (and back) for market trips.
 
-const MODEL := "res://assets/vehicles/truck.glb"
+const MODEL := "res://assets/vehicles/truck.glb" # the old boxy pickup, only if art/truck.glb is missing
+const BODY_HEX := "86aecb" # our pickup's original paint (TruckBody in tools/make_art.py)
 ## Blender (6.7, 1.6, 0.04) -> Godot (x, z, -y)
 const PARK_POS := Vector3(6.7, 0.04, -1.6)
 const AWAY_POS := Vector3(12.5, 0.04, -1.6)
@@ -37,7 +38,10 @@ var _model: Node3D
 
 func _ready() -> void:
 	position = park_pos
-	_model = ModelUtil.load_model(MODEL)
+	_model = FarmPieces.art_model("truck")
+	if _model == null:
+		_model = ModelUtil.load_model(MODEL)
+	_model.name = "Pickup"
 	add_child(_model)
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
@@ -129,7 +133,7 @@ func _paint_color(orig: String) -> String:
 	return orig if hx == "" else hx
 
 
-## Pickup: recolour its blue body panels.
+## Pickup: recolour its body panels (TruckBody on our model, M_TruckBlue on the old one).
 func _apply_paint() -> void:
 	if _model == null:
 		return
@@ -137,7 +141,12 @@ func _apply_paint() -> void:
 		var m3 := mi as MeshInstance3D
 		for si in m3.mesh.get_surface_count():
 			var base: Material = m3.mesh.surface_get_material(si)
-			if base == null or base.resource_name != "M_TruckBlue":
+			if base == null:
+				continue
+			if base.resource_name.begins_with("TruckBody"):
+				m3.set_surface_override_material(si, FarmPieces.mat(_paint_color(BODY_HEX), 0.5))
+				continue
+			if base.resource_name != "M_TruckBlue":
 				continue
 			var matte := ModelUtil._matte(base as BaseMaterial3D, {})
 			if Game.truck_paint == 0:

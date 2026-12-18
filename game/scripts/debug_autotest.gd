@@ -292,6 +292,7 @@ func _run_art() -> void:
 	await _frames(20)
 	await _shot("a_tractor")
 	tr.queue_free()
+	await _test_vehicles_8e_art()
 	_focus(main.world.mailbox_pos + Vector3(-0.2, 0.6, 0), 3.4)
 	await _frames(20)
 	await _shot("a_mailbox_board")
@@ -3096,6 +3097,37 @@ func _nav_map() -> void:
 	for p in Game.pens():
 		_log("navmap pen %s" % [p])
 	_log("navmap fields %s blockers=%s owned=%s" % [Game.fields(), w.nav_blockers, Game.layout.get("owned", [])])
+
+
+## 8e: our own farm pickup (art/truck.glb) and the reworked wheelbarrow, empty and loaded.
+func _test_vehicles_8e_art() -> void:
+	var tk: Node3D = main.truck
+	if tk:
+		var pk := tk.get_node_or_null("Pickup")
+		var own := pk != null and pk.scene_file_path.contains("/art/")
+		var cargo0: Dictionary = Game.cargo.duplicate()
+		Game.cargo["pumpkin"] = Game.cargo_count("pumpkin") + 8
+		Game.cargo["wheat"] = Game.cargo_count("wheat") + 8
+		tk._refresh_crates()
+		_log("8e truck model own=%s crates=%d" % [own, tk._crates.get_child_count()])
+		_focus(tk.position + Vector3(0, 0.45, 0), 3.4)
+		await _frames(20)
+		await _shot("a_truck_8e")
+		Game.cargo = cargo0
+		tk._refresh_crates()
+	var wb: Node3D = main.barrow
+	if wb and not Game.barrow.held:
+		_focus(wb.position + Vector3(0, 0.3, 0), 2.0)
+		await _frames(20)
+		await _shot("a_barrow_8e")
+		var load0: Dictionary = Game.barrow.get("load", {}).duplicate()
+		Game.barrow.load = {"hay": 10, "pumpkin": 10}
+		wb._refresh_load()
+		_log("8e barrow load shown=%d" % wb._load.get_child_count())
+		await _frames(10)
+		await _shot("a_barrow_8e_loaded")
+		Game.barrow.load = load0
+		wb._refresh_load()
 
 
 func _log(s: String) -> void:

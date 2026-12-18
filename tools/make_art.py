@@ -27,6 +27,7 @@ COLORS = {
     "Cream": "f3e6c8", "Blue": "3f6f8f", "Light": "fff3c4",
     "RoofBrown": "6d4c3d", "RoofRed": "a2483a", "Brick": "a0503a", "DoorDark": "6b3a2e",
     "Burlap": "c9a66b",
+    "TruckBody": "86aecb", "Chrome": "d9dcdf", "TailLight": "d8453a",
 }
 
 
@@ -390,7 +391,7 @@ def tree_pine(name, seed):
 
 
 BUILDERS = {}
-SIZES = {"tractor": 2.4, "wheelbarrow": 1.6, "mailbox": 1.4, "dock": 1.3}
+SIZES = {"tractor": 2.4, "wheelbarrow": 1.5, "truck": 3.0, "mailbox": 1.4, "dock": 1.3}
 
 
 def builder(name):
@@ -634,7 +635,7 @@ def _farmhouse():
 
 
 # ---------------------------------------------------------------- vehicles & props
-def tyre(c, name, r, w, pos, hub_r):
+def tyre(c, name, r, w, pos, hub_r, hub="Hub"):
     t = cyl(c, name, r, r, w, pos, "Rubber", verts=16, rot=(math.pi / 2, 0, 0))
     bev = t.modifiers.new("b", "BEVEL")
     bev.width = r * 0.28
@@ -643,7 +644,7 @@ def tyre(c, name, r, w, pos, hub_r):
     apply_mods(t)
     for p in t.data.polygons:
         p.use_smooth = True
-    h = cyl(c, name + "_hub", hub_r, hub_r, w + 0.02, pos, "Hub", verts=12, rot=(math.pi / 2, 0, 0))
+    h = cyl(c, name + "_hub", hub_r, hub_r, w + 0.02, pos, hub, verts=12, rot=(math.pi / 2, 0, 0))
     cap = cyl(c, name + "_cap", hub_r * 0.4, hub_r * 0.4, w + 0.05, pos, "Metal", verts=8, rot=(math.pi / 2, 0, 0))
     return [t, h, cap]
 
@@ -699,35 +700,143 @@ def _tractor():
     return c
 
 
+def rod(c, name, a, b, r, material, verts=8):
+    """A round bar from point a to point b."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    ob = cyl(c, name, r, r, d.length, (a + b) / 2.0, material, verts=verts)
+    ob.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
+    return ob
+
+
+def tub(c, name, top, bottom, z0, z1, material, wall=0.025, front_lean=0.0, bevel=0.03):
+    """An open tub (a wheelbarrow tray): top = (x0, x1, half_y) of the rim, bottom = the same
+    for the floor; front_lean pushes the top of the +X end forward. Hollow, with a thick rim."""
+    bm = bmesh.new()
+    def ring(x0, x1, hy, z):
+        return [bm.verts.new((x0, -hy, z)), bm.verts.new((x1, -hy, z)), bm.verts.new((x1, hy, z)), bm.verts.new((x0, hy, z))]
+    b = ring(bottom[0], bottom[1], bottom[2], z0)
+    t = ring(top[0], top[1] + front_lean, top[2], z1)
+    bm.faces.new(list(reversed(b)))
+    for i in range(4):
+        j = (i + 1) % 4
+        bm.faces.new((b[i], b[j], t[j], t[i]))
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    ob = mesh_obj(name, bm, c, material, smooth=True)
+    sol = ob.modifiers.new("s", "SOLIDIFY")
+    sol.thickness = wall
+    sol.offset = -1.0
+    bev = ob.modifiers.new("b", "BEVEL")
+    bev.width = bevel
+    bev.segments = 3
+    bev.limit_method = "ANGLE"
+    apply_mods(ob)
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
 @builder("wheelbarrow")
 def _barrow():
-    """Wheel at +X, handles at -X; the tray's middle is at about (0, 0, 0.3)."""
+    """Wheel at +X, handles at -X; the tub's floor is at about z 0.36, its rim at 0.56, middle x 0.
+    A red steel tub with a rolled rim on a wooden frame: the two handles run under the tub to
+    the wheel's axle, a pair of steel legs at the back, a chunky tyre in a steel fork (rework, 8e)."""
     c = new_coll("wheelbarrow")
     P = []
-    # Tray: a tapered tub (wider at the top), bevelled.
-    bm = bmesh.new()
-    bmesh.ops.create_cube(bm, size=1.0)
-    for v in bm.verts:
-        top = v.co.z > 0
-        v.co.x *= 0.5 if top else 0.34
-        v.co.y *= 0.34 if top else 0.24
-        v.co.z *= 0.2
-        if top and v.co.x > 0:
-            v.co.x += 0.06
-    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.035, segments=2, affect="EDGES")
-    tray = mesh_obj("tray", bm, c, "Green", smooth=True)
-    tray.location = (0, 0, 0.3)
-    P.append(tray)
-    P.append(box(c, "rim", (0.53, 0.36, 0.03), (0.03, 0, 0.4), "Green", bevel=0.012))
+    # Tub: narrow deep floor, wide rim, the front leaning out over the wheel.
+    P.append(tub(c, "tray", (-0.27, 0.22, 0.23), (-0.17, 0.12, 0.14), 0.34, 0.55, "Red", wall=0.022, front_lean=0.07))
+    # Rolled rim: a round bar all the way round the top edge.
+    rim = [(-0.27, -0.23), (0.29, -0.23), (0.29, 0.23), (-0.27, 0.23)]
+    for i in range(4):
+        (x0, y0), (x1, y1) = rim[i], rim[(i + 1) % 4]
+        P.append(rod(c, "rim", (x0, y0, 0.555), (x1, y1, 0.555), 0.018, "Red", verts=8))
+        P.append(ball(c, "rimc", 0.018, (x0, y0, 0.555), "Red", sub=1))
+    # Handles: grip at the back, down under the tub to the axle.
+    axle = (0.36, 0.0, 0.17)
     for s in (-1, 1):
-        h = cyl(c, "handle", 0.022, 0.022, 0.9, (-0.18, s * 0.17, 0.3), "Wood", verts=6, rot=(0, math.radians(97), 0))
-        P.append(h)
-        P.append(cyl(c, "grip", 0.03, 0.03, 0.12, (-0.6, s * 0.17, 0.35), "WoodDark", verts=8, rot=(0, math.radians(97), 0)))
-        P.append(box(c, "leg", (0.035, 0.035, 0.22), (-0.2, s * 0.15, 0.11), "Metal"))
-    P += tyre(c, "wheel", 0.13, 0.07, (0.34, 0, 0.13), 0.05)
-    P.append(box(c, "fork", (0.2, 0.025, 0.025), (0.25, -0.05, 0.18), "Metal", rot=(0, math.radians(-25), 0)))
-    P.append(box(c, "fork", (0.2, 0.025, 0.025), (0.25, 0.05, 0.18), "Metal", rot=(0, math.radians(-25), 0)))
+        a = (-0.7, s * 0.21, 0.45)
+        b = (0.36, s * 0.065, 0.17)
+        P.append(rod(c, "handle", a, b, 0.026, "Wood", verts=8))
+        g0 = Vector(a) + (Vector(b) - Vector(a)).normalized() * 0.15
+        P.append(rod(c, "grip", (a[0] - 0.02, a[1], a[2] + 0.005), tuple(g0), 0.034, "WoodDark", verts=10))
+        # Steel leg: from the handle down to a foot, slightly splayed.
+        top = Vector(a) + (Vector(b) - Vector(a)) * 0.36
+        P.append(rod(c, "leg", tuple(top), (top.x - 0.02, s * 0.2, 0.02), 0.017, "Metal", verts=6))
+        P.append(box(c, "foot", (0.09, 0.05, 0.02), (top.x - 0.02, s * 0.2, 0.012), "Rubber", bevel=0.006))
+        # Brace from the front of the tub down to the fork.
+        P.append(rod(c, "brace", (0.24, s * 0.13, 0.4), (0.35, s * 0.07, 0.19), 0.012, "Metal", verts=6))
+        # Cleats holding the tub onto the handles.
+        P.append(box(c, "cleat", (0.05, 0.06, 0.03), (-0.13, s * 0.15, 0.33), "Metal", bevel=0.008))
+    P.append(rod(c, "stay", (top.x - 0.02, -0.2, 0.1), (top.x - 0.02, 0.2, 0.1), 0.012, "Metal", verts=6))
+    P.append(rod(c, "crossbar", (-0.2, -0.17, 0.32), (-0.2, 0.17, 0.32), 0.02, "Wood", verts=6))
+    P += tyre(c, "wheel", 0.165, 0.085, axle, 0.07, hub="Metal")
+    P.append(rod(c, "axle", (0.36, -0.075, 0.17), (0.36, 0.075, 0.17), 0.016, "Metal", verts=6))
     finish(c, P, "Wheelbarrow")
+    return c
+
+
+@builder("truck")
+def _truck():
+    """Our own farm pickup (8e), replacing the old boxy one. +X is forward, the bed at -X.
+    Same footprint as before: x -1.0..1.13, bed floor top at z 0.55 (the game stacks crates
+    there, bed centre (-0.5, 0, 0.55)), bed sides up to z 0.75. A rounded 1950s step-side:
+    swooping front wings with the headlamps on them, a cream roof, chrome grille and bumpers,
+    a wooden bed floor and rear wings outside the bed. "TruckBody" is the paintable colour."""
+    c = new_coll("truck")
+    P = []
+    B = "TruckBody"
+    # Chassis and running gear.
+    P.append(box(c, "frame", (1.95, 0.5, 0.12), (0.04, 0, 0.3), "Rubber", bevel=0.03))
+    for x in (0.7, -0.58):
+        for s in (-1, 1):
+            P += tyre(c, "tyre", 0.21, 0.15, (x, s * 0.4, 0.21), 0.11, hub="Cream")
+    # Front wings: half-round over the wheels, flowing back into the running boards.
+    for s in (-1, 1):
+        f = fender(c, 0.23, 0.2, (0.7, s * 0.4, 0.21), B)
+        P.append(f)
+        P.append(box(c, "wingtop", (0.34, 0.2, 0.1), (0.62, s * 0.4, 0.42), B, bevel=0.045, segs=3))
+        P.append(box(c, "board", (0.62, 0.17, 0.035), (0.13, s * 0.42, 0.25), "Rubber", bevel=0.012))
+        rf = fender(c, 0.23, 0.18, (-0.58, s * 0.47, 0.21), B)
+        P.append(rf)
+        # Headlamp in a chrome bucket on top of the wing.
+        P.append(cyl(c, "lampcup", 0.075, 0.06, 0.07, (0.86, s * 0.37, 0.5), "Chrome", verts=14, rot=(0, math.pi / 2, 0)))
+        P.append(ball(c, "lamp", 0.062, (0.895, s * 0.37, 0.5), "Light", sub=2, scale=(0.55, 1, 1)))
+        # Tail lights.
+        P.append(ball(c, "tail", 0.04, (-1.0, s * 0.39, 0.64), "TailLight", sub=1, scale=(0.6, 1, 1.3)))
+        # Mirror.
+        P.append(rod(c, "mirrorarm", (0.42, s * 0.33, 0.78), (0.42, s * 0.42, 0.84), 0.008, "Chrome", verts=4))
+        P.append(box(c, "mirror", (0.02, 0.06, 0.07), (0.42, s * 0.43, 0.86), "Chrome", bevel=0.01))
+    # Bonnet: a rounded hump between the wings.
+    P.append(box(c, "bonnet", (0.6, 0.56, 0.3), (0.78, 0, 0.57), B, bevel=0.11, segs=4))
+    P.append(box(c, "ridge", (0.56, 0.05, 0.03), (0.8, 0, 0.72), "Chrome", bevel=0.012))
+    P.append(box(c, "grille", (0.05, 0.36, 0.22), (1.08, 0, 0.52), "Chrome", bevel=0.03, segs=2))
+    for k in range(4):
+        P.append(box(c, "slat", (0.02, 0.3, 0.018), (1.105, 0, 0.45 + k * 0.045), "RoofDark"))
+    P.append(box(c, "bumper", (0.09, 0.9, 0.08), (1.13, 0, 0.3), "Chrome", bevel=0.035, segs=2))
+    P.append(box(c, "rbumper", (0.08, 0.86, 0.07), (-1.04, 0, 0.32), "Chrome", bevel=0.03, segs=2))
+    # Cab: a rounded box, cream roof on top, glass all round.
+    P.append(box(c, "cab", (0.52, 0.68, 0.44), (0.23, 0, 0.66), B, bevel=0.07, segs=3))
+    P.append(box(c, "cabupper", (0.44, 0.64, 0.24), (0.22, 0, 0.93), "Cream", bevel=0.06, segs=3))
+    P.append(box(c, "roof", (0.5, 0.68, 0.07), (0.21, 0, 1.03), "Cream", bevel=0.035, segs=3))
+    ws = box(c, "windscreen", (0.03, 0.54, 0.17), (0.445, 0, 0.93), "Glass", bevel=0.01)
+    ws.rotation_euler = (0, math.radians(-10), 0)
+    P.append(ws)
+    P.append(box(c, "backglass", (0.03, 0.4, 0.13), (-0.005, 0, 0.94), "Glass", bevel=0.01))
+    for s in (-1, 1):
+        P.append(box(c, "sideglass", (0.3, 0.03, 0.15), (0.22, s * 0.322, 0.93), "Glass", bevel=0.01))
+        P.append(box(c, "handle", (0.06, 0.02, 0.015), (0.1, s * 0.345, 0.74), "Chrome"))
+        P.append(box(c, "beltline", (0.5, 0.012, 0.02), (0.23, s * 0.342, 0.81), "Chrome"))
+    # Bed: wooden floor, body-coloured sides with a cream cap, a tailgate with a chrome latch.
+    P.append(box(c, "bedfloor", (1.0, 0.78, 0.06), (-0.5, 0, 0.52), "Wood", bevel=0.01))
+    for s in (-1, 1):
+        P.append(box(c, "bedside", (1.02, 0.05, 0.22), (-0.5, s * 0.41, 0.64), B, bevel=0.018))
+        P.append(box(c, "bedcap", (1.04, 0.07, 0.025), (-0.5, s * 0.41, 0.755), "Cream", bevel=0.01))
+        for x in (-0.98, -0.02):
+            P.append(box(c, "stakepocket", (0.04, 0.075, 0.06), (x, s * 0.41, 0.72), "RoofDark"))
+    P.append(box(c, "bedfront", (0.05, 0.86, 0.24), (-0.005, 0, 0.64), B, bevel=0.018))
+    P.append(box(c, "tailgate", (0.05, 0.86, 0.22), (-1.0, 0, 0.64), B, bevel=0.018))
+    P.append(box(c, "latch", (0.02, 0.12, 0.03), (-1.03, 0, 0.7), "Chrome"))
+    finish(c, P, "Truck")
     return c
 
 

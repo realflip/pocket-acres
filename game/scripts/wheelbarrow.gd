@@ -97,14 +97,23 @@ func _refresh_load() -> void:
 	var spots := 8
 	var n_hay := ceili(float(hay) / Game.barrow_capacity() * spots * 1.6)
 	var n_crate := ceili(float(other) / Game.barrow_capacity() * spots * 1.6)
+	if n_hay + n_crate > 0:
+		# Fill the tub up to near its rim, so the load sits on a heap and not on the floor.
+		var fill := MeshInstance3D.new()
+		var fb := BoxMesh.new()
+		fb.size = Vector3(0.44, 0.12, 0.36)
+		fill.mesh = fb
+		fill.material_override = _hay_mat if n_hay >= n_crate else _crate_mat
+		fill.position = Vector3(0.03, 0.48, 0.0)
+		_load.add_child(fill)
 	var i := 0
 	for k in mini(n_hay + n_crate, spots):
 		var m := MeshInstance3D.new()
 		var is_hay := k < n_hay
 		m.mesh = _hay_mesh if is_hay else _crate_mesh
 		m.material_override = _hay_mat if is_hay else _crate_mat
-		# 4 x 2 grid in the tray (tray centre at local (0, 0.3), top ~0.39)
-		m.position = Vector3(-0.15 + (i % 4) * 0.1, 0.42 + (i / 4) * 0.06, -0.07 + ((i / 2) % 2) * 0.14)
+		# 4 x 2 grid heaped on top of the fill (8e tub: floor ~0.36, rim 0.56)
+		m.position = Vector3(-0.13 + (i % 4) * 0.085, 0.53 + (i / 4) * 0.07, -0.07 + ((i / 2) % 2) * 0.14)
 		m.rotation.y = 0.3 * (i % 3)
 		_load.add_child(m)
 		i += 1
