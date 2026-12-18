@@ -583,7 +583,9 @@ func _refresh_ui() -> void:
 		_land_crop_btn.visible = crop_ok
 		if crop_ok:
 			var cp: int = Game.parcel_crop_price(pc)
-			_land_text.text = "%d × %d  ·  with its %s: %s coins\nor bare land (the crop is lost): %s coins" % [pc.rect.size.x, pc.rect.size.y, Game.parcel_crop(pc), world._fmt(cp), world._fmt(pc.price)]
+			# build-8g+: say what the crop is worth, so you can tell if it pays (Marlon's sticky).
+			var crop_nm: String = Game.item_name(Game.CROPS[Game.parcel_crop(pc)].item).to_lower()
+			_land_text.text = "%d × %d  ·  with its %s: %s coins\n%d %s to harvest%s, sells for about %s\nor bare land (the crop is lost): %s coins" % [pc.rect.size.x, pc.rect.size.y, Game.parcel_crop(pc), world._fmt(cp), Game.parcel_crop_count(pc), crop_nm, " (ripe now)" if Game.season() == "autumn" else " (half grown)", world._fmt(Game.parcel_crop_value(pc)), world._fmt(pc.price)]
 			_land_crop_btn.text = "With crop"
 			_land_crop_btn.disabled = Game.coins < cp
 			_land_buy_btn.text = "Bare land"

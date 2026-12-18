@@ -2581,6 +2581,16 @@ func parcel_crop_on_sale() -> bool:
 	return season() in ["summer", "autumn"]
 
 
+## build-8g+: how many crops you'd harvest from a parcel bought with its crop (one per tile).
+func parcel_crop_count(pc: Dictionary) -> int:
+	return (pc.rect as Rect2i).get_area() * 4
+
+
+## What that harvest would sell for at today's base price.
+func parcel_crop_value(pc: Dictionary) -> int:
+	return parcel_crop_count(pc) * int(ITEMS[CROPS[parcel_crop(pc)].item].sell)
+
+
 ## The price of a parcel with its crop: the land, plus a share of what the crop would sell for.
 func parcel_crop_price(pc: Dictionary) -> int:
 	var tiles: int = (pc.rect as Rect2i).get_area() * 4
