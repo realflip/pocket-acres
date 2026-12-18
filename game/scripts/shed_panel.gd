@@ -161,8 +161,9 @@ func _refresh() -> void:
 	if lvl - 1 < Game.SHED_UPGRADES.size():
 		var cost: Dictionary = Game.SHED_UPGRADES[lvl - 1]
 		_upgrade_btn.visible = true
-		_upgrade_btn.text = "Upgrade to %d  (%s)" % [Game.SHED_CAPS[lvl], Game.cost_text(cost)]
-		_upgrade_btn.disabled = Game.missing_text(cost) != "" or needs_repair
+		_upgrade_btn.text = "Upgrade to %d  (%s)" % [Game.SHED_CAPS[lvl], Game.upgrade_cost_text(shed, cost)]
+		# build-8f: drop off part of the materials now, the rest later.
+		_upgrade_btn.disabled = not Game.upgrade_ready(shed, cost) or needs_repair
 	else:
 		_upgrade_btn.text = "Fully upgraded"
 		_upgrade_btn.disabled = true

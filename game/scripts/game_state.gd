@@ -9,6 +9,8 @@ signal cargo_changed
 signal energy_changed(value: int, max_value: int)
 signal coins_changed(value: int)
 signal hotbar_changed(slot: int)
+## build-8f: the selected seed slot was clicked again: show its seed picker.
+signal seed_picker(slot: int)
 signal chores_changed
 signal toast(text: String, icon: String)
 signal sleep_requested(passed_out: bool)
@@ -1901,8 +1903,8 @@ func market_open_reason() -> String:
 # ---------- hotbar ----------
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
-	return TOOLS + hotbar_seeds() + PLACEABLES.filter(func(id): return count(id) > 0) \
-		+ MEALS.keys().filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else [])
+	return TOOLS + hotbar_seed_slots() + PLACEABLES.filter(func(id): return count(id) > 0) \
+		+ MEALS.keys().filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else ["shovel"])
 
 
 func buy_kitchen() -> bool:
@@ -1969,6 +1971,61 @@ func hotbar_seeds() -> Array:
 	return out
 
 
+# ---------- build-8f: seed groups ----------
+## The hotbar shows one slot per seed group (garden seeds, big-field seeds) holding the seed
+## you last picked; clicking the selected slot again opens a picker, pressing its key again
+## cycles. The groups follow the two kinds of field (7j).
+const SEED_GROUPS := ["garden", "field"]
+var seed_pick := {"garden": "", "field": ""}
+
+
+static func seed_group(id: String) -> String:
+	return "field" if ITEMS.get(id, {}).get("plants", "") in FIELD_CROPS else "garden"
+
+
+## The seeds that live in a group's slot (in season, or any you own with a greenhouse).
+func seed_group_items(g: String) -> Array:
+	return hotbar_seeds().filter(func(id): return seed_group(id) == g)
+
+
+func hotbar_seed_slots() -> Array:
+	var out := []
+	for g in SEED_GROUPS:
+		var items := seed_group_items(g)
+		if items.is_empty():
+			continue
+		var pick: String = seed_pick.get(g, "")
+		if not pick in items:
+			pick = items[0]
+			for id in items:
+				if count(id) > 0:
+					pick = id
+					break
+		out.append(pick)
+	return out
+
+
+## Put this seed in its group's slot and take it in hand.
+func pick_seed(id: String) -> void:
+	seed_pick[seed_group(id)] = id
+	selected_slot = hotbar().find(id)
+	hotbar_changed.emit(selected_slot)
+
+
+## Select any item, seeds included (a seed first goes into its group's slot).
+func select_item(id: String) -> void:
+	if ITEMS.get(id, {}).has("plants"):
+		pick_seed(id)
+	else:
+		select_slot(hotbar().find(id))
+
+
+## The next seed in the slot's group (for pressing its key again).
+func cycle_seed(slot: int) -> void:
+	var items := seed_group_items(seed_group(hotbar()[slot]))
+	pick_seed(items[(items.find(hotbar()[slot]) + 1) % items.size()])
+
+
 ## The item in your hand ("" when nothing is selected: clicks then just walk and harvest).
 func selected_item() -> String:
 	var hb := hotbar()
@@ -1978,7 +2035,15 @@ func selected_item() -> String:
 
 
 ## Pick a slot, or put it away if it's already in your hand.
-func toggle_slot(i: int) -> void:
+func toggle_slot(i: int, from_key := false) -> void:
+	# build-8f: a seed slot with more than one seed in its group picks instead of putting away.
+	if i == selected_slot and i < hotbar().size() and ITEMS.get(hotbar()[i], {}).has("plants") \
+			and seed_group_items(seed_group(hotbar()[i])).size() > 1:
+		if from_key:
+			cycle_seed(i)
+		else:
+			seed_picker.emit(i)
+		return
 	if i == selected_slot:
 		selected_slot = -1
 		hotbar_changed.emit(selected_slot)
@@ -2784,6 +2849,31 @@ func site_drop_off(store: Dictionary, cost: Dictionary) -> Dictionary:
 	if site_missing(store, cost).is_empty():
 		store["stocked"] = true
 	return dropped
+
+
+## build-8f: shed / coop / barn upgrades take materials bit by bit, like building sites.
+## The materials dropped off so far live in the building's piece under "up_site".
+static func upgrade_left(owner: Dictionary, cost: Dictionary) -> Dictionary:
+	return site_missing(owner.get("up_site", {}), cost)
+
+
+## True when pressing Upgrade does something: it's all there, or you have some of what's missing.
+func upgrade_ready(owner: Dictionary, cost: Dictionary) -> bool:
+	var left := upgrade_left(owner, cost)
+	if left.is_empty():
+		return true
+	for id in left:
+		if material_count(id) > 0:
+			return true
+	return false
+
+
+## "80 lumber, 30 stone" or "50 lumber still needed (30 dropped off)".
+func upgrade_cost_text(owner: Dictionary, cost: Dictionary) -> String:
+	var left := upgrade_left(owner, cost)
+	if owner.get("up_site", {}).get("delivered", {}).is_empty():
+		return cost_text(cost)
+	return "%s still needed" % cost_text(left) if not left.is_empty() else "all there"
 
 
 ## How many building sessions the materials brought so far cover (each session uses its share).

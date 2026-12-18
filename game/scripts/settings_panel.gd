@@ -72,7 +72,7 @@ func _ready() -> void:
 	gh.add_theme_constant_override("separation", 6)
 	gr.add_child(gh)
 	_speed_buttons(gh)
-	var cbr := _row(right, "field", "Crop progress bars")
+	var cbr := _row(right, "field", "Field progress bubbles")
 	var cb := UiKit.button("On" if Settings.crop_bars else "Off", "tan", 19)
 	cb.custom_minimum_size = Vector2(96, 46)
 	cb.pressed.connect(func():

@@ -258,14 +258,16 @@ func action_for(t: Vector2i, item: String) -> String:
 		return "harvest" if item != "harvester" or Game.hopper_used() < Game.HOPPER_CAP else ""
 	if item == "harvester":
 		return ""
-	if d.crop == "withered" and item in ["hoe", "sickle"]:
+	# build-8f: the sickle only harvests. Dead plants go with the shovel or the hoe; the shovel
+	# also digs up growing plants you don't want (on purpose, never by a harvest drag).
+	if d.crop == "withered" and item in ["hoe", "shovel"]:
 		return "clear"
 	match item:
 		"hoe":
 			return "till" if not d.tilled else ""
 		"can":
 			return "water" if d.tilled and not d.watered else ""
-		"sickle":
+		"shovel":
 			return "clear" if d.crop != "" else ""
 	if Game.ITEMS.get(item, {}).has("plants"):
 		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and (in_greenhouse(t) or Game.in_season(Game.ITEMS[item].plants)) \
@@ -432,6 +434,7 @@ func morning_update(new_season: bool) -> Dictionary:
 
 # ---------- visuals ----------
 func _refresh(t: Vector2i) -> void:
+	_bubbles_dirty = true
 	var d: Dictionary = tiles[t]
 	if d.node:
 		d.node.queue_free()
@@ -483,6 +486,14 @@ func _refresh(t: Vector2i) -> void:
 			_tint(model, info.tint)
 		if info.has("fruit") and d.age >= Game.crop_days(d.crop):
 			_add_fruit(model, info.fruit, hash(t))
+	if d.crop == "withered":
+		# build-8f: plainly dead: grey-brown, squashed flat and flopped over, no swaying.
+		model.scale *= Vector3(1.15, 0.45, 1.15)
+		model.rotation.x = 0.45 if hash(t) % 2 == 0 else -0.45
+		_tint(model, Color("6e6356"))
+		root.add_child(model)
+		d["model"] = model
+		return
 	var dry := int(d.get("dry", 0))
 	if dry > 0 and d.crop != "withered" and d.age > 0:
 		# Wilting: droops, and goes straw-coloured on its last day.
@@ -492,33 +503,140 @@ func _refresh(t: Vector2i) -> void:
 	root.add_child(model)
 	model.add_to_group("sway_crop")
 	d["model"] = model
-	# How far along it is: a little bar over the plant (orange: needs water today; red: wilting).
-	if Settings.crop_bars and d.crop != "withered" and not is_ripe(t):
-		var bar := Sprite3D.new()
-		var days := Game.crop_days(d.crop)
-		var step := clampi(int(round(10.0 * d.age / maxf(1.0, days))), 0, 10)
-		var state := "ok" if d.watered else ("dry" if dry > 0 else "thirsty")
-		bar.texture = _bar_texture(step, state)
-		bar.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		bar.pixel_size = 0.008
-		bar.no_depth_test = false
-		bar.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		bar.position.y = 0.62
-		bar.name = "Progress"
-		root.add_child(bar)
+	# build-8f: no bar per plant any more; each field gets one calm bubble (see _rebuild_bubbles).
 
 
 static var _bars := {}
 var _bars_shown := true
 
 
-## The progress-bar setting changed: redraw the crops.
+## The crop-label setting changed: redraw the field bubbles.
 func _on_settings() -> void:
 	if Settings.crop_bars == _bars_shown:
 		return
 	_bars_shown = Settings.crop_bars
+	_bubbles_dirty = true
+
+
+# ---------- field bubbles (build-8f, Marlon's option C) ----------
+## One bubble per field, shown only while the farmer is near it: the crop's icon and
+## "2/4" (days grown / days to ripe), orange when it needs water today, a green bobbing
+## "Ready" when something is ripe, red "Dead" when only dead plants are left. Walk right up
+## and the full text shows (WorldBubble).
+const BUBBLE_NEAR := 2.6 # metres from the field's edge
+var _bubbles_dirty := true
+var _bubbles: Node3D
+var _bubble_check := 0.0
+var field_bubbles := {} # field index (-1 = greenhouse) -> WorldBubble, for tests
+
+
+func _process(delta: float) -> void:
+	if _bubbles_dirty:
+		_bubbles_dirty = false
+		_rebuild_bubbles()
+	_bubble_check -= delta
+	if _bubble_check > 0.0 or field_bubbles.is_empty():
+		return
+	_bubble_check = 0.2
+	var sc := get_tree().current_scene
+	var p: Node3D = sc.get("player") if sc and "player" in sc else null
+	for k in field_bubbles:
+		var b: WorldBubble = field_bubbles[k]
+		b.visible = p != null and is_instance_valid(p) and _dist_to_field(k, p.global_position) < BUBBLE_NEAR
+
+
+func _dist_to_field(k: int, at: Vector3) -> float:
+	var g := _region(k)
+	var o: Vector3 = g[0]
+	var dx := maxf(maxf(o.x - at.x, 0.0), at.x - (o.x + g[1] * TILE))
+	var dz := maxf(maxf(o.z - at.z, 0.0), at.z - (o.z + g[2] * TILE))
+	return Vector2(dx, dz).length()
+
+
+## What field k looks like: {"ripe", "grow", "thirsty", "dead", "crop", "age", "days", "ripe_crop"}.
+func field_summary(k: int) -> Dictionary:
+	var out := {"ripe": 0, "grow": 0, "thirsty": 0, "dead": 0, "crop": "", "age": 0, "days": 0, "ripe_crop": ""}
+	var counts := {}
+	var ripe_counts := {}
 	for t in tiles:
-		_refresh(t)
+		if field_of(t) != k:
+			continue
+		var d: Dictionary = tiles[t]
+		if d.crop == "":
+			continue
+		if d.crop == "withered":
+			out.dead += 1
+		elif is_ripe(t):
+			out.ripe += 1
+			ripe_counts[d.crop] = int(ripe_counts.get(d.crop, 0)) + 1
+		else:
+			out.grow += 1
+			counts[d.crop] = int(counts.get(d.crop, 0)) + 1
+			if not d.watered:
+				out.thirsty += 1
+	for c in counts:
+		if out.crop == "" or counts[c] > counts[out.crop]:
+			out.crop = c
+	for c in ripe_counts:
+		if out.ripe_crop == "" or ripe_counts[c] > ripe_counts[out.ripe_crop]:
+			out.ripe_crop = c
+	if out.crop != "":
+		out.days = Game.crop_days(out.crop)
+		for t in tiles:
+			if field_of(t) == k and tiles[t].crop == out.crop and not is_ripe(t):
+				out.age = maxi(out.age, int(tiles[t].age))
+	return out
+
+
+func _rebuild_bubbles() -> void:
+	if _bubbles == null:
+		_bubbles = Node3D.new()
+		_bubbles.name = "FieldBubbles"
+		add_child(_bubbles)
+	for c in _bubbles.get_children():
+		c.queue_free()
+	field_bubbles.clear()
+	if not Settings.crop_bars:
+		return
+	var ks: Array = range(field_count())
+	if gh_cols > 0:
+		ks.append(-1)
+	for k in ks:
+		var f := field_summary(k)
+		if f.ripe + f.grow + f.dead == 0:
+			continue
+		var icon := ""
+		var short := ""
+		var tone := "plain"
+		var lines := PackedStringArray()
+		if f.ripe > 0:
+			icon = Game.CROPS[f.ripe_crop].item
+			short = "Ready"
+			tone = "ready"
+			lines.append("%d %s ready to harvest" % [f.ripe, Game.item_name(icon).to_lower()])
+		if f.grow > 0:
+			var nm := Game.item_name(Game.CROPS[f.crop].item)
+			lines.append("%s: day %d of %d" % [nm, f.age, f.days])
+			if f.thirsty > 0:
+				lines.append("%d need%s water today" % [f.thirsty, "s" if f.thirsty == 1 else ""])
+			if icon == "":
+				icon = Game.CROPS[f.crop].item
+				short = "%d/%d" % [f.age, f.days]
+				tone = "warn" if f.thirsty > 0 else "plain"
+		if f.dead > 0:
+			lines.append("%d dead: dig up with the shovel or hoe" % f.dead)
+			if icon == "":
+				icon = "shovel"
+				short = "Dead"
+				tone = "alert"
+		var b := WorldBubble.make(icon, short, tone, "\n".join(lines), tone == "ready")
+		var g := _region(k)
+		var o: Vector3 = g[0]
+		b.position = o + Vector3(g[1] * TILE * 0.5, 0.75 if kind_at(Vector2i(g[3], 0)) == "big" else 0.6, g[2] * TILE * 0.5)
+		b.visible = false
+		_bubbles.add_child(b)
+		field_bubbles[k] = b
+		_bubble_check = 0.0
 
 
 static func _bar_texture(step: int, state: String) -> Texture2D:

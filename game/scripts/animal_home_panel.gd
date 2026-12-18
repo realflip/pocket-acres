@@ -79,8 +79,9 @@ func _ready() -> void:
 	var ub: Button
 	if int(piece.get("level", 1)) < levels.size():
 		var ucost: Dictionary = Game.ROOM_UPGRADES[piece.kind]
-		ub = UiKit.button("Upgrade: room for %d  (%s)" % [levels[int(piece.get("level", 1))], Game.cost_text(ucost)], "green", 20, "upgrade")
-		ub.disabled = Game.missing_text(ucost) != "" or piece.get("repair", false)
+		ub = UiKit.button("Upgrade: room for %d  (%s)" % [levels[int(piece.get("level", 1))], Game.upgrade_cost_text(piece, ucost)], "green", 20, "upgrade")
+		# build-8f: you can drop off part of the materials now and the rest later.
+		ub.disabled = not Game.upgrade_ready(piece, ucost) or piece.get("repair", false)
 		ub.pressed.connect(func(): upgrade_requested.emit())
 		notes.append("Upgrading takes an hour of work and %d energy" % Game.BUILD_ENERGY)
 	else:

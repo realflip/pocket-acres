@@ -76,6 +76,8 @@ func _ready() -> void:
 	Game.coins_changed.connect(func(_v): _update_coins())
 	Game.inventory_changed.connect(_update_hotbar)
 	Game.hotbar_changed.connect(func(_s): _update_hotbar())
+	Game.hotbar_changed.connect(func(_s): close_seed_picker())
+	Game.seed_picker.connect(open_seed_picker)
 	Game.toast.connect(show_toast)
 	Game.cargo_changed.connect(_update_basket)
 	Game.inventory_changed.connect(_update_basket)
@@ -431,6 +433,11 @@ func _rebuild_slots() -> void:
 		var key := _label(str(i + 1), 15, Color("b38a63"))
 		key.position = Vector2(7, 1)
 		inner.add_child(key)
+		# build-8f: a seed group slot with more seeds in it: a little "more" mark.
+		if Game.ITEMS.get(_slot_ids[i], {}).has("plants") and Game.seed_group_items(Game.seed_group(_slot_ids[i])).size() > 1:
+			var more := _label("\u25b4", 18, BROWN)
+			more.position = Vector2(64, -2)
+			inner.add_child(more)
 		var cnt := _label("", 20)
 		cnt.add_theme_color_override("font_outline_color", CREAM)
 		cnt.add_theme_constant_override("outline_size", 6)
@@ -440,6 +447,61 @@ func _rebuild_slots() -> void:
 		inner.add_child(cnt)
 		slots.append(slot)
 		slot_counts.append(cnt)
+
+
+# ---------- build-8f: seed picker ----------
+var seed_picker_panel: Control = null
+var seed_picker_buttons := {} # seed id (or "put_away") -> Button, for tests
+
+
+## Click the selected seed slot again: the seeds of its group in a row above it.
+func open_seed_picker(i: int) -> void:
+	close_seed_picker()
+	if i < 0 or i >= slots.size():
+		return
+	var cur: String = Game.hotbar()[i]
+	var p := _panel(16)
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
+	var title := _label("Garden seeds" if Game.seed_group(cur) == "garden" else "Big field seeds", 18, BROWN)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(title)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 8)
+	v.add_child(h)
+	for id in Game.seed_group_items(Game.seed_group(cur)):
+		var b := UiKit.button("%d" % Game.count(id), "green" if id == cur else "tan", 18, Game.item_icon(id))
+		b.tooltip_text = Game.item_name(id)
+		b.custom_minimum_size = Vector2(88, 56)
+		var sid: String = id
+		b.pressed.connect(func():
+			Sfx.play("select", -4.0)
+			Game.pick_seed(sid))
+		h.add_child(b)
+		seed_picker_buttons[id] = b
+	var x := UiKit.button("\u2715", "tan", 18)
+	x.tooltip_text = "Put away"
+	x.custom_minimum_size = Vector2(56, 56)
+	x.pressed.connect(func(): Game.put_away())
+	h.add_child(x)
+	seed_picker_buttons["put_away"] = x
+	_root.add_child(p)
+	seed_picker_panel = p
+	await get_tree().process_frame
+	if seed_picker_panel != p or not is_instance_valid(p):
+		return
+	var slot: Control = slots[i]
+	p.global_position = Vector2(slot.global_position.x + slot.size.x * 0.5 - p.size.x * 0.5, slot.global_position.y - p.size.y - 18)
+	p.global_position.x = clampf(p.global_position.x, 8.0, get_viewport().get_visible_rect().size.x - p.size.x - 8.0)
+
+
+func close_seed_picker() -> void:
+	if seed_picker_panel and is_instance_valid(seed_picker_panel):
+		seed_picker_panel.queue_free()
+	seed_picker_panel = null
+	seed_picker_buttons.clear()
 
 
 func _build_prompt(root: Control) -> void:

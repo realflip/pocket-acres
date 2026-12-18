@@ -703,7 +703,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	else:
 		for i in Game.hotbar().size():
 			if InputMap.has_action("slot_%d" % (i + 1)) and event.is_action_pressed("slot_%d" % (i + 1)):
-				Game.toggle_slot(i)
+				Game.toggle_slot(i, true)
 
 
 func _on_left_press(shift: bool) -> void:
@@ -803,6 +803,9 @@ func _on_select_release() -> void:
 			why = plot.plant_refusal(t, item)
 			if why != "":
 				break
+		# A single crop tile: say what's going on with it (dead, not ripe yet...).
+		if why == "" and _sel_a == _sel_b:
+			why = crop_status(_sel_a)
 		Game.toast.emit(why if why != "" else "Nothing to do there with the " + Game.item_name(item), item)
 	start_jobs(tiles, item)
 
@@ -1003,7 +1006,7 @@ func _tile_motion(act: String, item: String) -> String:
 		"harvest":
 			return "harvest"
 		"clear":
-			return "sickle" if item == "sickle" else "hoe"
+			return "shovel" if item == "shovel" else "hoe"
 	return "reach"
 
 
@@ -1130,8 +1133,10 @@ func _show_cursor(t: Vector2i, ok: bool) -> void:
 ## "Turnip · ready in 2 days (needs water)" for a growing crop, "" otherwise.
 func crop_status(t: Vector2i) -> String:
 	var d: Dictionary = plot.tiles.get(t, {})
-	if d.is_empty() or d.crop == "" or d.crop == "withered":
+	if d.is_empty() or d.crop == "":
 		return ""
+	if d.crop == "withered":
+		return "Dead plant: dig it up with the shovel (%s) or the hoe" % _slot_key("shovel")
 	var nm: String = Game.item_name(Game.CROPS[d.crop].item)
 	if plot.is_ripe(t):
 		return nm + " · ready to harvest"
@@ -1150,7 +1155,7 @@ func _prompt_text(act: String, item: String) -> String:
 		"till": return "Till soil"
 		"water": return "Water"
 		"plant": return "Plant " + Game.item_name(item).replace(" Seeds", "").to_lower()
-		"clear": return "Clear plant"
+		"clear": return "Dig up plant" if item == "shovel" else "Clear dead plant"
 		"place": return "Place " + Game.item_name(item).to_lower()
 		"pickup": return "Pick up sprinkler"
 	return ""
@@ -1929,7 +1934,7 @@ func sleep(passed_out: bool) -> void:
 				if Game.is_blank() and Game.year() == 1 and Game.done_piece("greenhouse").is_empty():
 					Game.toast.emit("New in Build mode: the greenhouse. Anything grows inside, even in winter", "greenhouse")
 		if morning.withered > 0:
-			Game.toast.emit("%d crop%s withered: they can't grow in %s. Clear them with the sickle" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
+			Game.toast.emit("%d crop%s withered: they can't grow in %s. Dig them up with the shovel or the hoe" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
 	for id in posted:
 		var rq: Dictionary = Game.villager(id).request
 		hud.show_postcard("A note from %s" % Game.VILLAGERS[id].name, "Could you bring me %s? It's pinned on your mailbox." % Game.count_text(rq.item, int(rq.n)), rq.item)
@@ -2780,22 +2785,38 @@ func upgrade_shed() -> void:
 	if lvl - 1 >= Game.SHED_UPGRADES.size():
 		return
 	var cost: Dictionary = Game.SHED_UPGRADES[lvl - 1]
-	var miss := Game.missing_text(cost)
-	if miss != "":
-		Game.toast.emit("The upgrade needs %s more" % miss, "lumber")
+	var p := Game.done_piece("shed")
+	if not _upgrade_stock(p, cost, "shed"):
 		return
 	if not Game.use_energy(Game.BUILD_ENERGY):
 		Game.toast.emit("Too tired to build. Time for bed?", "bed")
 		return
-	Game.spend_cost(cost)
-	var p := Game.done_piece("shed")
 	await _hammer_at(world.piece_center(p), 3)
 	Game.advance_minutes(Game.BUILD_MINUTES)
+	p.erase("up_site")
 	Game.shed_level += 1
 	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 22)
 	Sfx.play("chores_done", -2.0)
 	Game.toast.emit("Shed upgraded: it holds %d now" % Game.shed_capacity(), "shed")
 	save_game()
+
+
+## build-8f: drop off what you have toward an upgrade. True once it's all there.
+func _upgrade_stock(owner: Dictionary, cost: Dictionary, nm: String) -> bool:
+	if not owner.has("up_site"):
+		owner["up_site"] = {"delivered": {}, "stocked": false}
+	var site: Dictionary = owner.up_site
+	var dropped := Game.site_drop_off(site, cost)
+	var left := Game.site_missing(site, cost)
+	if left.is_empty():
+		return true
+	Sfx.play("error", -6.0)
+	if dropped.is_empty():
+		Game.toast.emit("The %s upgrade needs %s more" % [nm, Game.cost_text(left)], "lumber")
+	else:
+		Game.toast.emit("Dropped off %s for the %s upgrade. Still needs %s" % [Game.cost_text(dropped), nm, Game.cost_text(left)], "lumber")
+	save_game()
+	return false
 
 
 func repair_piece(p: Dictionary) -> void:
@@ -2912,16 +2933,14 @@ func grow_home(p: Dictionary) -> void:
 	if int(p.get("level", 1)) >= levels.size():
 		return
 	var cost: Dictionary = Game.ROOM_UPGRADES[p.kind]
-	var miss := Game.missing_text(cost)
-	if miss != "":
-		Game.toast.emit("That needs %s more" % miss, "lumber")
+	if not _upgrade_stock(p, cost, str(Game.PIECES[p.kind].name).to_lower()):
 		return
 	if not Game.use_energy(Game.BUILD_ENERGY):
 		Game.toast.emit("Too tired to build. Time for bed?", "bed")
 		return
-	Game.spend_cost(cost)
 	await _hammer_at(world.piece_center(p), 3)
 	Game.advance_minutes(Game.BUILD_MINUTES)
+	p.erase("up_site")
 	p.level = int(p.get("level", 1)) + 1
 	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 22)
 	Sfx.play("chores_done", -2.0)

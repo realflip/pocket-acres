@@ -9,7 +9,9 @@ var _meter: ProgressBar
 var _meter_label: Label
 var _drive_btn: Button
 var _reason: Label
-var buttons := {} # for autotest: "load_all:<id>", "drive", "close"
+var buttons := {} # for autotest: "minus:<id>", "plus:<id>", "all:<id>", "load:<id>", "unload:<id>", "drive", "close"
+## How many to move per item (0 = all). Kept while the window is open.
+var amounts := {}
 
 
 func _ready() -> void:
@@ -88,22 +90,41 @@ func _refresh() -> void:
 		row.add_child(_spacer(100, UiKit.label(str(have), 26)))
 		row.add_child(_spacer(80, UiKit.label(str(loaded), 26)))
 		var cant_load := have == 0 or Game.cargo_free() == 0
-		for n in [1, 5, 0]: # 0 = all
-			var b := UiKit.button("Load all" if n == 0 else "Load %d" % n, "green" if n == 0 else "tan", 17)
-			b.disabled = cant_load
-			var k: int = n
-			b.pressed.connect(func(): _load(id, k))
-			buttons[("load_all:" if n == 0 else "load%d:" % n) + id] = b
-			row.add_child(b)
-		for n in [1, 5, 0]:
-			var b := UiKit.button("Unload all" if n == 0 else "Unload %d" % n, "tan", 17)
-			b.disabled = loaded == 0
-			var k: int = n
-			b.pressed.connect(func(): Game.unload_cargo(id, Game.cargo_count(id) if k == 0 else k))
-			buttons[("unload_all:" if n == 0 else "unload%d:" % n) + id] = b
-			if n == 0:
-				buttons["unload:" + id] = b # older autotest name
-			row.add_child(b)
+		# One amount picker (- n + All), then Load and Unload (8f: was six buttons a row).
+		var amt: int = amounts.get(id, 0)
+		var minus := UiKit.button("−", "tan", 20)
+		minus.custom_minimum_size.x = 44
+		minus.pressed.connect(func(): _step(id, -1))
+		row.add_child(minus)
+		var amt_l := UiKit.label("All" if amt == 0 else str(amt), 24)
+		amt_l.custom_minimum_size.x = 56
+		amt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		row.add_child(amt_l)
+		var plus := UiKit.button("+", "tan", 20)
+		plus.custom_minimum_size.x = 44
+		plus.pressed.connect(func(): _step(id, 1))
+		row.add_child(plus)
+		var all := UiKit.button("All", "gold" if amt == 0 else "tan", 17)
+		all.pressed.connect(func(): set_amount(id, 0))
+		row.add_child(all)
+		var gap := Control.new()
+		gap.custom_minimum_size.x = 18
+		row.add_child(gap)
+		var lb := UiKit.button("Load", "green", 20)
+		lb.disabled = cant_load
+		lb.pressed.connect(func(): _load(id, int(amounts.get(id, 0))))
+		row.add_child(lb)
+		var ub := UiKit.button("Unload", "tan", 20)
+		ub.disabled = loaded == 0
+		ub.pressed.connect(func():
+			var n := int(amounts.get(id, 0))
+			Game.unload_cargo(id, Game.cargo_count(id) if n == 0 else mini(n, Game.cargo_count(id))))
+		row.add_child(ub)
+		buttons["minus:" + id] = minus
+		buttons["plus:" + id] = plus
+		buttons["all:" + id] = all
+		buttons["load:" + id] = lb
+		buttons["unload:" + id] = ub
 		_rows.add_child(row)
 	if not any:
 		var l := UiKit.label("Nothing to load yet. Harvest some crops first!", 22, UiKit.MUTED, false)
@@ -116,6 +137,21 @@ func _refresh() -> void:
 	_drive_btn.disabled = why != ""
 	var carry := "%s %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity()]
 	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\n" + carry + ("" if Game.barrow.held else "  ·  By hand: one heavy thing (hay, pumpkin) at a time")
+
+
+## The amount picker: "+" from All starts at 1; 1, 5, 10, 15...; "-" below 1 goes back to All.
+func _step(id: String, dir: int) -> void:
+	var n: int = amounts.get(id, 0)
+	if dir > 0:
+		n = 1 if n == 0 else (5 if n == 1 else n + 5)
+	else:
+		n = 0 if n <= 1 else (1 if n <= 5 else n - 5)
+	set_amount(id, n)
+
+
+func set_amount(id: String, n: int) -> void:
+	amounts[id] = maxi(0, n)
+	_refresh()
 
 
 func _load(id: String, n: int) -> void:

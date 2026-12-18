@@ -149,7 +149,7 @@ func _run() -> void:
 	await _click_world(main.truck.position + Vector3(-0.3, 0, 0))
 	await _wait_modal()
 	await _frames(5)
-	main.hud.modal.buttons["load_all:hay"].pressed.emit()
+	main.hud.modal.buttons["load:hay"].pressed.emit() # amount starts at All
 	await _frames(5)
 	main.hud.modal.buttons["close"].pressed.emit()
 	await _frames(5)
@@ -1135,6 +1135,7 @@ func _run_build() -> void:
 	await _test_playtest_fixes(b)
 	await _test_playtest2(b)
 	await _test_inbox_7i(b)
+	await _test_inbox_8f(b)
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -1272,7 +1273,7 @@ func _run_seasons() -> void:
 	await _frames(60)
 	_log("day29: %s tile0=%s tile1=%s hotbar=%s shop=%s" % [Game.date_text(), main.plot.tiles[Vector2i(0, 0)].crop, main.plot.tiles[Vector2i(0, 1)].crop, Game.hotbar(), Game.shop_items()])
 	_log("plant carrot in summer: '%s'  plant tomato: '%s'" % [main.plot.action_for(Vector2i(0, 2), "seed_carrot"), "ok"])
-	_log("clear withered with sickle: '%s'" % main.plot.action_for(Vector2i(0, 0), "sickle"))
+	_log("8f clear withered: sickle='%s' shovel='%s' hoe='%s'" % [main.plot.action_for(Vector2i(0, 0), "sickle"), main.plot.action_for(Vector2i(0, 0), "shovel"), main.plot.action_for(Vector2i(0, 0), "hoe")])
 	# A summer field
 	var summer := ["tomato", "corn", "melon", "wheat"]
 	for c in 4:
@@ -1752,7 +1753,7 @@ func _test_tractor() -> void:
 		var sc: String = "wheat" if kind0 != "" else "turnip"
 		if att == "seeder":
 			Game.add_item("seed_" + sc, 30)
-			Game.select_slot(Game.hotbar().find("seed_" + sc))
+			Game.select_item("seed_" + sc)
 		if att == "harvester":
 			for tt in main.plot.tiles:
 				var d: Dictionary = main.plot.tiles[tt]
@@ -2253,7 +2254,9 @@ func _test_playtest_fixes(b) -> void:
 	d.watered = true
 	d["dry"] = 0
 	main.plot._refresh(tt)
-	_log("bar on a growing crop: %s; status '%s'" % [d.node.get_node_or_null("Progress") != null, main.crop_status(tt)])
+	await _frames(2)
+	var fb: WorldBubble = main.plot.field_bubbles.get(main.plot.field_of(tt))
+	_log("8f field bubble on a growing crop: %s short='%s' tone=%s; no bar=%s; status '%s'" % [fb != null, fb.text if fb else "", fb.tone if fb else "", d.node.get_node_or_null("Progress") == null, main.crop_status(tt)])
 	var died := []
 	for k in 3:
 		d.watered = false
@@ -2275,8 +2278,16 @@ func _test_playtest_fixes(b) -> void:
 		dd["dry"] = 1 if k % 3 == 2 else 0
 		main.plot._refresh(row[k])
 	_focus(main.plot.tile_center(tt), 3.0)
-	await _frames(25)
+	await _frames(3)
+	# The farmer is elsewhere: show the bubbles anyway for the shot, and walk-up logic after.
+	for k in main.plot.field_bubbles:
+		main.plot.field_bubbles[k].visible = true
+	main.plot._bubble_check = 999.0
+	await _frames(22)
+	fb = main.plot.field_bubbles.get(main.plot.field_of(tt))
+	_log("8f field bubble after the dry nights: short='%s' tone=%s detail='%s'" % [fb.text if fb else "", fb.tone if fb else "", fb.detail.replace("\n", " | ") if fb else ""])
 	await _shot("b47_crop_bars")
+	main.plot._bubble_check = 0.0
 	main.camera.target = main.player
 	# 4. Game speed setting.
 	Settings.set_value("game_speed", 2.0)
@@ -3154,6 +3165,105 @@ func _yes() -> void:
 
 ## build-7i: truck Load/Unload 1 / 5 / all, Buy under the price label, rest, past midnight,
 ## Move / Bulldoze / Upgrade.
+## build-8f: Marlon's Dec 17 playtest stickies: seed groups + picker, the shovel digs up
+## (the sickle only harvests), partial upgrades, hoe energy, field bubbles when near.
+func _test_inbox_8f(_b) -> void:
+	var plot = main.plot
+	var e_hold := Game.energy
+	# 1. Seed groups.
+	for id in ["seed_turnip", "seed_carrot", "seed_wheat"]:
+		Game.add_item(id, 3)
+	await _frames(2)
+	Game.select_item("seed_carrot")
+	var sel := Game.selected_slot
+	_log("8f hotbar=%s carrot slot=%d item=%s" % [Game.hotbar(), sel, Game.selected_item()])
+	Game.toggle_slot(sel)
+	await _frames(3)
+	var hud = main.hud
+	_log("8f seed picker open=%s buttons=%s" % [hud.seed_picker_panel != null, hud.seed_picker_buttons.keys()])
+	await _shot("m04_seed_picker")
+	if hud.seed_picker_buttons.has("seed_turnip"):
+		hud.seed_picker_buttons["seed_turnip"].pressed.emit()
+	await _frames(2)
+	var after_pick := Game.selected_item()
+	Game.toggle_slot(Game.selected_slot, true)
+	await _frames(2)
+	_log("8f picked=%s key again cycles to=%s picker closed=%s" % [after_pick, Game.selected_item(), hud.seed_picker_panel == null])
+	Game.put_away()
+	# 2. Sickle vs shovel on a garden tile.
+	var gt := Vector2i(-1, -1)
+	for t in plot.tiles:
+		if plot.kind_at(t) == "garden" and plot.tiles[t].crop == "" and plot.tiles[t].get("spr", 0) == 0:
+			gt = t
+			break
+	if gt != Vector2i(-1, -1):
+		var d: Dictionary = plot.tiles[gt]
+		var before := Game.energy
+		d.tilled = false
+		var hoe_act: String = plot.use_item(gt, "hoe")
+		_log("8f hoe energy: act=%s cost=%d (tool_energy %d)" % [hoe_act, before - Game.energy, Game.tool_energy("hoe")])
+		d.tilled = true
+		d.crop = "turnip"
+		d.age = 1
+		plot._refresh(gt)
+		var a_s: String = plot.action_for(gt, "sickle")
+		var a_v: String = plot.action_for(gt, "shovel")
+		d.crop = "withered"
+		plot._refresh(gt)
+		_log("8f growing: sickle='%s' shovel='%s'; dead: sickle='%s' shovel='%s' hoe='%s' status='%s'" % [a_s, a_v, plot.action_for(gt, "sickle"), plot.action_for(gt, "shovel"), plot.action_for(gt, "hoe"), main.crop_status(gt)])
+		# 3. Field bubble shows only near the field.
+		main.player.global_position = plot.tile_center(gt) + Vector3(0, 0, 0.3)
+		await _frames(30)
+		var k: int = plot.field_of(gt)
+		var fb = plot.field_bubbles.get(k)
+		var near_vis: bool = fb != null and fb.visible
+		main.player.global_position = plot.tile_center(gt) + Vector3(12, 0, 12)
+		await _frames(30)
+		_log("8f field bubble: near=%s far=%s short='%s' tone=%s" % [near_vis, fb != null and fb.visible, fb.text if fb else "", fb.tone if fb else ""])
+		d.crop = ""
+		d.age = 0
+		plot._refresh(gt)
+	# 4. A coop / barn upgrade with only part of the materials.
+	var home := {}
+	for kind in ["coop", "barn"]:
+		home = Game.done_piece(kind)
+		if not home.is_empty() and int(home.get("level", 1)) < Game.ROOM[home.kind].size():
+			break
+		home = {}
+	if not home.is_empty():
+		var cost: Dictionary = Game.ROOM_UPGRADES[home.kind]
+		var kept := {}
+		for id in cost:
+			kept[id] = Game.material_count(id)
+			Game.spend_cost({id: kept[id]})
+		var first: String = cost.keys()[0]
+		Game.add_item(first, int(cost[first]) / 2)
+		var lvl0 := int(home.get("level", 1))
+		_log("8f upgrade ready with half=%s text='%s'" % [Game.upgrade_ready(home, cost), Game.upgrade_cost_text(home, cost)])
+		await main.grow_home(home)
+		_log("8f after half: level=%d delivered=%s left=%s" % [int(home.get("level", 1)), home.get("up_site", {}).get("delivered", {}), Game.upgrade_left(home, cost)])
+		for id in cost:
+			Game.add_item(id, int(cost[id]))
+		Game.energy = Game.max_energy()
+		await main.grow_home(home)
+		_log("8f after the rest: level %d -> %d site gone=%s" % [lvl0, int(home.get("level", 1)), not home.has("up_site")])
+		for id in cost:
+			Game.remove_item(id, mini(Game.count(id), int(cost[id])))
+			Game.add_item(id, kept[id])
+	else:
+		# No coop/barn here yet: try the drop-off step on a stand-in building.
+		var fake := {}
+		var fc := {"lumber": 9999}
+		var have := Game.material_count("lumber")
+		var ready_part := Game.upgrade_ready(fake, fc)
+		var done: bool = main._upgrade_stock(fake, fc, "test")
+		var got := int(fake.get("up_site", {}).get("delivered", {}).get("lumber", 0))
+		_log("8f upgrade drop-off (stand-in): had lumber=%d ready=%s finished=%s dropped=%d left=%s text='%s'" % [have, ready_part, done, got, Game.upgrade_left(fake, fc), Game.upgrade_cost_text(fake, fc)])
+		Game.add_item("lumber", got)
+	Game.energy = e_hold
+	await _frames(3)
+
+
 func _test_inbox_7i(b) -> void:
 	Game.minutes = 10 * 60
 	Game.clock_running = true
@@ -3165,22 +3275,31 @@ func _test_inbox_7i(b) -> void:
 	main.open_truck()
 	await _wait_modal()
 	var tp = main.hud.modal
-	var want := ["load1:turnip", "load5:turnip", "load_all:turnip", "unload1:turnip", "unload5:turnip", "unload_all:turnip"]
-	_log("truck buttons: %s" % [want.filter(func(k): return tp.buttons.has(k))])
-	tp.buttons["load5:turnip"].pressed.emit()
+	var want := ["minus:turnip", "plus:turnip", "all:turnip", "load:turnip", "unload:turnip"]
+	_log("truck buttons (8f picker): %s" % [want.filter(func(k): return tp.buttons.has(k))])
+	tp.buttons["plus:turnip"].pressed.emit() # All -> 1
+	tp.buttons["plus:turnip"].pressed.emit() # 1 -> 5
+	await _frames(2)
+	tp.buttons["load:turnip"].pressed.emit()
 	await _frames(3)
 	var a := Game.cargo_count("turnip")
-	tp.buttons["load1:turnip"].pressed.emit()
+	tp.buttons["minus:turnip"].pressed.emit() # 5 -> 1
+	await _frames(2)
+	tp.buttons["load:turnip"].pressed.emit()
 	await _frames(3)
 	var c := Game.cargo_count("turnip")
-	tp.buttons["unload5:turnip"].pressed.emit()
+	tp.buttons["plus:turnip"].pressed.emit() # 1 -> 5
+	await _frames(2)
+	tp.buttons["unload:turnip"].pressed.emit()
 	await _frames(3)
 	var d := Game.cargo_count("turnip")
-	tp.buttons["load_all:turnip"].pressed.emit()
+	tp.buttons["all:turnip"].pressed.emit()
+	await _frames(2)
+	tp.buttons["load:turnip"].pressed.emit()
 	await _frames(3)
 	var e := Game.cargo_count("turnip")
 	await _shot("i01_truck_panel")
-	tp.buttons["unload_all:turnip"].pressed.emit()
+	tp.buttons["unload:turnip"].pressed.emit()
 	await _frames(3)
 	_log("truck load5=%d +1=%d unload5=%d load all=%d unload all=%d" % [a, c, d, e, Game.cargo_count("turnip")])
 	main.close_panels()
