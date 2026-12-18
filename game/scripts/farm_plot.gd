@@ -477,6 +477,13 @@ func _refresh(t: Vector2i) -> void:
 		var g := 1.0 if ripe else lerpf(0.25, 0.85, float(d.age) / maxf(1.0, days))
 		model = CropFields.tile_patch(d.crop, g, ripe, hash(t), Settings.high_graphics())
 		model.position.y = 0.03
+	elif GardenPlants.has(d.crop) and (d.age < Game.crop_days(d.crop) or d.crop in ["tomato", "potato"]):
+		# build-8j: garden crops look like themselves while they grow (GardenPlants).
+		model = GardenPlants.plant(d.crop, GardenPlants.stage_for(int(d.age), Game.crop_days(d.crop)), hash(t))
+		model.position.y = 0.03
+		var info_g: Dictionary = Game.CROPS[d.crop]
+		if info_g.has("fruit") and d.age >= Game.crop_days(d.crop):
+			_add_fruit(model, info_g.fruit, hash(t))
 	else:
 		var path: String
 		var days := Game.crop_days(d.crop)
@@ -734,6 +741,8 @@ func _tint(model: Node3D, c: Color) -> void:
 		(mi as MeshInstance3D).material_override = _tint_mats[c]
 	if model is MultiMeshInstance3D: # a field-crop patch (build-8a)
 		(model as MultiMeshInstance3D).material_override = _tint_mats[c]
+	if model is MeshInstance3D: # a garden plant drawn in code (build-8j)
+		(model as MeshInstance3D).material_override = _tint_mats[c]
 
 
 ## Little round fruit on a leafy plant (tomatoes on the vine, potatoes poking out of the soil).

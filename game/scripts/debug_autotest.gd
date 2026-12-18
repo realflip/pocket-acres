@@ -274,6 +274,7 @@ func _run_art() -> void:
 	await _test_held_art(p)
 	await _test_motions_art(p)
 	await _test_crops_art(p)
+	await _test_garden_art()
 	await _test_pond_art()
 	_test_ui_sounds_8b()
 	await _test_train_traffic_art()
@@ -3878,6 +3879,47 @@ func _test_held_art(p) -> void:
 	Game.put_away()
 	await _frames(10)
 	_log("7m put away: held_id='%s' node=%s" % [p.held_id, p.find_child("HeldTool", true, false) != null])
+
+
+## build-8j art review: each garden crop in its four growth stages, then ripe (left to right).
+func _test_garden_art() -> void:
+	var root := Node3D.new()
+	root.name = "GardenArt"
+	main.add_child(root)
+	var base: Vector3 = Game.tile_world(8, 15)
+	var soil := MeshInstance3D.new()
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(2.9, 3.4)
+	var sm := StandardMaterial3D.new()
+	sm.albedo_color = Color("6b4a32")
+	sm.roughness = 1.0
+	pm.material = sm
+	soil.mesh = pm
+	soil.position = base + Vector3(1.0, 0.02, 1.25)
+	root.add_child(soil)
+	var crops: Array = GardenPlants.CROPS
+	for i in crops.size():
+		for j in 5:
+			var c: String = crops[i]
+			var at: Vector3 = base + Vector3(j * 0.5, 0.03, i * 0.5)
+			var m: Node3D
+			if j < 4 or c in ["tomato", "potato"]:
+				m = GardenPlants.plant(c, mini(j, 3), i * 10 + j)
+				if j == 4:
+					main.plot._add_fruit(m, Game.CROPS[c].fruit, i * 10 + j)
+			else:
+				m = ModelUtil.load_model(Game.CROPS[c].ripe)
+				m.scale = Vector3.ONE * 0.85
+			m.position = at
+			root.add_child(m)
+	_focus(base + Vector3(1.0, 0.2, 1.25), 3.6)
+	await _frames(20)
+	await _shot("a_garden_stages")
+	_focus(base + Vector3(1.0, 0.15, 0.5), 2.0)
+	await _frames(10)
+	await _shot("a_garden_stages_close")
+	_log("8j garden art: %d crops x 5 (4 stages + ripe), meshes cached=%d" % [crops.size(), GardenPlants._meshes.size()])
+	root.queue_free()
 
 
 ## build-8a art review: every field crop growing (2 stages) and ripe, close-ups of the ripe
