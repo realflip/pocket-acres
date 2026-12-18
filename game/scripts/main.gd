@@ -536,6 +536,11 @@ func open_settings() -> void:
 	p.quit_to_title.connect(func():
 		save_game()
 		get_tree().reload_current_scene())
+	p.save_requested.connect(func():
+		save_game()
+		Sfx.play("select", -4.0)
+		Game.toast.emit("Game saved (%s)" % Game.date_text(), "check"))
+	p.quit_no_save.connect(func(): get_tree().reload_current_scene())
 	hud.open_modal(p)
 	player.input_enabled = false
 
@@ -2805,17 +2810,13 @@ func upgrade_shed() -> void:
 func _upgrade_stock(owner: Dictionary, cost: Dictionary, nm: String) -> bool:
 	if not owner.has("up_site"):
 		owner["up_site"] = {"delivered": {}, "stocked": false}
-	var site: Dictionary = owner.up_site
-	var dropped := Game.site_drop_off(site, cost)
-	var left := Game.site_missing(site, cost)
+	# build-8f+: nothing is taken automatically any more: you drop materials off in the
+	# building's window (UpgradeMaterials), and Upgrade works once it's all there.
+	var left := Game.site_missing(owner.up_site, cost)
 	if left.is_empty():
 		return true
 	Sfx.play("error", -6.0)
-	if dropped.is_empty():
-		Game.toast.emit("The %s upgrade needs %s more" % [nm, Game.cost_text(left)], "lumber")
-	else:
-		Game.toast.emit("Dropped off %s for the %s upgrade. Still needs %s" % [Game.cost_text(dropped), nm, Game.cost_text(left)], "lumber")
-	save_game()
+	Game.toast.emit("The %s upgrade still needs %s: drop them off in its window" % [nm, Game.cost_text(left)], "lumber")
 	return false
 
 

@@ -72,8 +72,33 @@ func _ready() -> void:
 	buttons["repair"] = _repair_btn
 	buttons["close"] = close
 
+	_mats_slot = VBoxContainer.new()
+	body.add_child(_mats_slot)
+	body.move_child(_mats_slot, foot.get_index())
 	Game.inventory_changed.connect(_refresh)
 	_refresh()
+
+
+## build-8f+: the drop-off rows for the next upgrade (until it's all there).
+var _mats_slot: VBoxContainer
+var _mats_for := ""
+
+
+func _show_materials(shed: Dictionary, cost: Dictionary) -> void:
+	if _mats_slot == null or shed.is_empty():
+		return
+	var key := "%d/%s" % [Game.shed_level, Game.upgrade_ready(shed, cost)]
+	if key == _mats_for:
+		return
+	_mats_for = key
+	for c in _mats_slot.get_children():
+		c.queue_free()
+	buttons.erase("materials")
+	if Game.upgrade_ready(shed, cost):
+		return
+	var mats := UpgradeMaterials.make(shed, cost)
+	_mats_slot.add_child(mats)
+	buttons["materials"] = mats
 
 
 func _spacer(w: int, child: Control) -> Control:
@@ -164,6 +189,7 @@ func _refresh() -> void:
 		_upgrade_btn.text = "Upgrade to %d  (%s)" % [Game.SHED_CAPS[lvl], Game.upgrade_cost_text(shed, cost)]
 		# build-8f: drop off part of the materials now, the rest later.
 		_upgrade_btn.disabled = not Game.upgrade_ready(shed, cost) or needs_repair
+		_show_materials(shed, cost)
 	else:
 		_upgrade_btn.text = "Fully upgraded"
 		_upgrade_btn.disabled = true

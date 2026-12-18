@@ -66,7 +66,7 @@ const WEATHER_NAMES := {"sunny": "Sunny", "cloudy": "Cloudy", "rain": "Rain", "s
 const ITEMS := {
 	"hoe": {"name": "Hoe", "energy": 2, "desc": "Breaks up soil so you can plant seeds in it."},
 	"can": {"name": "Watering Can", "energy": 1, "desc": "Water crops every day. Watered crops grow overnight."},
-	"sickle": {"name": "Sickle", "energy": 0, "desc": "Harvests ripe crops and clears plants you don't want."},
+	"sickle": {"name": "Sickle", "energy": 0, "desc": "Harvests ripe crops. (To dig up plants you don't want, use the shovel.)"},
 	"axe": {"name": "Axe", "energy": 2, "desc": "Chops down trees for lumber (3 chops). Leaves a stump to dig out with the shovel."},
 	"pickaxe": {"name": "Pickaxe", "energy": 2, "desc": "Breaks rocks for stone (3 hits), and the old well (5 hits)."},
 	"shovel": {"name": "Shovel", "energy": 1, "desc": "Digs out tree stumps (2 digs) for a little more lumber."},
@@ -1976,6 +1976,8 @@ func hotbar_seeds() -> Array:
 ## you last picked; clicking the selected slot again opens a picker, pressing its key again
 ## cycles. The groups follow the two kinds of field (7j).
 const SEED_GROUPS := ["garden", "field"]
+## build-8f+: chance that harvesting a crop also gives one of its seeds.
+const SEED_DROP_CHANCE := 0.05
 var seed_pick := {"garden": "", "field": ""}
 
 
@@ -2857,15 +2859,26 @@ static func upgrade_left(owner: Dictionary, cost: Dictionary) -> Dictionary:
 	return site_missing(owner.get("up_site", {}), cost)
 
 
-## True when pressing Upgrade does something: it's all there, or you have some of what's missing.
+## True once every material for the upgrade has been dropped off (the button turns solid).
 func upgrade_ready(owner: Dictionary, cost: Dictionary) -> bool:
-	var left := upgrade_left(owner, cost)
-	if left.is_empty():
-		return true
-	for id in left:
-		if material_count(id) > 0:
-			return true
-	return false
+	return upgrade_left(owner, cost).is_empty()
+
+
+## Hand over n of one material toward an upgrade (what you carry first, then the shed).
+## Returns how many went in.
+func upgrade_drop(owner: Dictionary, cost: Dictionary, id: String, n: int) -> int:
+	if not owner.has("up_site"):
+		owner["up_site"] = {"delivered": {}, "stocked": false}
+	var site: Dictionary = owner.up_site
+	n = mini(n, mini(material_count(id), int(site_missing(site, cost).get(id, 0))))
+	if n <= 0:
+		return 0
+	spend_cost({id: n})
+	site.delivered[id] = int(site.delivered.get(id, 0)) + n
+	if site_missing(site, cost).is_empty():
+		site["stocked"] = true
+	inventory_changed.emit()
+	return n
 
 
 ## "80 lumber, 30 stone" or "50 lumber still needed (30 dropped off)".
@@ -2873,7 +2886,7 @@ func upgrade_cost_text(owner: Dictionary, cost: Dictionary) -> String:
 	var left := upgrade_left(owner, cost)
 	if owner.get("up_site", {}).get("delivered", {}).is_empty():
 		return cost_text(cost)
-	return "%s still needed" % cost_text(left) if not left.is_empty() else "all there"
+	return "%s still needed" % cost_text(left) if not left.is_empty() else "all materials in"
 
 
 ## How many building sessions the materials brought so far cover (each session uses its share).

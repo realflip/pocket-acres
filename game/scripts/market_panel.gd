@@ -224,7 +224,19 @@ func _refresh() -> void:
 	if Game.season_seeds().is_empty() and not Game.has_greenhouse():
 		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
 		_buy_rows.add_child(w)
-	var shop: Array = Game.shop_items() + ["-hardware"]
+	# build-8f+: seeds grouped by the kind of field they grow in (garden, big field).
+	var shop: Array = []
+	var stock: Array = Game.shop_items()
+	for g in Game.SEED_GROUPS:
+		var ids := stock.filter(func(id): return Game.ITEMS.get(id, {}).has("plants") and Game.seed_group(id) == g)
+		if not ids.is_empty():
+			shop.append("#" + g)
+			shop.append_array(ids)
+	var rest := stock.filter(func(id): return not Game.ITEMS.get(id, {}).has("plants"))
+	if not rest.is_empty():
+		shop.append("#other")
+		shop.append_array(rest)
+	shop.append("-hardware")
 	if Game.is_blank():
 		shop = shop + ["lumber", "stone", "glass"]
 	for t in Game.TOOL_UPGRADES:
@@ -260,6 +272,11 @@ func _refresh() -> void:
 	for id in shop:
 		if id == "-hardware":
 			_buy_rows = _sections.hardware
+			continue
+		if id.begins_with("#"):
+			var head := UiKit.label({"#garden": "Garden seeds  ·  small fields, planted by hand", "#field": "Big field seeds  ·  big fields, tractor work", "#other": "For the animals"}[id], 19, UiKit.MUTED)
+			head.name = "Head_" + id.substr(1)
+			_buy_rows.add_child(head)
 			continue
 		if id.begins_with("+"):
 			_upgrade_row(id.substr(1))

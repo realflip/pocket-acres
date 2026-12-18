@@ -3239,11 +3239,13 @@ func _test_inbox_8f(_b) -> void:
 		var first: String = cost.keys()[0]
 		Game.add_item(first, int(cost[first]) / 2)
 		var lvl0 := int(home.get("level", 1))
-		_log("8f upgrade ready with half=%s text='%s'" % [Game.upgrade_ready(home, cost), Game.upgrade_cost_text(home, cost)])
+		var put := Game.upgrade_drop(home, cost, first, int(cost[first]) / 2)
+		_log("8f dropped %d %s: ready=%s text='%s'" % [put, first, Game.upgrade_ready(home, cost), Game.upgrade_cost_text(home, cost)])
 		await main.grow_home(home)
-		_log("8f after half: level=%d delivered=%s left=%s" % [int(home.get("level", 1)), home.get("up_site", {}).get("delivered", {}), Game.upgrade_left(home, cost)])
+		_log("8f upgrade with half: level=%d delivered=%s left=%s" % [int(home.get("level", 1)), home.get("up_site", {}).get("delivered", {}), Game.upgrade_left(home, cost)])
 		for id in cost:
 			Game.add_item(id, int(cost[id]))
+			Game.upgrade_drop(home, cost, id, int(cost[id]))
 		Game.energy = Game.max_energy()
 		await main.grow_home(home)
 		_log("8f after the rest: level %d -> %d site gone=%s" % [lvl0, int(home.get("level", 1)), not home.has("up_site")])
@@ -3255,11 +3257,16 @@ func _test_inbox_8f(_b) -> void:
 		var fake := {}
 		var fc := {"lumber": 9999}
 		var have := Game.material_count("lumber")
-		var ready_part := Game.upgrade_ready(fake, fc)
+		var got := Game.upgrade_drop(fake, fc, "lumber", 5)
 		var done: bool = main._upgrade_stock(fake, fc, "test")
-		var got := int(fake.get("up_site", {}).get("delivered", {}).get("lumber", 0))
-		_log("8f upgrade drop-off (stand-in): had lumber=%d ready=%s finished=%s dropped=%d left=%s text='%s'" % [have, ready_part, done, got, Game.upgrade_left(fake, fc), Game.upgrade_cost_text(fake, fc)])
+		_log("8f upgrade drop-off (stand-in): had lumber=%d dropped=%d now=%d ready=%s upgrade went ahead=%s text='%s'" % [have, got, Game.material_count("lumber"), Game.upgrade_ready(fake, fc), done, Game.upgrade_cost_text(fake, fc)])
 		Game.add_item("lumber", got)
+		# The drop-off rows in a window.
+		var mats := UpgradeMaterials.make(fake, fc)
+		main.hud.add_child(mats)
+		await _frames(2)
+		_log("8f materials widget buttons=%s" % [mats.buttons.keys()])
+		mats.queue_free()
 	Game.energy = e_hold
 	await _frames(3)
 

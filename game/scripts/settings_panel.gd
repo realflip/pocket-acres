@@ -4,6 +4,8 @@ extends Control
 
 signal closed
 signal quit_to_title
+signal save_requested
+signal quit_no_save
 signal replay_tutorial
 signal debug_next_season
 
@@ -143,10 +145,25 @@ func _ready() -> void:
 		tut.pressed.connect(func(): replay_tutorial.emit())
 		row.add_child(tut)
 		buttons["tutorial"] = tut
+		var sv := UiKit.button("Save game", "tan", 22)
+		sv.pressed.connect(func(): save_requested.emit())
+		row.add_child(sv)
+		buttons["save"] = sv
 		var q := UiKit.button("Save & quit", "tan", 22)
 		q.pressed.connect(func(): quit_to_title.emit())
 		row.add_child(q)
 		buttons["quit"] = q
+		# build-8f+: quit without saving asks once (the button turns red-ish and says so).
+		var nq := UiKit.button("Quit without saving", "tan", 22)
+		nq.tooltip_text = "Back to the title screen. Anything since the last save is lost"
+		nq.pressed.connect(func():
+			if nq.text == "Quit without saving":
+				nq.text = "Sure? Click again"
+				nq.add_theme_color_override("font_color", Color("b8432f"))
+			else:
+				quit_no_save.emit())
+		row.add_child(nq)
+		buttons["quit_no_save"] = nq
 	if in_game and OS.is_debug_build():
 		# Testing only: never shows in exported release builds.
 		var dbg := UiKit.button("Next season (F9)", "gold", 18)

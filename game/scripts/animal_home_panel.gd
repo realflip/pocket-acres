@@ -83,6 +83,15 @@ func _ready() -> void:
 		# build-8f: you can drop off part of the materials now and the rest later.
 		ub.disabled = not Game.upgrade_ready(piece, ucost) or piece.get("repair", false)
 		ub.pressed.connect(func(): upgrade_requested.emit())
+		if not Game.upgrade_ready(piece, ucost):
+			var mats := UpgradeMaterials.make(piece, ucost)
+			body.add_child(mats)
+			body.move_child(mats, foot.get_index())
+			buttons["materials"] = mats
+			var lv: int = levels[int(piece.get("level", 1))]
+			mats.changed.connect(func():
+				ub.text = "Upgrade: room for %d  (%s)" % [lv, Game.upgrade_cost_text(piece, ucost)]
+				ub.disabled = not Game.upgrade_ready(piece, ucost) or piece.get("repair", false))
 		notes.append("Upgrading takes an hour of work and %d energy" % Game.BUILD_ENERGY)
 	else:
 		ub = UiKit.button("Fully upgraded", "green", 20, "upgrade")

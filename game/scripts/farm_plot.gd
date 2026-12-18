@@ -320,6 +320,11 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 				Game.hopper_add(item_id)
 			else:
 				Game.add_item(item_id)
+			# build-8f+: now and then a seed comes up with the crop (Marlon's idea).
+			var seed_id := "seed_" + crop
+			if Game.ITEMS.has(seed_id) and randf() < Game.SEED_DROP_CHANCE:
+				Game.add_item(seed_id)
+				Game.toast.emit("Lucky! A free %s" % Game.item_name(seed_id).to_lower().trim_suffix("s"), seed_id)
 			harvested.emit(t, item_id)
 			Game.chore_event("harvest")
 		"till":
