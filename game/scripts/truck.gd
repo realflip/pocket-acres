@@ -226,7 +226,48 @@ func hit(p: Vector3) -> bool:
 
 
 func near(p: Vector3) -> bool:
-	return Vector2(p.x - stand_pos.x, p.z - stand_pos.z).length() < USE_RANGE
+	for s in use_spots():
+		if Vector2(p.x - s.x, p.z - s.z).length() < USE_RANGE:
+			return true
+	return false
+
+
+## build-8i: where the farmer can stand to use the truck: behind the tailgate first, then
+## beside the bed on either side, then in front. Spots the farmer can't stand on (a fence,
+## a building) are left out when main sets spot_ok, so a truck parked along a fence still works.
+var spot_ok: Callable = Callable()
+
+
+func all_spots() -> Array[Vector3]:
+	var fwd := Vector3(cos(rotation.y), 0, -sin(rotation.y))
+	var side := Vector3(-fwd.z, 0, fwd.x)
+	var mid := park_pos - fwd * (0.8 if Game.has_trailer() else 0.3)
+	mid.y = 0.0
+	var front := park_pos + fwd * 1.75
+	front.y = 0.0
+	return [stand_pos, mid + side * 1.3, mid - side * 1.3, front]
+
+
+func use_spots() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	for s in all_spots():
+		if spot_ok.is_null() or spot_ok.call(s):
+			out.append(s)
+	if out.is_empty():
+		out.append(stand_pos)
+	return out
+
+
+## The usable spot nearest to `from` (where to walk to use the truck).
+func best_spot(from: Vector3) -> Vector3:
+	var best := stand_pos
+	var bd := INF
+	for s in use_spots():
+		var d := Vector2(from.x - s.x, from.z - s.z).length()
+		if d < bd:
+			bd = d
+			best = s
+	return best
 
 
 ## Blank-canvas farms: park at the truck stop, facing along the road toward the edge.

@@ -3,6 +3,7 @@ extends Node
 ## hotbar, item/crop/market data, daily chores, save/load.
 
 signal time_changed(day: int, minutes: int)
+signal piles_changed # build-8i
 signal day_started(day: int)
 signal inventory_changed
 signal cargo_changed
@@ -413,6 +414,11 @@ var energy := MAX_ENERGY
 var coins := 500
 ## The day you last rested (house or bench): once a day.
 var rested_day := 0
+## build-8i: planting a garden seed costs half an energy: every second seed takes 1 (this is the half owed).
+var plant_half := 0
+## build-8i: what didn't fit in your hands when clearing land, left on the ground to fetch later.
+## [{"id": "pile1", "x", "z", "items": {"lumber": 3}}]
+var piles: Array = []
 var _late_told := 0
 var inventory := {"seed_turnip": 15, "seed_carrot": 10}
 var cargo := {}
@@ -1151,6 +1157,91 @@ func start_next_day(energy_share := 1.0) -> void:
 
 
 # ---------- energy / coins ----------
+## build-8i (Marlon, Dec 17): planting costs energy. Big field by hand: BIG_HAND_PICK a seed;
+## gardens (and greenhouse beds): half an energy a seed, charged as 1 on every second seed.
+## The tractor's seeder stays free (farm_plot passes free).
+func plant_energy(big_field: bool) -> bool:
+	if big_field:
+		return use_energy(BIG_HAND_PICK)
+	if plant_half > 0:
+		if not use_energy(1):
+			return false
+		plant_half = 0
+	else:
+		plant_half = 1
+	return true
+
+
+# ---------- build-8i: piles on the ground ----------
+const PILE_MERGE := 0.9 # a drop this close to a pile joins it
+
+
+static func _clean_piles(a) -> Array:
+	var out: Array = []
+	if typeof(a) != TYPE_ARRAY:
+		return out
+	for q in a:
+		if typeof(q) != TYPE_DICTIONARY:
+			continue
+		var items := _int_dict(q.get("items", {}))
+		for k in items.keys():
+			if int(items[k]) <= 0:
+				items.erase(k)
+		if not items.is_empty():
+			out.append({"id": str(q.get("id", "pile%d" % (out.size() + 1))), "x": float(q.get("x", 0.0)), "z": float(q.get("z", 0.0)), "items": items})
+	return out
+
+
+## Leave items on the ground at (x, z): joins a pile that's close, else starts one. Returns the pile.
+func drop_pile(x: float, z: float, items: Dictionary) -> Dictionary:
+	var pile: Dictionary = {}
+	for q in piles:
+		if Vector2(float(q.x) - x, float(q.z) - z).length() < PILE_MERGE:
+			pile = q
+			break
+	if pile.is_empty():
+		var n := 1
+		var ids := piles.map(func(q): return str(q.id))
+		while ids.has("pile%d" % n):
+			n += 1
+		pile = {"id": "pile%d" % n, "x": snappedf(x, 0.01), "z": snappedf(z, 0.01), "items": {}}
+		piles.append(pile)
+	for id in items:
+		if int(items[id]) > 0:
+			pile.items[id] = int(pile.items.get(id, 0)) + int(items[id])
+	piles_changed.emit()
+	return pile
+
+
+func pile_by_id(id: String) -> Dictionary:
+	for q in piles:
+		if str(q.id) == id:
+			return q
+	return {}
+
+
+## Pick up what fits from a pile. Returns what was taken ({} if nothing fit).
+func take_pile(id: String) -> Dictionary:
+	var q := pile_by_id(id)
+	var got := {}
+	if q.is_empty():
+		return got
+	for it in q.items.keys():
+		var k := mini(int(q.items[it]), carry_limit(it))
+		if k <= 0:
+			continue
+		add_item(it, k)
+		got[it] = k
+		q.items[it] = int(q.items[it]) - k
+		if int(q.items[it]) <= 0:
+			q.items.erase(it)
+	if q.items.is_empty():
+		piles.erase(q)
+	if not got.is_empty():
+		piles_changed.emit()
+	return got
+
+
 func use_energy(amount: int) -> bool:
 	if amount <= 0:
 		return true
@@ -2137,7 +2228,7 @@ func _pen_state_out() -> Dictionary:
 
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
-		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "rested_day": rested_day, "coins": coins,
+		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "rested_day": rested_day, "plant_half": plant_half, "piles": piles, "coins": coins,
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
@@ -2173,6 +2264,8 @@ func load_game() -> Dictionary:
 	minutes = int(data.get("minutes", DAY_START))
 	energy = int(data.get("energy", MAX_ENERGY))
 	rested_day = int(data.get("rested_day", 0))
+	plant_half = int(data.get("plant_half", 0))
+	piles = _clean_piles(data.get("piles", []))
 	_late_told = day if minutes >= LATE else 0
 	coins = int(data.get("coins", 500))
 	inventory = _int_dict(data.get("inventory", {}))
@@ -2299,6 +2392,8 @@ func reset_all(mode: String = "starter") -> void:
 	minutes = DAY_START
 	energy = MAX_ENERGY
 	rested_day = 0
+	plant_half = 0
+	piles = []
 	_late_told = 0
 	coins = 500 if mode != "blank" else 400
 	inventory = {"seed_turnip": 15, "seed_carrot": 10}

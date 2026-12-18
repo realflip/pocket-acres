@@ -295,6 +295,9 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 	var big_hand := not free and kind_at(t) == "big"
 	if big_hand and act in ["plant", "harvest"] and not Game.use_energy(Game.BIG_HAND_PICK):
 		return ""
+	# build-8i: planting in a garden (or greenhouse bed) costs half an energy a seed.
+	if act == "plant" and not free and not big_hand and not Game.plant_energy(false):
+		return ""
 	match act:
 		"place":
 			Game.remove_item(item)
@@ -540,14 +543,14 @@ func _process(delta: float) -> void:
 		_bubbles_dirty = false
 		_rebuild_bubbles()
 	_bubble_check -= delta
-	if _bubble_check > 0.0 or field_bubbles.is_empty():
+	if _bubble_check > 0.0 or crop_bubbles.is_empty():
 		return
 	_bubble_check = 0.2
 	var sc := get_tree().current_scene
 	var p: Node3D = sc.get("player") if sc and "player" in sc else null
-	for k in field_bubbles:
-		var b: WorldBubble = field_bubbles[k]
-		b.visible = p != null and is_instance_valid(p) and _dist_to_field(k, p.global_position) < BUBBLE_NEAR
+	for key in crop_bubbles:
+		var b: WorldBubble = crop_bubbles[key]
+		b.visible = p != null and is_instance_valid(p) and _dist_to_field(int(b.get_meta("field")), p.global_position) < BUBBLE_NEAR
 
 
 func _dist_to_field(k: int, at: Vector3) -> float:
@@ -561,36 +564,61 @@ func _dist_to_field(k: int, at: Vector3) -> float:
 ## What field k looks like: {"ripe", "grow", "thirsty", "dead", "crop", "age", "days", "ripe_crop"}.
 func field_summary(k: int) -> Dictionary:
 	var out := {"ripe": 0, "grow": 0, "thirsty": 0, "dead": 0, "crop": "", "age": 0, "days": 0, "ripe_crop": ""}
-	var counts := {}
-	var ripe_counts := {}
+	var per := crop_summary(k)
+	var best_g := 0
+	var best_r := 0
+	for c in per:
+		var e: Dictionary = per[c]
+		if c == "withered":
+			out.dead += int(e.dead)
+			continue
+		out.ripe += int(e.ripe)
+		out.grow += int(e.grow)
+		out.thirsty += int(e.thirsty)
+		if int(e.grow) > best_g:
+			best_g = int(e.grow)
+			out.crop = c
+			out.age = int(e.age)
+			out.days = int(e.days)
+		if int(e.ripe) > best_r:
+			best_r = int(e.ripe)
+			out.ripe_crop = c
+	return out
+
+
+## build-8i: field k crop by crop: crop -> {"ripe", "grow", "thirsty", "dead", "age", "days",
+## "center"} ("withered" holds the dead plants). center = the middle of that crop's tiles.
+func crop_summary(k: int) -> Dictionary:
+	var per := {}
 	for t in tiles:
 		if field_of(t) != k:
 			continue
 		var d: Dictionary = tiles[t]
 		if d.crop == "":
 			continue
-		if d.crop == "withered":
-			out.dead += 1
+		var c: String = d.crop
+		if not per.has(c):
+			per[c] = {"ripe": 0, "grow": 0, "thirsty": 0, "dead": 0, "age": 0, "days": Game.crop_days(c) if c != "withered" else 0,
+				"center": Vector3.ZERO, "n": 0}
+		var e: Dictionary = per[c]
+		e.center += tile_center(t)
+		e.n += 1
+		if c == "withered":
+			e.dead += 1
 		elif is_ripe(t):
-			out.ripe += 1
-			ripe_counts[d.crop] = int(ripe_counts.get(d.crop, 0)) + 1
+			e.ripe += 1
 		else:
-			out.grow += 1
-			counts[d.crop] = int(counts.get(d.crop, 0)) + 1
+			e.grow += 1
+			e.age = maxi(int(e.age), int(d.age))
 			if not d.watered:
-				out.thirsty += 1
-	for c in counts:
-		if out.crop == "" or counts[c] > counts[out.crop]:
-			out.crop = c
-	for c in ripe_counts:
-		if out.ripe_crop == "" or ripe_counts[c] > ripe_counts[out.ripe_crop]:
-			out.ripe_crop = c
-	if out.crop != "":
-		out.days = Game.crop_days(out.crop)
-		for t in tiles:
-			if field_of(t) == k and tiles[t].crop == out.crop and not is_ripe(t):
-				out.age = maxi(out.age, int(tiles[t].age))
-	return out
+				e.thirsty += 1
+	for c in per:
+		per[c].center /= float(per[c].n)
+	return per
+
+
+## build-8i: every bubble, "field:crop" -> WorldBubble (field_bubbles keeps one per field for tests).
+var crop_bubbles := {}
 
 
 func _rebuild_bubbles() -> void:
@@ -601,47 +629,77 @@ func _rebuild_bubbles() -> void:
 	for c in _bubbles.get_children():
 		c.queue_free()
 	field_bubbles.clear()
+	crop_bubbles.clear()
 	if not Settings.crop_bars:
 		return
 	var ks: Array = range(field_count())
 	if gh_cols > 0:
 		ks.append(-1)
 	for k in ks:
-		var f := field_summary(k)
-		if f.ripe + f.grow + f.dead == 0:
+		var per := crop_summary(k)
+		if per.is_empty():
 			continue
-		var icon := ""
-		var short := ""
-		var tone := "plain"
-		var lines := PackedStringArray()
-		if f.ripe > 0:
-			icon = Game.CROPS[f.ripe_crop].item
-			short = "Ready"
-			tone = "ready"
-			lines.append("%d %s ready to harvest" % [f.ripe, Game.item_name(icon).to_lower()])
-		if f.grow > 0:
-			var nm := Game.item_name(Game.CROPS[f.crop].item)
-			lines.append("%s: day %d of %d" % [nm, f.age, f.days])
-			if f.thirsty > 0:
-				lines.append("%d need%s water today" % [f.thirsty, "s" if f.thirsty == 1 else ""])
-			if icon == "":
-				icon = Game.CROPS[f.crop].item
-				short = "%d/%d" % [f.age, f.days]
-				tone = "warn" if f.thirsty > 0 else "plain"
-		if f.dead > 0:
-			lines.append("%d dead: dig up with the shovel or hoe" % f.dead)
-			if icon == "":
+		var g := _region(k)
+		var lift := 0.75 if kind_at(Vector2i(g[3], 0)) == "big" else 0.6
+		# One bubble per crop (Marlon, Dec 17), each over its own crop; ripe ones first.
+		var order: Array = per.keys()
+		order.sort_custom(func(a, b): return (int(per[a].ripe) > 0 and int(per[b].ripe) == 0) or (int(per[a].ripe) > 0) == (int(per[b].ripe) > 0) and str(a) < str(b))
+		for c in order:
+			var e: Dictionary = per[c]
+			var icon := ""
+			var short := ""
+			var tone := "plain"
+			var lines := PackedStringArray()
+			if c == "withered":
 				icon = "shovel"
 				short = "Dead"
 				tone = "alert"
-		var b := WorldBubble.make(icon, short, tone, "\n".join(lines), tone == "ready")
-		var g := _region(k)
-		var o: Vector3 = g[0]
-		b.position = o + Vector3(g[1] * TILE * 0.5, 0.75 if kind_at(Vector2i(g[3], 0)) == "big" else 0.6, g[2] * TILE * 0.5)
-		b.visible = false
-		_bubbles.add_child(b)
-		field_bubbles[k] = b
+				lines.append("%d dead: dig up with the shovel or hoe" % e.dead)
+			else:
+				icon = Game.CROPS[c].item
+				var nm := Game.item_name(icon)
+				if e.ripe > 0:
+					short = "Ready"
+					tone = "ready"
+					lines.append("%d %s ready to harvest" % [e.ripe, nm.to_lower()])
+				if e.grow > 0:
+					lines.append("%s: day %d of %d" % [nm, e.age, e.days])
+					if e.thirsty > 0:
+						lines.append("%d need%s water today" % [e.thirsty, "s" if e.thirsty == 1 else ""])
+					if short == "":
+						short = "%d/%d" % [e.age, e.days]
+						tone = "warn" if e.thirsty > 0 else "plain"
+			var b := WorldBubble.make(icon, short, tone, "\n".join(lines), tone == "ready")
+			b.position = Vector3(e.center.x, g[0].y + lift, e.center.z)
+			b.visible = false
+			b.set_meta("field", k)
+			_bubbles.add_child(b)
+			crop_bubbles["%d:%s" % [k, c]] = b
+			if not field_bubbles.has(k):
+				field_bubbles[k] = b
 		_bubble_check = 0.0
+	_spread_bubbles()
+
+
+## Bubbles over neighbouring crops can touch: nudge them apart sideways.
+func _spread_bubbles() -> void:
+	var bs: Array = crop_bubbles.values()
+	for pass_i in 4:
+		for i in bs.size():
+			for j in range(i + 1, bs.size()):
+				var a: WorldBubble = bs[i]
+				var b: WorldBubble = bs[j]
+				var need := (a.width() + b.width()) * 0.5 + 0.06
+				var dx := b.position.x - a.position.x
+				var dz := b.position.z - a.position.z
+				# The camera looks along -x/-z diagonally: screen-sideways is (1, 0, -1).
+				var side := (dx - dz) * 0.7071
+				var depth := (dx + dz) * 0.7071
+				if absf(depth) < 0.5 and absf(side) < need:
+					var push := (need - absf(side)) * 0.5 * (1.0 if side >= 0.0 else -1.0)
+					var v := Vector3(0.7071, 0, -0.7071) * push
+					b.position += v
+					a.position -= v
 
 
 static func _bar_texture(step: int, state: String) -> Texture2D:

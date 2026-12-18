@@ -1747,6 +1747,22 @@ func _solid_box(c: Vector3, half: Vector2, rot: float) -> void:
 					_nav.set_point_solid(Vector2i(i, j), true)
 
 
+## build-8i: can the farmer stand at p (on the walking grid, not in a fence or building)?
+func walkable(p: Vector3) -> bool:
+	if _nav == null or _nav_dirty:
+		_build_nav()
+	var c := _cell(p)
+	return _nav.is_in_boundsv(c) and not _nav.is_point_solid(c)
+
+
+## build-8i: does a walk from a to b actually get to b (not just to the nearest open ground)?
+func reaches(a: Vector3, b: Vector3) -> bool:
+	if not walkable(b):
+		return false
+	var pts := find_path(a, b)
+	return not pts.is_empty() and Vector2(pts[-1].x - b.x, pts[-1].z - b.z).length() < 0.3
+
+
 func _cell(p: Vector3) -> Vector2i:
 	return Vector2i(floori((p.x + size * 0.5) * NAV), floori((p.z + size * 0.5) * NAV))
 

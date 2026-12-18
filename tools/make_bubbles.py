@@ -79,5 +79,8 @@ for d in ("skin", "icons"):
 for tone in TONES:
     bubble(136, tone, os.path.join(GAME, "ui", "skin", "bubble_round_%s.png" % tone))
     bubble(236, tone, os.path.join(GAME, "ui", "skin", "bubble_pill_%s.png" % tone))
+    # build-8i: wider pills, so longer text ("Ready", "12/14", "\u00d710") fits inside (WorldBubble.PILL_WIDTHS)
+    for w in (300, 370, 450, 540):
+        bubble(w, tone, os.path.join(GAME, "ui", "skin", "bubble_pill%d_%s.png" % (w, tone)))
 pond_icon(os.path.join(GAME, "ui", "icons", "pond.png"))
 print("ok")

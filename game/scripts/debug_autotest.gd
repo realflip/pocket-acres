@@ -1136,6 +1136,7 @@ func _run_build() -> void:
 	await _test_playtest2(b)
 	await _test_inbox_7i(b)
 	await _test_inbox_8f(b)
+	await _test_inbox_8i(b)
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3167,6 +3168,104 @@ func _yes() -> void:
 ## Move / Bulldoze / Upgrade.
 ## build-8f: Marlon's Dec 17 playtest stickies: seed groups + picker, the shovel digs up
 ## (the sickle only harvests), partial upgrades, hoe energy, field bubbles when near.
+## build-8i: Marlon's Dec 17 (22:32) stickies + planting energy.
+func _test_inbox_8i(_b) -> void:
+	var plot = main.plot
+	var e_hold := Game.energy
+	Game.energy = Game.max_energy()
+	# 1. Planting costs energy: half a point a garden seed (1 every second seed).
+	var gts: Array = []
+	for t in plot.tiles:
+		if plot.kind_at(t) in ["garden", "any"] and plot.tiles[t].crop == "" and plot.tiles[t].get("spr", 0) == 0 and not plot.in_greenhouse(t):
+			gts.append(t)
+		if gts.size() >= 4:
+			break
+	Game.add_item("seed_turnip", 4)
+	Game.add_item("seed_carrot", 4)
+	Game.plant_half = 0
+	var e0 := Game.energy
+	var acts := []
+	for i in gts.size():
+		var d: Dictionary = plot.tiles[gts[i]]
+		d.tilled = true
+		d.watered = true
+		acts.append(plot.use_item(gts[i], "seed_turnip" if i < 2 else "seed_carrot"))
+	_log("8i garden planting: acts=%s seeds=%d energy cost=%d plant_half=%d (big field by hand: %d a seed)" % [acts, gts.size(), e0 - Game.energy, Game.plant_half, Game.BIG_HAND_PICK])
+	# 2. One bubble per crop in a field, each sized to its text.
+	await _frames(4)
+	var keys: Array = plot.crop_bubbles.keys().filter(func(k): return str(k).begins_with("%d:" % plot.field_of(gts[0]))) if not gts.is_empty() else []
+	var txt := []
+	for k in keys:
+		var bb: WorldBubble = plot.crop_bubbles[k]
+		txt.append("%s=%s(%s, %.2fm)" % [k, bb.icon_name, bb.text, bb.width()])
+	_log("8i bubbles in that field: %d %s" % [keys.size(), txt])
+	var widths := []
+	for t in ["2/4", "10/12", "Ready", "\u00d710", "Dead"]:
+		widths.append("%s->%d" % [t, WorldBubble.pill_width_for(t)])
+	_log("8i pill widths: %s" % [widths])
+	if not gts.is_empty():
+		main.player.global_position = plot.tile_center(gts[0]) + Vector3(0.4, 0, 0.9)
+		_focus(plot.tile_center(gts[0]), 3.0)
+		await _frames(30)
+		await _shot("m05_bubble_per_crop")
+		main.camera.target = main.player
+	for t in gts:
+		var d: Dictionary = plot.tiles[t]
+		d.crop = ""
+		d.age = 0
+		plot._refresh(t)
+	# 3. Seed slot tags.
+	var hud = main.hud
+	var tags := []
+	for i in hud.slot_tags:
+		tags.append("%d:%s" % [i, hud.slot_tags[i].text])
+	_log("8i seed slot tags: %s" % [tags])
+	await _shot("m06_seed_tags")
+	# 4. Truck beside a fence: block the spot behind it, it's used from the side.
+	var tr = main.truck
+	var all_n: int = tr.all_spots().size()
+	var free_before: int = tr.use_spots().size()
+	main.world.nav_blockers.append([tr.stand_pos, Vector2(0.5, 0.5), 0.0])
+	main.world._nav_dirty = true
+	var spots_after: Array = tr.use_spots()
+	var spot: Vector3 = main._truck_spot()
+	_log("8i truck spots: all=%d free=%d; behind blocked -> free=%d, behind free=%s, walk to %s (stand %s), near there=%s" % [all_n, free_before, spots_after.size(), main.world.walkable(tr.stand_pos), spot, tr.stand_pos, tr.near(spot)])
+	main._update_truck_blocker()
+	# 5. Piles: what you can't carry waits on the ground; walk over it to pick up what fits.
+	# Empty hands first (the test farm carries a lot of lumber): set it aside, put it back after.
+	var had := Game.count("lumber")
+	var had_stone := Game.count("stone")
+	Game.inventory.erase("lumber")
+	Game.inventory.erase("stone")
+	var lim: int = Game.carry_limit("lumber")
+	var at: Vector3 = main.player.global_position + Vector3(1.2, 0, 0)
+	var pile: Dictionary = Game.drop_pile(at.x, at.z, {"lumber": lim + 2})
+	Game.drop_pile(at.x + 0.3, at.z, {"stone": 1}) # close by: joins the same pile
+	await _frames(3)
+	_log("8i pile: piles=%d items=%s node=%s thing=%s" % [Game.piles.size(), pile.get("items", {}), main.pile_nodes.has(str(pile.id)), main._thing_at(at).get("kind", "")])
+	var saved: Dictionary = Game.to_dict({})
+	_log("8i pile in save: %s" % [saved.get("piles", [])])
+	_focus(at, 3.0)
+	await _frames(10)
+	await _shot("m07_pile")
+	main.camera.target = main.player
+	main.player.global_position = at
+	await _frames(40)
+	_log("8i walked over: picked up lumber %d stone %d (hand limit %d), pile left=%s" % [Game.count("lumber"), Game.count("stone"), lim, Game.pile_by_id(str(pile.id)).get("items", {})])
+	for pair in [["lumber", had], ["stone", had_stone]]:
+		if int(pair[1]) > 0:
+			Game.inventory[pair[0]] = int(pair[1])
+		else:
+			Game.inventory.erase(pair[0])
+	Game.inventory_changed.emit()
+	Game.piles.clear()
+	Game.piles_changed.emit()
+	await _frames(2)
+	_log("8i piles cleared: nodes=%d" % main.pile_nodes.size())
+	Game.energy = e_hold
+
+
+
 func _test_inbox_8f(_b) -> void:
 	var plot = main.plot
 	var e_hold := Game.energy

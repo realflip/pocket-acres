@@ -9,6 +9,11 @@ const TONES := ["plain", "ready", "warn", "alert"]
 ## How close the farmer must be (metres, on the ground) to see the full text.
 const DETAIL_RANGE := 2.2
 const SIZE := 0.42 # bubble height in metres
+## build-8i: pill art comes in these widths (px; the art is 148 px tall); the narrowest one
+## the short text fits in is used (tools/make_bubbles.py). 236 is bubble_pill_<tone>.png.
+const PILL_WIDTHS := [236, 300, 370, 450, 540]
+const SHORT_SIZE := 40
+const SHORT_PIXEL := 0.0042
 
 var icon_name := ""
 var text := ""
@@ -16,6 +21,8 @@ var tone := "plain"
 var detail := ""
 var _detail_label: Label3D
 var _bob := false
+var _w := 136 # art width in px
+var _icon_y := 0.0
 var _t := 0.0
 var _check := 0.0
 ## Only the bubble nearest the farmer shows its full text, so neighbours don't pile up.
@@ -35,13 +42,35 @@ static func make(icon: String, short_text := "", bubble_tone := "plain", full_te
 	return b
 
 
+## The pill width (art px) whose text area fits `t` at the short-text size.
+static func pill_width_for(t: String) -> int:
+	var px := SIZE / 148.0
+	var tw := UiKit.font(true).get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, SHORT_SIZE).x * SHORT_PIXEL / px
+	for w in PILL_WIDTHS:
+		if w - 126 >= tw:
+			return w
+	return PILL_WIDTHS[-1]
+
+
+## The bubble's width in metres.
+func width() -> float:
+	return _w * SIZE / 148.0
+
+
 func _build() -> void:
 	var pill := text != ""
+	var px := SIZE / 148.0
+	_w = pill_width_for(text) if pill else 136
 	var bg := Sprite3D.new()
 	bg.name = "Paper"
-	bg.texture = load("res://ui/skin/bubble_%s_%s.png" % ["pill" if pill else "round", tone])
+	var tex := "res://ui/skin/bubble_%s_%s.png" % ["pill" if _w == 236 else "pill%d" % _w, tone] if pill \
+		else "res://ui/skin/bubble_round_%s.png" % tone
+	if not ResourceLoader.exists(tex):
+		tex = "res://ui/skin/bubble_%s_%s.png" % ["pill" if pill else "round", tone]
+		_w = 236 if pill else 136
+	bg.texture = load(tex)
 	_style(bg, 20)
-	bg.pixel_size = SIZE / 148.0
+	bg.pixel_size = px
 	add_child(bg)
 	# The bubble's tail ends at this node's origin: lift the art so it sits above it.
 	bg.position.y = SIZE * 0.5
@@ -52,13 +81,15 @@ func _build() -> void:
 		ic.texture = load(path)
 	_style(ic, 21)
 	ic.pixel_size = SIZE * 0.58 / 128.0
-	ic.position = Vector3(-SIZE * 0.36 if pill else 0.0, SIZE * 0.57, 0.0)
+	# Icon centre sits 65 px in from the left end of a pill (in the round end).
+	ic.position = Vector3((65.0 - _w * 0.5) * px if pill else 0.0, SIZE * 0.57, 0.0)
 	add_child(ic)
 	if pill:
-		var lb := _label(text, 40, Color("5a3a22"))
+		var lb := _label(text, SHORT_SIZE, Color("5a3a22"))
 		lb.name = "Short"
 		lb.outline_size = 0
-		lb.position = Vector3(SIZE * 0.32, SIZE * 0.57, 0.0)
+		# Centred in the space right of the icon (108 px from the left, 18 px from the right end).
+		lb.position = Vector3(((108.0 + _w - 18.0) * 0.5 - _w * 0.5) * px, SIZE * 0.57, 0.0)
 		lb.render_priority = 22
 		add_child(lb)
 	if detail != "":
@@ -88,7 +119,7 @@ func _label(t: String, size: int, col: Color) -> Label3D:
 	lb.text = t
 	lb.font = UiKit.font(true)
 	lb.font_size = size
-	lb.pixel_size = 0.0042
+	lb.pixel_size = SHORT_PIXEL
 	lb.modulate = col
 	lb.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	lb.no_depth_test = true

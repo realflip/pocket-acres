@@ -30,6 +30,8 @@ var energy_bar: ProgressBar
 var energy_label: Label
 var slots: Array[PanelContainer] = []
 var slot_counts: Array[Label] = []
+var slot_tags := {} # build-8i: slot index -> "Garden" / "Field" tag Label on seed slots, for tests
+var _slot_faders: Array = [] # what dims on an empty slot (icon + count; the tag stays readable)
 var prompt: PanelContainer
 var prompt_label: Label
 var prompt_key: Label
@@ -412,6 +414,8 @@ func _rebuild_slots() -> void:
 		c.queue_free()
 	slots.clear()
 	slot_counts.clear()
+	slot_tags.clear()
+	_slot_faders.clear()
 	_slot_ids = Game.hotbar()
 	for i in _slot_ids.size():
 		var slot := PanelContainer.new()
@@ -445,6 +449,18 @@ func _rebuild_slots() -> void:
 		cnt.position = Vector2(34, 52)
 		cnt.size = Vector2(44, 28)
 		inner.add_child(cnt)
+		# build-8i (Marlon's sticky): seed slots say which seeds they hold, on a little tab on top.
+		if Game.ITEMS.get(_slot_ids[i], {}).has("plants"):
+			var tag := _label("Garden" if Game.seed_group(_slot_ids[i]) == "garden" else "Field", 14, CREAM)
+			tag.name = "SeedTag"
+			tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			tag.add_theme_stylebox_override("normal", UiKit.box(Color("6b8f3a") if Game.seed_group(_slot_ids[i]) == "garden" else Color("b0832e"), Color("5a3a22"), 8, 2, false, 0))
+			tag.position = Vector2(8, -22)
+			tag.size = Vector2(68, 22)
+			tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			inner.add_child(tag)
+			slot_tags[i] = tag
+		_slot_faders.append([ic, cnt, key])
 		slots.append(slot)
 		slot_counts.append(cnt)
 
@@ -676,7 +692,9 @@ func _update_hotbar() -> void:
 		slots[i].add_theme_stylebox_override("panel", st)
 		var n := Game.slot_count(i)
 		slot_counts[i].text = "" if n < 0 else str(n)
-		slots[i].modulate.a = 0.45 if n == 0 else 1.0
+		# Empty slot: dim the icon and number, not the seed tag (build-8i).
+		for c in _slot_faders[i]:
+			(c as CanvasItem).modulate.a = 0.45 if n == 0 else 1.0
 	item_name_label.text = Game.item_name(Game.selected_item())
 
 

@@ -152,6 +152,9 @@ func _ready() -> void:
 	truck = TruckScript.new()
 	truck.name = "Truck"
 	add_child(truck)
+	Game.piles_changed.connect(_refresh_piles)
+	_refresh_piles.call_deferred()
+	truck.spot_ok = func(q: Vector3) -> bool: return not Game.is_blank() or world == null or world.walkable(q)
 	refresh_tractor.call_deferred()
 
 	cursor = CursorScript.new()
@@ -614,6 +617,7 @@ func _process(delta: float) -> void:
 		return
 	if _sleeping or _on_trip:
 		return
+	_check_piles(delta)
 	if build and build.active:
 		cursor.visible = false
 		return
@@ -738,7 +742,7 @@ func _on_left_press(shift: bool) -> void:
 			open_truck()
 		else:
 			_going_to_truck = true
-			go_to(truck.stand_pos, 0.3)
+			go_to(_truck_spot(), 0.3)
 	elif _flat(_mouse_ground - house_door) < DOOR_CLICK_RANGE:
 		cancel_jobs()
 		_going_to_bed = true
@@ -1210,6 +1214,9 @@ func _animal_route(a: Vector3, b: Vector3) -> Array[Vector3]:
 
 # ---------- animals, trough, eggs, Hana ----------
 func _thing_at(p: Vector3) -> Dictionary:
+	var pid := _pile_at(p)
+	if pid != "":
+		return {"kind": "pile", "id": pid}
 	if tractor_node and tractor_node.hit(p):
 		return {"kind": "tractor", "id": ""}
 	if barrow.hit(p):
@@ -1267,6 +1274,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 
 func _thing_prompt(t: Dictionary) -> String:
 	match t.kind:
+		"pile":
+			return "Pick up " + _pile_words(Game.pile_by_id(t.id))
 		"hana":
 			return "Talk to Hana"
 		"villager":
@@ -1411,6 +1420,9 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"pet": return pet.position if pet else player.global_position
 		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
+		"pile":
+			var q := Game.pile_by_id(t.id)
+			return player.global_position if q.is_empty() else Vector3(float(q.x), 0, float(q.z))
 		"water": return herd_by_key(t.get("pen", "0")).TROUGH_STAND
 		"feeder": return herd_by_key(t.get("pen", "0")).FEEDER_STAND
 		"eggs": return herd_by_key(t.get("pen", "0")).COOP_EGGS
@@ -1442,6 +1454,7 @@ func _interact_range(t: Dictionary) -> float:
 		"feeder": return 0.75
 		"eggs": return 0.75
 		"prop": return 0.95
+		"pile": return 0.6
 		"house":
 			return SLEEP_RANGE
 		"bench":
@@ -1506,6 +1519,9 @@ func _do_interact(t: Dictionary) -> void:
 	player.face_toward(_look_pos(t))
 	if t.kind == "prop":
 		_swing_at_prop(t)
+		return
+	if t.kind == "pile":
+		_pick_up_pile(t.id, true)
 		return
 	if t.kind == "site":
 		_build_session(t)
@@ -1844,7 +1860,7 @@ func drive_home() -> void:
 	hud.fade_to(0.0, "", 0.6)
 	Sfx.play("truck", -2.0, 0.03)
 	await truck.drive_back(1.6)
-	player.global_position = truck.stand_pos + Vector3(0, 0.05, 0)
+	player.global_position = _truck_spot() + Vector3(0, 0.05, 0)
 	player.visible = true
 	player.input_enabled = true
 	camera.target = player
@@ -2146,12 +2162,7 @@ func _swing_at_prop(t: Dictionary) -> void:
 		Sfx.play("error", -6.0)
 		Game.toast.emit("That needs the %s (%s)" % [Game.item_name(tool).to_lower(), _slot_key(tool)], tool)
 		return
-	# Lumber and stone are bulky: if your arms (or barrow) and the shed are both full, stop.
-	for id in c.gives:
-		if Game.carry_limit(id) + maxi(0, Game.shed_capacity() - Game.shed_used()) < int(c.gives[id]):
-			Sfx.play("error", -6.0)
-			Game.toast.emit(Game.can_carry(id, int(c.gives[id])) + ". Use it on a building, or make room in the shed", id)
-			return
+	# build-8i: lumber and stone you can't carry drop on the ground in a pile (no refusal).
 	if not Game.use_energy(Game.tool_energy(tool)):
 		Game.toast.emit("Too tired. Time for bed?", "bed")
 		return
@@ -2190,16 +2201,21 @@ func _swing_at_prop(t: Dictionary) -> void:
 	world.finish_prop(p)
 	var got := PackedStringArray()
 	var gives: Dictionary = c.gives
+	var dropped := {}
 	for id in gives:
-		# What you can't carry is stacked in the storage shed for you.
+		# build-8i (Marlon's idea): what you can't carry drops on the ground beside you, in a
+		# pile to fetch later (walk over it or click it), or leave it.
 		var hand := mini(int(gives[id]), Game.carry_limit(id))
 		Game.add_item(id, hand)
 		var rest := int(gives[id]) - hand
 		if rest > 0:
-			var k := mini(rest, maxi(0, Game.shed_capacity() - Game.shed_used()))
-			if k > 0:
-				Game.shed[id] = Game.shed_count(id) + k
-		got.append("+%d %s" % [gives[id], Game.item_name(id)] + (" (some to the shed)" if rest > 0 else ""))
+			dropped[id] = rest
+		got.append("+%d %s" % [gives[id], Game.item_name(id)] + (" (%d on the ground)" % rest if rest > 0 else ""))
+	if not dropped.is_empty():
+		var spot := _pile_spot(pos)
+		Game.drop_pile(spot.x, spot.z, dropped)
+		_pile_quiet = 1.5
+		Game.toast.emit("Your hands are full: the rest is in a pile on the ground. Pick it up any time", dropped.keys()[0])
 	match what:
 		"tree":
 			Sfx.play("hay", 0.0)
@@ -2222,6 +2238,156 @@ func _swing_at_prop(t: Dictionary) -> void:
 	if not got.is_empty():
 		Vfx.float_text(self, pos, "  ".join(got))
 	save_game()
+
+
+# ---------- build-8i: piles on the ground ----------
+var _piles_node: Node3D
+var pile_nodes := {} # pile id -> Node3D, for tests
+var _pile_check := 0.0
+var _pile_quiet := 0.0 # don't pick a pile straight back up the moment it drops
+const PILE_PICK_RANGE := 0.4 # walk this close to a pile and you pick up what fits
+
+
+## Where a pile goes: at the farmer's feet, beside what was cleared.
+func _pile_spot(cleared_at: Vector3) -> Vector3:
+	var p := player.global_position
+	if _flat(p - cleared_at) < 0.3:
+		p = cleared_at + Vector3(0.5, 0, 0)
+	return p
+
+
+func _pile_at(p: Vector3) -> String:
+	for q in Game.piles:
+		if Vector2(p.x - float(q.x), p.z - float(q.z)).length() < 0.4:
+			return str(q.id)
+	return ""
+
+
+func _pile_words(q: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for id in q.get("items", {}):
+		parts.append("%d %s" % [int(q.items[id]), Game.item_name(id).to_lower()])
+	return ", ".join(parts)
+
+
+func _refresh_piles() -> void:
+	if _piles_node == null:
+		_piles_node = Node3D.new()
+		_piles_node.name = "Piles"
+		add_child(_piles_node)
+	for c in _piles_node.get_children():
+		c.queue_free()
+	pile_nodes.clear()
+	for q in Game.piles:
+		var n := _make_pile(q)
+		n.position = Vector3(float(q.x), 0.0, float(q.z))
+		_piles_node.add_child(n)
+		pile_nodes[str(q.id)] = n
+
+
+static var _pile_mats := {}
+
+
+func _pile_mat(hex: String) -> StandardMaterial3D:
+	if not _pile_mats.has(hex):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(hex)
+		m.roughness = 0.9
+		_pile_mats[hex] = m
+	return _pile_mats[hex]
+
+
+## A little heap: logs for lumber, round stones for stone, a box for anything else; plus a
+## bubble with the main item and how many.
+func _make_pile(q: Dictionary) -> Node3D:
+	var root := Node3D.new()
+	root.name = str(q.id)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(str(q.id))
+	var total := 0
+	var main_id := ""
+	var i := 0
+	for id in q.items:
+		var n := int(q.items[id])
+		total += n
+		if main_id == "" or n > int(q.items[main_id]):
+			main_id = id
+		for k in mini(n, 6):
+			var mi := MeshInstance3D.new()
+			if id == "lumber":
+				var cy := CylinderMesh.new()
+				cy.top_radius = 0.045
+				cy.bottom_radius = 0.045
+				cy.height = 0.4
+				cy.radial_segments = 8
+				cy.material = _pile_mat("9a6a3c")
+				mi.mesh = cy
+				mi.rotation = Vector3(0, rng.randf_range(-0.2, 0.2), PI / 2.0)
+				mi.position = Vector3(0, 0.045 + floori(k / 3.0) * 0.08, (k % 3 - 1) * 0.095 + (0.04 if k >= 3 else 0.0))
+			elif id == "stone":
+				var sp := SphereMesh.new()
+				sp.radius = 0.065
+				sp.height = 0.09
+				sp.radial_segments = 10
+				sp.rings = 5
+				sp.material = _pile_mat("a39b90")
+				mi.mesh = sp
+				mi.position = Vector3(rng.randf_range(-0.12, 0.12), 0.04 + floori(k / 4.0) * 0.06, rng.randf_range(-0.12, 0.12)) + Vector3(0.18 * i, 0, 0)
+			else:
+				var bx := BoxMesh.new()
+				bx.size = Vector3(0.12, 0.1, 0.12)
+				bx.material = _pile_mat("c99560")
+				mi.mesh = bx
+				mi.position = Vector3(rng.randf_range(-0.1, 0.1), 0.05 + floori(k / 3.0) * 0.1, rng.randf_range(-0.1, 0.1))
+			root.add_child(mi)
+		i += 1
+	var b := WorldBubble.make(main_id, "\u00d7%d" % total, "plain", _pile_words(q).capitalize() + "\nClick or walk over it to pick it up")
+	b.position = Vector3(0, 0.35, 0)
+	root.add_child(b)
+	return root
+
+
+## Pick up what fits. clicked: say so even when nothing fits.
+func _pick_up_pile(id: String, clicked: bool) -> void:
+	var q := Game.pile_by_id(id)
+	if q.is_empty():
+		return
+	var pos := Vector3(float(q.x), 0, float(q.z))
+	var got := Game.take_pile(id)
+	if got.is_empty():
+		if clicked:
+			Sfx.play("error", -6.0)
+			var first: String = q.items.keys()[0]
+			var why := Game.can_carry(first, 1)
+			Game.toast.emit(why if why != "" else "Your hands are full", first)
+		return
+	Sfx.play("harvest", -4.0, 0.15)
+	for it in got:
+		Vfx.float_item(self, pos + Vector3(0, 0.3, 0), it, int(got[it]))
+	var left := Game.pile_by_id(id)
+	if not left.is_empty():
+		Game.toast.emit("Picked up what fits. %s still on the ground" % _pile_words(left).capitalize(), got.keys()[0])
+	save_game()
+
+
+## Walk over a pile and you pick up what fits.
+func _check_piles(delta: float) -> void:
+	if _pile_quiet > 0.0:
+		_pile_quiet -= delta
+		return
+	_pile_check -= delta
+	if _pile_check > 0.0 or Game.piles.is_empty() or player == null or player.ride:
+		return
+	_pile_check = 0.3
+	var here := player.global_position
+	for q in Game.piles.duplicate():
+		if Vector2(here.x - float(q.x), here.z - float(q.z)).length() < PILE_PICK_RANGE:
+			var can := false
+			for it in q.items:
+				if Game.carry_limit(it) > 0:
+					can = true
+			if can:
+				_pick_up_pile(str(q.id), false)
 
 
 # ---------- building it yourself ----------
@@ -2885,6 +3051,20 @@ func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
 			_at_impact(plot.fx_delay, func(): _tile_fx(tt, done))
 			job_queue.erase(t2)
 	_refresh_markers()
+
+
+## build-8i: the nearest spot beside the truck the farmer can walk to (behind it, either side,
+## in front), so a truck parked along a fence can still be used.
+func _truck_spot() -> Vector3:
+	if not Game.is_blank() or world == null:
+		return truck.stand_pos
+	var here := player.global_position
+	var spots: Array = truck.use_spots()
+	spots.sort_custom(func(a, b): return _flat(a - here) < _flat(b - here))
+	for s in spots:
+		if world.reaches(here, s):
+			return s
+	return spots[0]
 
 
 ## The parked truck (and trailer) is in the way: walk around it, with room for the farmer.
