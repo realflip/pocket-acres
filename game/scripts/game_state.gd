@@ -576,7 +576,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8s beta"
+const VERSION := "v0.8t beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -2127,6 +2127,140 @@ func _villager_pick(id: String, rng: RandomNumberGenerator) -> Array:
 	return [item, n]
 
 
+# ---------- build-8t: market day stall (Marlon, Dec 18-19) ----------
+## Every MARKET_EVERY days you can rent a stall on the village square and sell from the truck
+## at your own prices. Demand (0-100 per item) sets how keen shoppers are; selling a lot lowers
+## it, and it drifts back each day. Fair prices build reputation (more shoppers, cheaper rent).
+const MARKET_EVERY := 7
+const MARKET_RENT := 100
+const MARKET_SECONDS := 150.0
+const MARKET_REQUEST_BONUS := 1.5
+const MARKET_LEVELS := [
+	{"name": "Plain table", "price": 0, "kinds": 6, "crowd": 1.0, "desc": ""},
+	{"name": "Striped awning", "price": 600, "kinds": 6, "crowd": 1.15, "desc": "More shoppers stop by (+15%)"},
+	{"name": "Bigger table", "price": 1500, "kinds": 8, "crowd": 1.15, "desc": "Put out 8 kinds"},
+	{"name": "Farm-name sign", "price": 3000, "kinds": 10, "crowd": 1.35, "desc": "10 kinds, and shoppers know your farm (+35% shoppers)"},
+]
+const MARKET_DEFAULT := {"rep": 20.0, "level": 0, "demand": {}, "request": {}, "visits": 0, "done_day": 0}
+var market := MARKET_DEFAULT.duplicate(true)
+
+
+func is_market_day(d: int = -1) -> bool:
+	var ds := day_of_season(d)
+	return ds % MARKET_EVERY == 0 or (season_days < MARKET_EVERY and ds == season_days)
+
+
+## Days until the next market day (0 = today).
+func days_to_market() -> int:
+	for k in range(0, 30):
+		if is_market_day(day + k):
+			return k
+	return -1
+
+
+func market_open_today() -> bool:
+	return is_market_day() and int(market.done_day) != day
+
+
+func market_rent() -> int:
+	return maxi(40, MARKET_RENT - int(float(market.rep) / 2.0))
+
+
+func market_level() -> Dictionary:
+	return MARKET_LEVELS[clampi(int(market.level), 0, MARKET_LEVELS.size() - 1)]
+
+
+func market_next_level() -> Dictionary:
+	var n := int(market.level) + 1
+	return MARKET_LEVELS[n] if n < MARKET_LEVELS.size() else {}
+
+
+func market_upgrade() -> bool:
+	var nx := market_next_level()
+	if nx.is_empty() or coins < int(nx.price):
+		return false
+	add_coins(-int(nx.price))
+	market.level = int(market.level) + 1
+	return true
+
+
+## Out-of-season produce is rare (90), the season's festival favourites popular (85), the rest 65.
+func market_base_demand(id: String) -> int:
+	var c := crop_of(id)
+	if c != "" and not in_season(c):
+		return 90
+	if id in festival().favor:
+		return 85
+	return 65
+
+
+func market_demand(id: String) -> int:
+	return int(market.demand.get(id, market_base_demand(id)))
+
+
+## Each morning demand drifts 10 back toward normal.
+func market_new_day() -> void:
+	for id in market.demand.keys():
+		var b := market_base_demand(id)
+		var v := int(market.demand[id])
+		v = mini(b, v + 10) if v < b else maxi(b, v - 10)
+		if v == b:
+			market.demand.erase(id)
+		else:
+			market.demand[id] = v
+
+
+func market_price(id: String, f: float) -> int:
+	return maxi(1, roundi(int(ITEMS.get(id, {}).get("sell", 0)) * f))
+
+
+## Chance a shopper who likes it buys at price factor f: cheaper and hotter sell better.
+func market_buy_chance(id: String, f: float) -> float:
+	return clampf(market_demand(id) / 100.0 * clampf(1.25 - 0.5 * f, 0.05, 1.0), 0.02, 0.98)
+
+
+## Sell n from the truck at factor f. Returns coins. Lowers demand; fair prices add reputation.
+func market_sell(id: String, n: int, f: float) -> int:
+	n = mini(n, cargo_count(id))
+	if n <= 0:
+		return 0
+	var got := market_price(id, f) * n
+	cargo[id] = cargo_count(id) - n
+	if cargo[id] <= 0:
+		cargo.erase(id)
+	add_coins(got)
+	cargo_changed.emit()
+	_log_shipped(id, n, got)
+	market.demand[id] = maxi(5, market_demand(id) - 4 * n)
+	var r := float(market.rep)
+	if f <= 1.2:
+		r += 0.4 * n
+	elif f >= 1.6:
+		r -= 0.5 * n
+	market.rep = clampf(r, 0.0, 100.0)
+	return got
+
+
+## After a market day: count it, and a neighbour may ask for something next time.
+func market_finish(rng: RandomNumberGenerator) -> Dictionary:
+	market.visits = int(market.visits) + 1
+	market.done_day = day
+	market.request = {}
+	var items: Array = []
+	for sid in season_seeds():
+		items.append(CROPS[ITEMS[sid].plants].item)
+	if not done_piece("coop").is_empty():
+		items.append("egg")
+	if not done_piece("barn").is_empty():
+		items.append("milk")
+	if items.is_empty() or rng.randf() > 0.7:
+		return {}
+	var who: Array = VILLAGERS.keys()
+	var id: String = who[rng.randi() % who.size()]
+	market.request = {"who": str(VILLAGERS[id].name), "item": items[rng.randi() % items.size()], "n": rng.randi_range(3, 6)}
+	return market.request
+
+
 ## build-8r: the crop an item comes from ("" if none).
 func crop_of(item: String) -> String:
 	for c in CROPS:
@@ -2660,7 +2794,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
-		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -2939,6 +3073,19 @@ func load_game() -> Dictionary:
 	big_bed = bool(data.get("big_bed", false))
 	has_rod = bool(data.get("has_rod", false))
 	stall = _int_dict(data.get("stall", {}))
+	# build-8t: market day stall.
+	var mk: Dictionary = data.get("market", {})
+	market = MARKET_DEFAULT.duplicate(true)
+	for k in mk:
+		market[k] = mk[k]
+	market.level = int(market.level)
+	market.done_day = int(market.done_day)
+	market.visits = int(market.visits)
+	market.rep = float(market.rep)
+	var dm := {}
+	for k in market.demand:
+		dm[str(k)] = int(market.demand[k])
+	market.demand = dm
 	diary = []
 	var dy = data.get("diary", [])
 	if typeof(dy) == TYPE_ARRAY:
@@ -3002,6 +3149,7 @@ func peek_save_day() -> int:
 ## Back to a brand-new farm (used by "New game").
 func reset_all(mode: String = "starter") -> void:
 	farm_mode = mode
+	market = MARKET_DEFAULT.duplicate(true)
 	farm_name = slot_name
 	layout = new_layout() if mode == "blank" else {}
 	day = 1

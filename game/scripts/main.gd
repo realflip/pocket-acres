@@ -2052,11 +2052,45 @@ func drive_to_market() -> void:
 	await hud.fade_to(1.0, "Driving to the village...", 0.6)
 	Game.advance_minutes(Game.travel_minutes())
 	await get_tree().create_timer(0.6).timeout
-	var m := MarketPanelScript.new()
-	m.home_requested.connect(drive_home)
-	hud.open_modal(m)
+	_open_market_panel(0)
 	await hud.fade_to(0.0, "", 0.5)
 	Game.chore_event("market")
+
+
+func _open_market_panel(earned := 0) -> void:
+	var m := MarketPanelScript.new()
+	m.earned = earned
+	m.home_requested.connect(drive_home)
+	m.stall_requested.connect(open_market_day)
+	hud.open_modal(m)
+
+
+# ---------- build-8t: market day ----------
+const MarketDayScript := preload("res://scripts/market_day.gd")
+var market_day: Node3D = null
+
+
+func open_market_day(auto := false) -> void:
+	var m = hud.modal
+	var before: int = m.earned if m and m.get("earned") != null else 0
+	await hud.fade_to(1.0, "Setting up your stall...", 0.4)
+	hud.close_modal()
+	market_day = MarketDayScript.new()
+	market_day.main = self
+	market_day.autoplay = auto
+	add_child(market_day)
+	market_day.finished.connect(func(got: int):
+		var md := market_day
+		market_day = null
+		await hud.fade_to(1.0, "", 0.3)
+		if is_instance_valid(md):
+			md.queue_free()
+		if got > 0:
+			Game.advance_minutes(180)
+		_open_market_panel(before + got)
+		hud.fade_to(0.0, "", 0.4))
+	market_day.begin()
+	await hud.fade_to(0.0, "", 0.4)
 
 
 func drive_home() -> void:
@@ -2111,6 +2145,12 @@ func sleep(passed_out: bool) -> void:
 	var births: Array = Game.animal_births(_birth_rng)
 	Game.start_next_day(Game.PASS_OUT_ENERGY if passed_out else 1.0)
 	Game.clock_running = false
+	# build-8t: demand drifts back each day; a reminder on market day and the day before.
+	Game.market_new_day()
+	if Game.is_market_day():
+		Game.toast.emit("Market day today! Load the truck and rent a stall at the village square", "market")
+	elif Game.days_to_market() == 1:
+		Game.toast.emit("Market day tomorrow: load the truck with your best produce", "market")
 	# build-8r: requests nobody can meet any more (not enough time to grow it) are dropped.
 	if Game.has_village():
 		for vid in Game.VILLAGERS:

@@ -4,6 +4,11 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8t beta": [
+		"Market day! Every 7th day you can rent a stall on the village square (from the market trip). Pick what to put out from your truck, set your own prices, and watch the shoppers. Hot items sell even when pricey; fair prices build your reputation (more shoppers, cheaper rent).",
+		"Stall upgrades: a striped awning, a bigger table and a sign with your farm's name. Neighbours sometimes ask you to bring something next market day, and pay extra for it.",
+		"The quick market still works any day at the usual prices.",
+	],
 	"v0.8s beta": [
 		"Small, medium and big fish: sunfish and perch are easy to land, carp, catfish and bass a bit harder, trout, pike and the golden carp as tough as before. The catch meter says which.",
 		"Your seed packets are listed on the Journal's crop calendar tab, including the out-of-season ones kept in your bag for later.",

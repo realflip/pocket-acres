@@ -1146,6 +1146,7 @@ func _run_build() -> void:
 	await _test_8q()
 	await _test_8r()
 	await _test_8s()
+	await _test_8t()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3314,6 +3315,62 @@ func _test_8o() -> void:
 	await _shot("o4_pause_sign")
 	main.close_panels()
 	await _frames(3)
+
+
+## build-8t: market day stall (rules, then a short sped-up market with the default picks).
+func _test_8t() -> void:
+	var days := []
+	for d in range(1, 16):
+		if Game.is_market_day(d):
+			days.append(d)
+	_log("8t rules: market days 1-15=%s rent=%d level=%s demand carrot=%d tomato=%d; buy chance carrot @50%%=%.2f @100%%=%.2f @200%%=%.2f" % [days, Game.market_rent(), Game.market_level().name,
+		Game.market_demand("carrot"), Game.market_demand("tomato"), Game.market_buy_chance("carrot", 0.5), Game.market_buy_chance("carrot", 1.0), Game.market_buy_chance("carrot", 2.0)])
+	var keep_day := Game.day
+	var keep_cargo: Dictionary = Game.cargo.duplicate()
+	var keep_market: Dictionary = Game.market.duplicate(true)
+	Game.day += Game.days_to_market()
+	Game.cargo = {"carrot": 20, "turnip": 15, "potato": 8}
+	Game.cargo_changed.emit()
+	Game.market.request = {"who": "Aiko", "item": "turnip", "n": 3}
+	var c0 := Game.coins
+	var open_ok := Game.market_open_today()
+	main.open_market_day(true)
+	for i in 60:
+		await _frames(1)
+		if main.market_day and main.market_day.state == "open":
+			break
+	var md = main.market_day
+	if md == null:
+		_log("8t market day: did not open")
+	else:
+		md.duration = 40.0
+		md.speed = 3.0
+		md.price["carrot"] = 1.5
+		await _frames(200)
+		await _shot("t1_market_square")
+		for i in 1200:
+			await _frames(1)
+			if md.state == "done":
+				break
+		await _frames(20)
+		await _shot("t2_market_summary")
+		_log("8t market day: open_today=%s state=%s earned=%d coins +%d sold=%s shoppers=%d bought=%d request done=%s rep %.1f -> %.1f demand carrot=%d; truck left %s; next request %s" % [open_ok, md.state, md.earned, Game.coins - c0, md.sold, md.customers, md.buyers, md.request_done, float(keep_market.rep), float(Game.market.rep), Game.market_demand("carrot"), Game.cargo, Game.market.request])
+		if md.buttons.has("summary_ok"):
+			md.buttons["summary_ok"].pressed.emit()
+		for i in 120:
+			await _frames(1)
+			if main.market_day == null and main.hud.modal != null:
+				break
+		await _frames(30)
+		await _shot("t3_back_at_market")
+		var mp = main.hud.modal
+		_log("8t back at the market: panel=%s earned shown=%s stall button=%s open today now=%s camera target=%s" % [mp != null, mp.get("earned") if mp else -1, mp.buttons.has("stall") if mp and mp.get("buttons") != null else "?", Game.market_open_today(), main.camera.target.name if main.camera.target else "none"])
+		main.close_panels()
+	Game.day = keep_day
+	Game.cargo = keep_cargo
+	Game.market = keep_market
+	Game.cargo_changed.emit()
+	await _frames(5)
 
 
 ## build-8s: fish sizes, the seed packet list.

@@ -2,6 +2,7 @@ extends Control
 ## Village market: sell what's in the truck, buy seeds into the truck, drive home.
 
 signal home_requested
+signal stall_requested # build-8t: market day: rent a stall
 
 var _sell_rows: VBoxContainer
 var _buy_rows: VBoxContainer # the section rows are being added to
@@ -54,6 +55,24 @@ func _ready() -> void:
 	_meter_label = UiKit.label("", 24)
 	top.add_child(_meter_label)
 	body.add_child(topp)
+	# build-8t: market day banner (or when the next one is).
+	var mrow := HBoxContainer.new()
+	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	mrow.add_theme_constant_override("separation", 12)
+	body.add_child(mrow)
+	if Game.market_open_today():
+		mrow.add_child(UiKit.label("It's market day! Rent a stall on the square and set your own prices.", 19, UiKit.DARK))
+		var sb := UiKit.button("Rent a stall (%d)" % Game.market_rent(), "gold", 20)
+		sb.pressed.connect(func(): stall_requested.emit())
+		mrow.add_child(sb)
+		buttons["stall"] = sb
+	else:
+		var dm := Game.days_to_market()
+		var mt := "Market day was today: see you next week." if Game.is_market_day() else ("Next market day: tomorrow" if dm == 1 else "Next market day in %d days" % dm)
+		mt += "  ·  Stall: %s, reputation %d" % [Game.market_level().name, roundi(float(Game.market.rep))]
+		if not Game.market.get("request", {}).is_empty():
+			mt += "  ·  %s wants %s" % [Game.market.request.who, Game.count_text(Game.market.request.item, int(Game.market.request.n))]
+		mrow.add_child(UiKit.label(mt, 17, UiKit.MUTED))
 
 	var cols := HBoxContainer.new()
 	cols.add_theme_constant_override("separation", 26)
