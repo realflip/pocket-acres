@@ -290,9 +290,13 @@ func _build_lane() -> void:
 		FarmPieces._box(lane, Vector3(0.16, 1.9, 0.16), gp + Vector3(sx, 0.95, 0), post)
 		FarmPieces._box(lane, Vector3(0.22, 0.06, 0.22), gp + Vector3(sx, 1.92, 0), FarmPieces.mat("6b4428"))
 	FarmPieces._box(lane, Vector3(1.4, 0.14, 0.14), gp + Vector3(0, 1.78, 0), post)
-	FarmPieces._box(lane, Vector3(0.7, 0.26, 0.05), gp + Vector3(0, 1.52, 0.04), FarmPieces.mat("f0a529"))
-	for sx in [-0.2, 0.2]:
-		FarmPieces._box(lane, Vector3(0.03, 0.14, 0.03), gp + Vector3(sx, 1.66, 0.04), post)
+	# build-8k+: the sign carries your farm's name (both faces), and is as wide as the name needs.
+	var sign := Node3D.new()
+	sign.name = "GateSign"
+	sign.position = gp + Vector3(0, 1.52, 0.12) # in front of the posts, so they don't hide the name
+	lane.add_child(sign)
+	_fill_name_board(sign)
+	Game.farm_name_changed.connect(func(): _fill_name_board(sign))
 
 
 # ---------- props (trees, rocks) ----------
@@ -308,6 +312,27 @@ func _add_prop(p: Dictionary) -> void:
 	n.rotation.y = p.v * 1.7 if p.kind != "well" else 0.4
 	_props.add_child(n)
 	_prop_nodes[p.id] = n
+
+
+## The gate sign: an orange board with the farm's name on both faces, between the posts.
+func _fill_name_board(sign: Node3D) -> void:
+	for c in sign.get_children():
+		sign.remove_child(c)
+		c.queue_free()
+	var nm := Game.farm_title()
+	var lbls := UiKit.name_labels(nm, 0.92, 0.2, 0.0032)
+	var bw: float = clampf(lbls[1] + 0.14, 0.7, 1.08)
+	(lbls[0] as Node).free()
+	FarmPieces._box(sign, Vector3(bw, 0.26, 0.05), Vector3.ZERO, FarmPieces.mat("f0a529"))
+	for sx in [-0.2, 0.2]:
+		FarmPieces._box(sign, Vector3(0.03, 0.14, 0.03), Vector3(sx, 0.14, 0), FarmPieces.mat("8a5a36"))
+	for face in [1.0, -1.0]:
+		var lb: Label3D = UiKit.name_labels(nm, 0.92, 0.2, 0.0032)[0]
+		lb.position = Vector3(0, 0, 0.027 * face)
+		lb.rotation.y = 0.0 if face > 0.0 else PI
+		lb.name = "FarmName" if face > 0.0 else "FarmNameBack"
+		lb.modulate = Color("5a3a22")
+		sign.add_child(lb)
 
 
 ## Put a new prop on the land (the starting well you place in setup).
@@ -1950,7 +1975,7 @@ func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
 	var sp := Vector3(lane_x - 0.95, 0, road_z - w * 0.5 - 0.35)
 	FarmPieces._box(road, Vector3(0.1, 1.35, 0.1), sp + Vector3(0, 0.67, 0), wood)
 	FarmPieces._box(road, Vector3(0.14, 0.06, 0.14), sp + Vector3(0, 1.37, 0), FarmPieces.mat("5e3d24"))
-	var signs := [["Village  →", Vector3(0.38, 1.12, 0.0), 0.0], ["Pocket Acres", Vector3(0.0, 0.86, 0.36), -PI / 2.0]]
+	var signs := [["Village  →", Vector3(0.38, 1.12, 0.0), 0.0], [Game.farm_title(), Vector3(0.0, 0.86, 0.36), -PI / 2.0]]
 	for sg in signs:
 		var board := Node3D.new()
 		board.position = sp + sg[1]
@@ -1963,7 +1988,12 @@ func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
 		lb.text = sg[0]
 		lb.font = UiKit.font(true)
 		lb.font_size = 40
-		lb.pixel_size = 0.0028
+		lb.pixel_size = minf(0.0028, 0.7 / maxf(1.0, UiKit.font(true).get_string_size(str(sg[0]), HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x))
+		if sg[0] != "Village  →":
+			lb.name = "FarmName"
+			Game.farm_name_changed.connect(func():
+				lb.text = Game.farm_title()
+				lb.pixel_size = minf(0.0028, 0.7 / maxf(1.0, UiKit.font(true).get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x)))
 		lb.modulate = Color("5a3a22")
 		lb.outline_size = 0
 		lb.position = Vector3(0, 0, 0.025)

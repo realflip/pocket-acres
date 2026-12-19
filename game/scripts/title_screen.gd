@@ -4,6 +4,7 @@ extends Control
 signal continue_pressed
 signal new_game_pressed(mode: String)
 signal settings_pressed
+signal load_pressed(slot: String) # build-8k
 
 var buttons := {}
 
@@ -52,12 +53,20 @@ func _ready() -> void:
 	col.add_child(gap)
 
 	if Game.has_save():
-		var cont := UiKit.button("Continue  ·  Day %d" % Game.peek_save_day(), "green", 32)
+		var cont := UiKit.button("Continue  ·  %s, Day %d" % [Game.slot_name if Game.slot_name != "" else "My farm", Game.peek_save_day()], "green", 30)
 		cont.custom_minimum_size = Vector2(380, 70)
 		cont.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		cont.pressed.connect(func(): continue_pressed.emit())
 		col.add_child(cont)
 		buttons["continue"] = cont
+	# build-8k: Load: every save slot, with its own Load and Delete.
+	if not Game.list_saves().is_empty():
+		var ld := UiKit.button("Load game", "tan", 28)
+		ld.custom_minimum_size = Vector2(380, 62)
+		ld.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		ld.pressed.connect(_show_load)
+		col.add_child(ld)
+		buttons["load"] = ld
 	var ng := UiKit.button("New game", "tan" if Game.has_save() else "green", 30)
 	ng.custom_minimum_size = Vector2(380, 66)
 	ng.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -89,15 +98,96 @@ func _ready() -> void:
 	credits.offset_top = -44
 	credits.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(credits)
+	var ver := UiKit.label(Game.VERSION, 18, Color("fff7e8"), false)
+	ver.name = "Version"
+	ver.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	ver.add_theme_constant_override("outline_size", 6)
+	ver.anchor_left = 1.0
+	ver.anchor_right = 1.0
+	ver.anchor_top = 1.0
+	ver.anchor_bottom = 1.0
+	ver.offset_left = -220
+	ver.offset_right = -20
+	ver.offset_top = -44
+	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	add_child(ver)
+	buttons["version"] = ver
 
 
-var _confirm := false
 func _on_new() -> void:
-	if Game.has_save() and not _confirm:
-		_confirm = true
-		buttons["new"].text = "Start over? Click again"
-		return
+	# build-8k: a new farm goes in its own save slot, so nothing is lost: no "start over?" check.
 	_show_farm_choice()
+
+
+# ---------- build-8k: Load game ----------
+var load_panel: Control = null
+var load_rows := {} # slot -> {"load": Button, "delete": Button}, for tests
+var _deleted := false
+
+
+func _show_load() -> void:
+	if load_panel and is_instance_valid(load_panel):
+		load_panel.queue_free()
+	load_rows.clear()
+	var parts := UiKit.modal("Load game", 900)
+	load_panel = parts[0]
+	var body: VBoxContainer = parts[1]
+	add_child(load_panel)
+	var saves := Game.list_saves()
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(840, mini(520, 96 * saves.size() + 10))
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	list.add_theme_constant_override("separation", 10)
+	scroll.add_child(list)
+	for e in saves:
+		var row := PanelContainer.new()
+		row.add_theme_stylebox_override("panel", UiKit.box(Color("fff7e8"), Color("e2cfae"), 14, 2, false, 12))
+		list.add_child(row)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		row.add_child(h)
+		var info := VBoxContainer.new()
+		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(info)
+		info.add_child(UiKit.label(str(e.name), 24, UiKit.DARK))
+		var when := Time.get_datetime_string_from_unix_time(int(e.saved_at) + _tz_offset(), true)
+		info.add_child(UiKit.label("%s  ·  %s  ·  saved %s" % [e.date, "Blank canvas" if e.mode == "blank" else "Starter farm", when.substr(0, 16)], 17, UiKit.MUTED, false))
+		var lb := UiKit.button("Load", "green", 22)
+		lb.custom_minimum_size.x = 120
+		var slot: String = e.slot
+		lb.pressed.connect(func(): load_pressed.emit(slot))
+		h.add_child(lb)
+		var db := UiKit.button("Delete", "tan", 20)
+		db.tooltip_text = "Delete this save for good"
+		db.pressed.connect(func():
+			if db.text == "Delete":
+				db.text = "Sure? Click again"
+				db.add_theme_color_override("font_color", Color("b8432f"))
+			else:
+				Game.delete_slot(slot)
+				_deleted = true
+				_show_load())
+		h.add_child(db)
+		load_rows[slot] = {"load": lb, "delete": db}
+	if saves.is_empty():
+		body.add_child(UiKit.label("No saves yet.", 22, UiKit.MUTED, false))
+	var close := UiKit.button("Back", "tan", 22)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(func():
+		load_panel.queue_free()
+		load_panel = null
+		# A deleted save may have been the one Continue pointed at: rebuild the title screen.
+		if _deleted:
+			get_tree().reload_current_scene())
+	body.add_child(close)
+	buttons["load_back"] = close
+
+
+static func _tz_offset() -> int:
+	return int(Time.get_time_zone_from_system().get("bias", 0)) * 60
 
 
 func _fill_look(orow: HBoxContainer, grow: HBoxContainer) -> void:
@@ -146,6 +236,25 @@ func _show_farm_choice() -> void:
 	grow.add_theme_constant_override("separation", 8)
 	col.add_child(grow)
 	_fill_look(orow, grow)
+	# build-8k: the new farm's name (its save slot; later also on the gate sign and the truck).
+	var nrow := HBoxContainer.new()
+	nrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	nrow.add_theme_constant_override("separation", 10)
+	col.add_child(nrow)
+	var nl := UiKit.label("Farm name", 26, Color("fff7e8"))
+	nl.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	nl.add_theme_constant_override("outline_size", 10)
+	nrow.add_child(nl)
+	var le := LineEdit.new()
+	le.custom_minimum_size = Vector2(320, 50)
+	le.max_length = 24
+	le.add_theme_font_override("font", UiKit.font(true))
+	le.add_theme_font_size_override("font_size", 24)
+	le.text = Game.free_farm_name()
+	Game.next_farm_name = le.text
+	le.text_changed.connect(func(t: String): Game.next_farm_name = t.strip_edges())
+	nrow.add_child(le)
+	buttons["farm_name"] = le
 	var q := UiKit.label("What kind of farm?", 30, Color("fff7e8"))
 	q.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	q.add_theme_color_override("font_outline_color", UiKit.BROWN)

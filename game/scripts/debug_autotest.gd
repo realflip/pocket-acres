@@ -1138,6 +1138,7 @@ func _run_build() -> void:
 	await _test_inbox_7i(b)
 	await _test_inbox_8f(b)
 	await _test_inbox_8i(b)
+	await _test_8k()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3169,6 +3170,81 @@ func _yes() -> void:
 ## Move / Bulldoze / Upgrade.
 ## build-8f: Marlon's Dec 17 playtest stickies: seed groups + picker, the shovel digs up
 ## (the sickle only harvests), partial upgrades, hoe energy, field bubbles when near.
+## build-8k: the sickle to harvest, named save slots, version.
+func _test_8k() -> void:
+	var plot = main.plot
+	var rt := Vector2i(-1, -1)
+	for t in plot.tiles:
+		if plot.kind_at(t) in ["garden", "any"] and plot.tiles[t].crop == "" and plot.tiles[t].get("spr", 0) == 0 and not plot.in_greenhouse(t):
+			rt = t
+			break
+	if rt.x >= 0:
+		var d: Dictionary = plot.tiles[rt]
+		d.tilled = true
+		d.crop = "turnip"
+		d.age = Game.crop_days("turnip")
+		_log("8k ripe turnip: empty hands='%s' sickle='%s' hoe='%s' status='%s'" % [plot.action_for(rt, ""), plot.action_for(rt, "sickle"), plot.action_for(rt, "hoe"), main.crop_status(rt)])
+		d.crop = ""
+		d.age = 0
+		plot._refresh(rt)
+	# Save slots: make one, list it, load it, delete it. Never touch the player's own saves.
+	var keep_path: String = Game.save_path
+	var keep_name: String = Game.slot_name
+	var n0: int = Game.list_saves().size()
+	var slot: String = Game.new_slot("Autotest Farm")
+	main.save_game()
+	var listed := Game.list_saves().filter(func(e): return e.slot == slot)
+	_log("8k new slot '%s' path=%s listed=%s %s" % [slot, Game.save_path, listed.size() == 1, listed[0] if not listed.is_empty() else {}])
+	var day0 := Game.day
+	Game.day += 3
+	Game.use_slot(slot)
+	Game.load_game()
+	_log("8k load slot: name='%s' day back to %d (was %d)" % [Game.slot_name, Game.day, day0])
+	var p := Game.slot_path(slot)
+	if FileAccess.file_exists(p):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	Game.save_path = keep_path
+	Game.slot_name = keep_name
+	_log("8k deleted test slot: saves %d -> %d; version %s" % [n0, Game.list_saves().size(), Game.VERSION])
+	# Farm name: on the gate sign, the lane signpost and the truck doors.
+	var keep_farm: String = Game.farm_name
+	Game.set_farm_name("Sunny Meadow Farm")
+	await _frames(3)
+	var gate: Node = main.world.find_child("GateSign", true, false)
+	var gl: Array = gate.find_children("FarmName*", "Label3D", true, false) if gate else []
+	var tl: Array = main.truck.find_children("FarmName*", "Label3D", true, false)
+	_log("8k farm name '%s': gate labels=%d '%s', truck door labels=%d, signpost=%s" % [Game.farm_title(), gl.size(), gl[0].text if not gl.is_empty() else "", tl.size(),
+		main.world.find_children("FarmName", "Label3D", true, false).filter(func(l): return l.text == "Sunny Meadow Farm").size()])
+	if gate:
+		_focus(gate.global_position + Vector3(0, -0.8, 0), 3.2)
+		await _frames(15)
+		await _shot("m08_gate_name")
+	_focus(main.truck.global_position + Vector3(0, 0.3, 0), 2.6)
+	await _frames(15)
+	await _shot("m09_truck_name")
+	main.camera.target = main.player
+	Game.set_farm_name(keep_farm)
+	# Pet house: one per farm; the pet naps in its doorway.
+	var pt: Vector2i = Game.world_tile(main.house_door) + Vector2i(2, 1)
+	var key: String = main.world.tile_key(pt)
+	var had_decor: bool = Game.layout.decor.has(key)
+	if not had_decor:
+		Game.layout.decor[key] = {"kind": "pethouse", "rot": 0.0}
+		main.world.refresh_ornaments()
+		await _frames(3)
+		var door: Vector3 = main.pet.pet_house_door() if main.pet else Vector3.INF
+		_log("8k pet house at %s: door=%s porch=%s name board='%s'" % [pt, door, main.pet._porch() if main.pet else Vector3.INF,
+			main.world.find_children("PetName", "Label3D", true, false).map(func(l): return l.text)])
+		if main.pet:
+			main.pet.position = door
+		_focus(Game.tile_world(pt.x, pt.y), 2.4)
+		await _frames(20)
+		await _shot("m10_pet_house")
+		main.camera.target = main.player
+		Game.layout.decor.erase(key)
+		main.world.refresh_ornaments()
+
+
 ## build-8i: Marlon's Dec 17 (22:32) stickies + planting energy.
 func _test_inbox_8i(_b) -> void:
 	var plot = main.plot

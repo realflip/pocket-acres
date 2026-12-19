@@ -265,6 +265,10 @@ func _show_title(loaded: bool) -> void:
 	add_child(title_layer)
 	var t := TitleScript.new()
 	t.continue_pressed.connect(func(): _start_playing(loaded))
+	t.load_pressed.connect(func(slot: String):
+		Game.use_slot(slot)
+		Game.skip_title = true
+		get_tree().reload_current_scene())
 	t.new_game_pressed.connect(new_game)
 	t.settings_pressed.connect(func():
 		var p := SettingsPanelScript.new()
@@ -544,6 +548,11 @@ func open_settings() -> void:
 		Sfx.play("select", -4.0)
 		Game.toast.emit("Game saved (%s)" % Game.date_text(), "check"))
 	p.quit_no_save.connect(func(): get_tree().reload_current_scene())
+	p.save_as_requested.connect(func(nm: String):
+		Game.new_slot(nm)
+		save_game()
+		Sfx.play("select", -4.0)
+		Game.toast.emit("Saved as \"%s\". You're playing that save now" % Game.slot_name, "check"))
 	hud.open_modal(p)
 	player.input_enabled = false
 
@@ -593,7 +602,9 @@ func close_settings() -> void:
 
 
 func new_game(mode: String = "blank") -> void:
-	Game.delete_save()
+	# build-8k: a new farm gets its own save slot; your other saves stay.
+	Game.new_slot(Game.next_farm_name if Game.next_farm_name != "" else Game.free_farm_name())
+	Game.next_farm_name = ""
 	Game.reset_all(mode)
 	Game.skip_title = true
 	get_tree().reload_current_scene()
@@ -883,6 +894,9 @@ func use_pressed() -> void:
 func start_jobs(tiles: Array[Vector2i], item: String) -> void:
 	cancel_jobs()
 	job_item = item
+	# build-8k: a ripe crop clicked without the sickle says how to pick it.
+	if tiles.size() == 1 and item != "sickle" and plot.is_ripe(tiles[0]) and plot.action_for(tiles[0], item) == "":
+		Game.toast.emit("Ripe! Pick the sickle (%s) to harvest it" % _slot_key("sickle"), "sickle")
 	# Greedy nearest-first ordering from where the farmer stands.
 	var pos: Vector3 = player.global_position
 	var left := tiles.duplicate()
@@ -1148,7 +1162,7 @@ func crop_status(t: Vector2i) -> String:
 		return "Dead plant: dig it up with the shovel (%s) or the hoe" % _slot_key("shovel")
 	var nm: String = Game.item_name(Game.CROPS[d.crop].item)
 	if plot.is_ripe(t):
-		return nm + " · ready to harvest"
+		return nm + " · ready: harvest with the sickle (%s)" % _slot_key("sickle")
 	var left: int = Game.crop_days(d.crop) - int(d.age)
 	var txt := "%s · ready in %d day%s" % [nm, left, "" if left == 1 else "s"]
 	if int(d.get("dry", 0)) > 0 and not d.watered:

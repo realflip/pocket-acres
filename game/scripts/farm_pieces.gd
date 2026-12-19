@@ -976,6 +976,41 @@ static func ornament(kind: String, seed_v: int) -> Node3D:
 			_cyl(root, 0.12, 0.14, 0.14, Vector3(0, 1.46, 0), straw)
 			for sx in [-0.05, 0.05]:
 				_ball(root, 0.018, Vector3(sx, 1.3, 0.14), mat("3a3330"))
+		"pethouse":
+			# build-8k+: a red kennel with a white-trimmed pitched roof, a dark round-topped door
+			# facing +z, a food bowl and the pet's name on a little board over the door.
+			var wall := mat("b8473a", 0.8)
+			var trim := mat("f4efe6", 0.8)
+			_box(root, Vector3(0.62, 0.04, 0.62), Vector3(0, 0.02, 0), mat("8a5a36"))
+			_box(root, Vector3(0.52, 0.4, 0.52), Vector3(0, 0.24, 0), wall)
+			for sx in [-1.0, 1.0]:
+				var r := _box(root, Vector3(0.36, 0.04, 0.66), Vector3(sx * 0.15, 0.53, 0), mat("6b4428", 0.85))
+				r.rotation.z = -sx * 0.72
+			_box(root, Vector3(0.05, 0.05, 0.68), Vector3(0, 0.66, 0), trim)
+			# Gable fronts (triangles as two thin rotated boxes would show seams: use a prism).
+			for sz in [-1.0, 1.0]:
+				var g := MeshInstance3D.new()
+				var pm := PrismMesh.new()
+				pm.size = Vector3(0.52, 0.22, 0.02)
+				g.mesh = pm
+				g.material_override = wall
+				g.position = Vector3(0, 0.55, sz * 0.25)
+				root.add_child(g)
+			_box(root, Vector3(0.2, 0.22, 0.02), Vector3(0, 0.15, 0.262), mat("2e221a"))
+			_cyl(root, 0.1, 0.1, 0.02, Vector3(0, 0.26, 0.262), mat("2e221a")).rotation.x = PI / 2.0
+			_box(root, Vector3(0.28, 0.08, 0.02), Vector3(0, 0.4, 0.27), trim)
+			_cyl(root, 0.08, 0.06, 0.05, Vector3(0.22, 0.03, 0.4), mat("4f6fa8", 0.4))
+			_cyl(root, 0.065, 0.065, 0.01, Vector3(0.22, 0.055, 0.4), mat("a86b3c"))
+			var nb := Label3D.new()
+			nb.name = "PetName"
+			nb.text = str(Game.pet.get("name", "Pet"))
+			nb.font = UiKit.font(true)
+			nb.font_size = 40
+			nb.outline_size = 0
+			nb.modulate = Color("5a3a22")
+			nb.pixel_size = minf(0.0022, 0.25 / maxf(1.0, UiKit.font(true).get_string_size(nb.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x))
+			nb.position = Vector3(0, 0.4, 0.282)
+			root.add_child(nb)
 		"birdbath":
 			var st := mat("cfc8bc", 0.95)
 			_cyl(root, 0.16, 0.2, 0.08, Vector3(0, 0.04, 0), st)

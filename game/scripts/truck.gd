@@ -63,6 +63,7 @@ func _ready() -> void:
 	_top_mesh.radius = 0.08
 	_top_mesh.height = 0.09
 	Game.cargo_changed.connect(_refresh_crates)
+	Game.farm_name_changed.connect(_paint_name)
 	_refresh_crates()
 	_refresh_upgrades()
 
@@ -121,10 +122,35 @@ func _refresh_upgrades() -> void:
 		cs.position = Vector3(0, 0.4, 0)
 		body.add_child(cs)
 		t.add_child(body)
+	_paint_name()
 	# Where you stand moves back with a trailer.
 	var fwd := Vector3(cos(rotation.y), 0, -sin(rotation.y))
 	stand_pos = park_pos - fwd * stand_back()
 	stand_pos.y = 0.0
+
+
+## build-8k+: the farm's name on both doors (pickup, van and roadster), like a company truck.
+var _names: Node3D
+
+
+func _paint_name() -> void:
+	if _names:
+		_names.get_parent().remove_child(_names)
+		_names.queue_free()
+	_names = Node3D.new()
+	_names.name = "DoorNames"
+	(_extras if _extras else self).add_child(_names)
+	# Door centre (x, y) and the body's half width, per truck kind.
+	var at: Vector3 = {"van": Vector3(0.68, 0.72, 0.44), "roadster": Vector3(0.05, 0.48, 0.42)}.get(Game.truck_kind, Vector3(0.36, 0.56, 0.47))
+	for side in [1.0, -1.0]:
+		var lb: Label3D = UiKit.name_labels(Game.farm_title(), 0.42, 0.1, 0.0016)[0]
+		lb.modulate = Color("fff7e8")
+		lb.outline_size = 8
+		lb.outline_modulate = Color("5a3a22")
+		lb.position = Vector3(at.x, at.y, at.z * side)
+		lb.rotation.y = 0.0 if side > 0.0 else PI
+		lb.name = "FarmName" if side > 0.0 else "FarmNameBack"
+		_names.add_child(lb)
 
 
 ## The body colour you picked (Game.truck_paint), or `orig` if it's the original.

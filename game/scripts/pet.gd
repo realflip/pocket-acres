@@ -104,13 +104,31 @@ func _build() -> void:
 
 
 func _porch() -> Vector3:
+	var ph := pet_house_door()
+	if ph != Vector3.INF:
+		return ph
 	var door: Vector3 = main.house_door if main.get("house_door") != null and main.house_door != Vector3.ZERO else Vector3(0, 0, 2)
 	return door + Vector3(0.7, 0, 0.35)
+
+
+## build-8k+: the pet house's doorstep (it curls up in the doorway), or INF if there's none.
+static func pet_house_door() -> Vector3:
+	var dec: Dictionary = Game.layout.get("decor", {}) if Game.is_blank() else {}
+	for k in dec:
+		if str(dec[k].get("kind", "")) == "pethouse":
+			var xz: PackedStringArray = str(k).split(",")
+			if xz.size() == 2:
+				var base := Game.tile_world(int(xz[0]), int(xz[1]))
+				return base + Basis(Vector3.UP, float(dec[k].get("rot", 0.0))) * Vector3(0, 0, 0.18)
+	return Vector3.INF
 
 
 func _napping() -> bool:
 	var h := Game.hour()
 	var p: Node3D = main.player
+	# build-8k+: with a pet house it also shelters there when it rains.
+	if pet_house_door() != Vector3.INF and Game.is_wet() and not main.get("_on_trip") == true:
+		return true
 	return h >= 21.0 or h < 6.0 or p == null or not p.visible or main.get("_on_trip") == true or main.get("_sleeping") == true
 
 

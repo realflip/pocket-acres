@@ -5,6 +5,7 @@ extends Control
 signal closed
 signal quit_to_title
 signal save_requested
+signal save_as_requested(name: String) # build-8k: save into a new named slot
 signal quit_no_save
 signal replay_tutorial
 signal debug_next_season
@@ -149,6 +150,38 @@ func _ready() -> void:
 		sv.pressed.connect(func(): save_requested.emit())
 		row.add_child(sv)
 		buttons["save"] = sv
+		# build-8k: Save as… opens a name box under the buttons; the game then saves to that slot.
+		var sa := UiKit.button("Save as\u2026", "tan", 22)
+		sa.tooltip_text = "Save this farm under a new name (your other saves stay)"
+		row.add_child(sa)
+		buttons["save_as"] = sa
+		var name_row := HBoxContainer.new()
+		name_row.alignment = BoxContainer.ALIGNMENT_CENTER
+		name_row.add_theme_constant_override("separation", 10)
+		name_row.visible = false
+		body.add_child(name_row)
+		name_row.add_child(UiKit.label("Save name:", 20, UiKit.DARK))
+		var le := LineEdit.new()
+		le.custom_minimum_size = Vector2(360, 48)
+		le.max_length = 32
+		le.add_theme_font_override("font", UiKit.font(false))
+		le.add_theme_font_size_override("font_size", 22)
+		le.text = ("%s (Day %d)" % [Game.slot_name if Game.slot_name != "" else "My farm", Game.day])
+		name_row.add_child(le)
+		sliders["save_name"] = le
+		var ok := UiKit.button("Save", "green", 22)
+		ok.pressed.connect(func():
+			if le.text.strip_edges() != "":
+				save_as_requested.emit(le.text.strip_edges())
+				name_row.visible = false)
+		le.text_submitted.connect(func(_t): ok.pressed.emit())
+		name_row.add_child(ok)
+		buttons["save_as_ok"] = ok
+		sa.pressed.connect(func():
+			name_row.visible = not name_row.visible
+			if name_row.visible:
+				le.grab_focus()
+				le.select_all())
 		var q := UiKit.button("Save & quit", "tan", 22)
 		q.pressed.connect(func(): quit_to_title.emit())
 		row.add_child(q)
@@ -171,6 +204,39 @@ func _ready() -> void:
 		dbg.pressed.connect(func(): debug_next_season.emit())
 		row.add_child(dbg)
 		buttons["debug_season"] = dbg
+	# build-8k+: your farm's name (gate sign, signpost, truck doors).
+	if in_game:
+		var frow := HBoxContainer.new()
+		frow.alignment = BoxContainer.ALIGNMENT_CENTER
+		frow.add_theme_constant_override("separation", 10)
+		body.add_child(frow)
+		frow.add_child(UiKit.label("Farm name:", 20, UiKit.DARK))
+		var fe := LineEdit.new()
+		fe.custom_minimum_size = Vector2(320, 46)
+		fe.max_length = 24
+		fe.add_theme_font_override("font", UiKit.font(true))
+		fe.add_theme_font_size_override("font_size", 22)
+		fe.text = Game.farm_title()
+		frow.add_child(fe)
+		sliders["farm_name"] = fe
+		var rn := UiKit.button("Rename", "tan", 20)
+		rn.tooltip_text = "Painted on your gate sign, the lane signpost and the truck doors"
+		rn.pressed.connect(func():
+			if fe.text.strip_edges() != "":
+				Game.set_farm_name(fe.text)
+				Sfx.play("select", -4.0))
+		fe.text_submitted.connect(func(_t): rn.pressed.emit())
+		frow.add_child(rn)
+		buttons["rename"] = rn
+	# build-8k: for testers: saves and the error log (logs/godot.log) live in this folder.
+	var fold := UiKit.button("Open save folder", "tan", 18)
+	fold.tooltip_text = "Your saves (saves/) and the error log (logs/godot.log). Send the log with any bug report"
+	fold.pressed.connect(func(): OS.shell_open(ProjectSettings.globalize_path("user://")))
+	var row2 := HBoxContainer.new()
+	row2.alignment = BoxContainer.ALIGNMENT_CENTER
+	body.add_child(row2)
+	row2.add_child(fold)
+	buttons["save_folder"] = fold
 	var done := UiKit.button("Resume" if in_game else "Done", "green", 24)
 	done.custom_minimum_size.x = 170
 	done.pressed.connect(func(): closed.emit())

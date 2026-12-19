@@ -328,6 +328,8 @@ const DECOR := {
 	"apple": {"name": "Apple tree", "price": 160, "solid": true},
 	"windpump": {"name": "Windpump", "price": 600, "solid": true},
 	"watertower": {"name": "Water tower", "price": 800, "solid": true},
+	# build-8k+: a home for your dog or cat (one per farm); it naps there at night and in the rain.
+	"pethouse": {"name": "Pet house", "price": 350, "solid": true, "max": 1},
 }
 ## Paint for the house and buildings (Decor → Paint, 50 coins a coat). 0 = the original colour.
 const PAINTS := [["Original", ""], ["Barn red", "b8473a"], ["Sky blue", "6f9fc8"], ["Sage green", "8fb48a"],
@@ -490,11 +492,35 @@ var weather := "sunny"
 var weather_tomorrow := "sunny"
 var clock_running := true
 var save_path := "user://pocket_acres_save.json"
+## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
+const SAVE_DIR := "user://saves/"
+## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
+const VERSION := "v0.8k beta"
+const LEGACY_SAVE := "user://pocket_acres_save.json"
+var slot_name := "" # the slot's display name ("" = not chosen yet)
+var next_farm_name := "" # typed on the title screen for the next new game
+## build-8k+: your farm's name, painted on the gate sign, the lane signpost and the truck doors.
+var farm_name := ""
+signal farm_name_changed
+
+
+## The name to paint: yours, else the save's name, else the game's.
+func farm_title() -> String:
+	if farm_name.strip_edges() != "":
+		return farm_name.strip_edges()
+	return slot_name if slot_name != "" else "Pocket Acres"
+
+
+func set_farm_name(nm: String) -> void:
+	farm_name = nm.strip_edges().left(24)
+	farm_name_changed.emit()
 var skip_title := false # set when restarting into a new game / by the autotest
 var _acc := 0.0
 
 
 func _ready() -> void:
+	print("Pocket Acres %s · %s · Godot %s" % [VERSION, OS.get_name(), Engine.get_version_info().string])
+	_init_slots()
 	weather_tomorrow = roll_weather(2)
 	_new_chores()
 	_default_animals()
@@ -2228,7 +2254,7 @@ func _pen_state_out() -> Dictionary:
 
 func to_dict(plot_data: Dictionary) -> Dictionary:
 	return {
-		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "rested_day": rested_day, "plant_half": plant_half, "piles": piles, "coins": coins,
+		"version": SAVE_VERSION, "day": day, "minutes": minutes, "energy": energy, "rested_day": rested_day, "plant_half": plant_half, "piles": piles, "farm_name": farm_name, "coins": coins,
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
@@ -2240,12 +2266,112 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 
 
 func save_game(plot_data: Dictionary) -> void:
+	if save_path.begins_with(SAVE_DIR):
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f == null:
 		push_warning("Could not save to %s" % save_path)
 		return
-	f.store_string(JSON.stringify(to_dict(plot_data), "\t"))
+	var d := to_dict(plot_data)
+	# build-8k: the slot's name and when it was saved, for the Load list (not part of the game state).
+	d["meta"] = {"name": slot_name if slot_name != "" else "My farm", "saved_at": int(Time.get_unix_time_from_system())}
+	f.store_string(JSON.stringify(d, "\t"))
 	f.close()
+
+
+# ---------- build-8k: save slots ----------
+## On launch: move an old single save into the slots folder, then use the most recent slot.
+func _init_slots() -> void:
+	var dir := ProjectSettings.globalize_path(SAVE_DIR)
+	DirAccess.make_dir_recursive_absolute(dir)
+	if FileAccess.file_exists(LEGACY_SAVE) and list_saves().is_empty():
+		DirAccess.rename_absolute(ProjectSettings.globalize_path(LEGACY_SAVE), ProjectSettings.globalize_path(slot_path("my_farm")))
+	var all := list_saves()
+	if not all.is_empty():
+		use_slot(str(all[0].slot))
+	else:
+		save_path = slot_path("my_farm")
+		slot_name = ""
+
+
+static func slot_path(slot: String) -> String:
+	return SAVE_DIR + slot + ".json"
+
+
+## Every save slot, newest first: [{"slot", "name", "day", "date", "mode", "saved_at"}].
+func list_saves() -> Array:
+	var out: Array = []
+	var d := DirAccess.open(SAVE_DIR)
+	if d == null:
+		return out
+	for fn in d.get_files():
+		if not fn.ends_with(".json"):
+			continue
+		var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_DIR + fn))
+		if typeof(data) != TYPE_DICTIONARY:
+			continue
+		var meta: Dictionary = data.get("meta", {})
+		var dy := int(data.get("day", 1))
+		var sd := maxi(1, int(data.get("season_days", season_days)))
+		var sname: String = SEASONS[((dy - 1) / sd) % SEASONS.size()]
+		var date := "%s %d, Year %d" % [sname.capitalize(), ((dy - 1) % sd) + 1, (dy - 1) / (sd * SEASONS.size()) + 1]
+		out.append({"slot": fn.get_basename(), "name": str(meta.get("name", fn.get_basename().capitalize())),
+			"day": dy, "date": date, "mode": str(data.get("farm_mode", "starter")),
+			"saved_at": int(meta.get("saved_at", FileAccess.get_modified_time(SAVE_DIR + fn)))})
+	out.sort_custom(func(a, b): return int(a.saved_at) > int(b.saved_at))
+	return out
+
+
+func use_slot(slot: String) -> void:
+	save_path = slot_path(slot)
+	slot_name = ""
+	for e in list_saves():
+		if e.slot == slot:
+			slot_name = e.name
+			break
+
+
+## A new, empty slot named `nm` (not saved until the next save). Returns its id.
+func new_slot(nm: String) -> String:
+	var base := nm.strip_edges().to_lower().replace(" ", "_")
+	var clean := ""
+	for ch in base:
+		if (ch >= "a" and ch <= "z") or (ch >= "0" and ch <= "9") or ch == "_":
+			clean += ch
+	if clean == "":
+		clean = "farm"
+	var slot := clean
+	var n := 2
+	while FileAccess.file_exists(slot_path(slot)):
+		slot = "%s_%d" % [clean, n]
+		n += 1
+	save_path = slot_path(slot)
+	slot_name = nm.strip_edges() if nm.strip_edges() != "" else "My farm"
+	return slot
+
+
+func delete_slot(slot: String) -> void:
+	var p := slot_path(slot)
+	if FileAccess.file_exists(p):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	if save_path == p:
+		var all := list_saves()
+		if not all.is_empty():
+			use_slot(str(all[0].slot))
+		else:
+			save_path = slot_path("my_farm")
+			slot_name = ""
+
+
+## A name for a new farm that no slot uses yet ("My farm", "My farm 2", ...).
+func free_farm_name() -> String:
+	var names := list_saves().map(func(e): return str(e.name))
+	var nm := "My farm"
+	var n := 2
+	while nm in names:
+		nm = "My farm %d" % n
+		n += 1
+	return nm
 
 
 func has_save() -> bool:
@@ -2260,6 +2386,8 @@ func load_game() -> Dictionary:
 	if typeof(data) != TYPE_DICTIONARY:
 		push_warning("Save file unreadable, starting fresh")
 		return {}
+	if data.has("meta"):
+		slot_name = str(data.meta.get("name", slot_name))
 	day = int(data.get("day", 1))
 	minutes = int(data.get("minutes", DAY_START))
 	energy = int(data.get("energy", MAX_ENERGY))
@@ -2273,6 +2401,7 @@ func load_game() -> Dictionary:
 	truck_capacity = int(data.get("truck_capacity", 30))
 	truck_kind = str(data.get("truck_kind", "pickup"))
 	truck_paint = int(data.get("truck_paint", 0))
+	farm_name = str(data.get("farm_name", slot_name))
 	var lk: Dictionary = data.get("look", {})
 	look = {"outfit": str(lk.get("outfit", "a")), "gender": str(lk.get("gender", "m"))}
 	var pt: Dictionary = data.get("pet", {"kind": "dog", "name": PET_NAMES.dog})
@@ -2387,6 +2516,7 @@ func peek_save_day() -> int:
 ## Back to a brand-new farm (used by "New game").
 func reset_all(mode: String = "starter") -> void:
 	farm_mode = mode
+	farm_name = slot_name
 	layout = new_layout() if mode == "blank" else {}
 	day = 1
 	minutes = DAY_START

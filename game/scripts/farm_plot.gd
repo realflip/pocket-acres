@@ -255,7 +255,10 @@ func action_for(t: Vector2i, item: String) -> String:
 	if item in Game.PLACEABLES:
 		return "place" if d.crop == "" and Game.count(item) > 0 else ""
 	if is_ripe(t):
-		return "harvest" if item != "harvester" or Game.hopper_used() < Game.HOPPER_CAP else ""
+		# build-8k (Marlon, Dec 18): picking needs the sickle (or the tractor's harvester).
+		if item == "harvester":
+			return "harvest" if Game.hopper_used() < Game.HOPPER_CAP else ""
+		return "harvest" if item == "sickle" else ""
 	if item == "harvester":
 		return ""
 	# build-8f: the sickle only harvests. Dead plants go with the shovel or the hoe; the shovel

@@ -38,6 +38,7 @@ var TOOLS: Array = [
 	["deco_apple", "apple", "Apple tree", "An apple tree for an orchard row: %d coins." % Game.DECOR.apple.price],
 	["deco_windpump", "windpump", "Windpump", "A tall farm windpump, its wheel turning in the breeze: %d coins." % Game.DECOR.windpump.price],
 	["deco_watertower", "watertower", "Water tower", "A wooden water tower: %d coins." % Game.DECOR.watertower.price],
+	["deco_pethouse", "pethouse", "Pet house", "A little house for your pet, with its name over the door: %d coins, one per farm. It naps there at night and when it rains." % Game.DECOR.pethouse.price],
 	["pond", "pond", "Duck pond", "Duck pond (2 × 2, %d coins, paid when you place it): %s" % [Game.PIECES.pond.price, Game.PIECES.pond.rule]],
 	["paint", "paint", "Paint", "Click your house, barn, coop, shed or stable to give it a new coat (%d coins each): it goes through the colours in turn." % Game.PAINT_PRICE],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
@@ -52,7 +53,7 @@ const GROUPS := [
 	["pen", "Pen", "pen", ["pen"]],
 	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable", "well"]],
 	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
-	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "deco_apple", "deco_windpump", "deco_watertower", "pond", "paint", "erase"]],
+	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "deco_apple", "deco_windpump", "deco_watertower", "deco_pethouse", "pond", "paint", "erase"]],
 	["stop", "Truck stop", "truck_stop", ["stop"]],
 	["land", "Land", "land", ["land"]],
 	["edit", "Edit", "move", ["move", "erase", "upgrade"]],
@@ -1162,6 +1163,11 @@ func _paint(t: Vector2i) -> void:
 			keep_clear.append(world.pen_parts(q).gate_out)
 		if t in keep_clear:
 			_say("Keep that spot clear: it's the way in (a door, a gate or the truck).")
+			Sfx.play("error", -6.0)
+			return
+		var cap := int(Game.DECOR[kind].get("max", 0))
+		if cap > 0 and decor.values().filter(func(d): return str(d.kind) == kind).size() >= cap:
+			_say("You already have a %s (one per farm). Bulldoze it first to move it." % str(Game.DECOR[kind].name).to_lower())
 			Sfx.play("error", -6.0)
 			return
 		if Game.coins < price:

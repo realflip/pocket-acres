@@ -271,3 +271,19 @@ static func meter(value: float, max_value: float, w: int = 220, fill: Color = Co
 	bar.add_theme_stylebox_override("background", bg)
 	bar.add_theme_stylebox_override("fill", fl)
 	return bar
+
+
+## A Label3D for a name painted on a board: shrinks to fit max_w x max_h (metres).
+## Returns [label, its width in metres].
+static func name_labels(nm: String, max_w: float, max_h: float, px: float) -> Array:
+	var lb := Label3D.new()
+	lb.name = "FarmName"
+	lb.text = nm
+	lb.font = UiKit.font(true)
+	lb.font_size = 48
+	lb.outline_size = 0
+	lb.double_sided = false
+	var sz := UiKit.font(true).get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, 48)
+	var p := minf(px, minf(max_w / maxf(1.0, sz.x), max_h / maxf(1.0, sz.y)))
+	lb.pixel_size = p
+	return [lb, sz.x * p]
