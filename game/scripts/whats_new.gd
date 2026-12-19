@@ -4,6 +4,13 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8n beta": [
+		"Sprinklers are cheaper: 350, and 1,000 for the quality one.",
+		"Rest as often as you like until 7 PM (after that it's bed).",
+		"Painting: pick a colour (you see it on the building), then pay once.",
+		"Sickle upgrades at the hardware store: copper harvests 3 in a row, iron a 3 × 3 square.",
+		"Fish and wild finds now show in your basket, load into the truck and sell at the market.",
+	],
 	"v0.8m beta": [
 		"Fishing at the lane pond: you can now walk out of your gate and round to the pond by the railway. Pick the rod and click its water.",
 		"The fishing rod's hotbar slot no longer shows a 0.",

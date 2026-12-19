@@ -40,7 +40,7 @@ var TOOLS: Array = [
 	["deco_watertower", "watertower", "Water tower", "A wooden water tower: %d coins." % Game.DECOR.watertower.price],
 	["deco_pethouse", "pethouse", "Pet house", "A little house for your pet, with its name over the door: %d coins, one per farm. It naps there at night and when it rains." % Game.DECOR.pethouse.price],
 	["pond", "pond", "Duck pond", "Duck pond (2 × 2, %d coins, paid when you place it): %s" % [Game.PIECES.pond.price, Game.PIECES.pond.rule]],
-	["paint", "paint", "Paint", "Click your house, barn, coop, shed or stable to give it a new coat (%d coins each): it goes through the colours in turn." % Game.PAINT_PRICE],
+	["paint", "paint", "Paint", "Click your house, barn, coop, shed or stable, pick a colour (you see it on the building as you pick), then Paint: %d coins a coat." % Game.PAINT_PRICE],
 	["stop", "truck_stop", "Truck stop", "Click a road tile that connects to your gate."],
 	["land", "land", "Land", "Buy more land: click a field for sale, then Buy (just under its price). In summer and autumn you can buy it with its crop standing: it costs more, and the land becomes a big field with the crop on it."],
 ]
@@ -1244,26 +1244,106 @@ func _repaint(t: Vector2i) -> void:
 	if target.is_empty():
 		_say("Click your house, barn, coop, shed or stable to paint it.")
 		return
-	if Game.coins < Game.PAINT_PRICE:
-		_say("A coat of paint costs %d coins." % Game.PAINT_PRICE)
-		Sfx.play("error", -6.0)
-		return
-	Game.add_coins(-Game.PAINT_PRICE)
-	var own_hex: String = Game.WALL_HEX.get(target.get("kind", ""), "")
-	if what == "house":
-		own_hex = ["", Game.WALL_HEX.cottage, Game.WALL_HEX.farmhouse][clampi(Game.house_level() - 1, 0, 2)]
-	var next := (int(target.get("paint", 0)) + 1) % Game.PAINTS.size()
-	if Game.PAINTS[next][1] == own_hex: # that's the colour it already has: skip it
-		next = (next + 1) % Game.PAINTS.size()
-	target["paint"] = next
+	_open_palette(target, what, nm)
+
+
+# build-8n (Marlon): pick the colour first (it shows on the building as you pick), pay once.
+var palette: Control = null
+var palette_buttons := {} # paint index (or "ok"/"cancel") -> Button, for tests
+
+
+func _refresh_painted(what: String) -> void:
 	if what == "house":
 		world.refresh_house()
 	else:
 		world.refresh_pieces()
 	main.main_season_adopt()
-	Sfx.play("water", -6.0)
-	_say("Your %s is %s now." % [nm, str(Game.PAINTS[int(target.paint)][0]).to_lower() + (" again" if int(target.paint) == 0 else "")])
-	main.layout_changed()
+
+
+func _close_palette() -> void:
+	if palette and is_instance_valid(palette):
+		palette.queue_free()
+	palette = null
+	palette_buttons.clear()
+
+
+func _open_palette(target: Dictionary, what: String, nm: String) -> void:
+	_close_palette()
+	var was := int(target.get("paint", 0))
+	var pick := [was]
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiKit.box(Color("fff7e8"), Color("8a5a36"), 16, 4, true, 14))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var title := UiKit.label("Paint your %s" % nm, 22)
+	v.add_child(title)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	v.add_child(row)
+	var cost := UiKit.label("", 18, UiKit.MUTED, false)
+	var ok := UiKit.button("Paint  ·  %d" % Game.PAINT_PRICE, "green", 20)
+	var update := func():
+		cost.text = "%s%s" % [Game.PAINTS[pick[0]][0], "  (as it is now)" if pick[0] == was else ""]
+		ok.disabled = pick[0] == was or Game.coins < Game.PAINT_PRICE
+		for i in Game.PAINTS.size():
+			var b: Button = palette_buttons.get(i)
+			if b:
+				b.modulate = Color(1, 1, 1, 1) if i == pick[0] else Color(1, 1, 1, 0.75)
+				b.scale = Vector2.ONE * (1.12 if i == pick[0] else 1.0)
+	for i in Game.PAINTS.size():
+		var hx: String = Game.PAINTS[i][1]
+		if hx == "":
+			hx = Game.WALL_HEX.get(target.get("kind", ""), "c9a27a") if what != "house" else "e8dcc8"
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(54, 54)
+		b.focus_mode = Control.FOCUS_NONE
+		b.tooltip_text = str(Game.PAINTS[i][0])
+		b.pivot_offset = Vector2(27, 27)
+		var sb := UiKit.box(Color(hx), Color("5a3a22"), 27, 3, false, 0)
+		for st in ["normal", "hover", "pressed"]:
+			b.add_theme_stylebox_override(st, sb)
+		var idx := i
+		b.pressed.connect(func():
+			pick[0] = idx
+			target["paint"] = idx
+			_refresh_painted(what)
+			Sfx.play("click", -8.0)
+			update.call())
+		row.add_child(b)
+		palette_buttons[i] = b
+	v.add_child(cost)
+	var brow := HBoxContainer.new()
+	brow.alignment = BoxContainer.ALIGNMENT_CENTER
+	brow.add_theme_constant_override("separation", 12)
+	v.add_child(brow)
+	var cancel := UiKit.button("Cancel", "tan", 20)
+	cancel.pressed.connect(func():
+		target["paint"] = was
+		_refresh_painted(what)
+		_close_palette())
+	ok.pressed.connect(func():
+		if Game.coins < Game.PAINT_PRICE:
+			return
+		Game.add_coins(-Game.PAINT_PRICE)
+		target["paint"] = pick[0]
+		_refresh_painted(what)
+		Sfx.play("water", -6.0)
+		_say("Your %s is %s now." % [nm, str(Game.PAINTS[pick[0]][0]).to_lower()])
+		main.layout_changed()
+		_close_palette())
+	brow.add_child(cancel)
+	brow.add_child(ok)
+	palette_buttons["ok"] = ok
+	palette_buttons["cancel"] = cancel
+	_layer.add_child(p)
+	palette = p
+	update.call()
+	# Bottom centre, above the build bar.
+	await get_tree().process_frame
+	if is_instance_valid(p):
+		var vs := get_viewport().get_visible_rect().size
+		p.position = Vector2(vs.x * 0.5 - p.size.x * 0.5, vs.y - p.size.y - 230)
 
 
 # ---------- truck stop ----------

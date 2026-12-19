@@ -139,8 +139,8 @@ const ITEMS := {
 	"pancakes": {"name": "Pancakes", "desc": "A home-cooked meal: +60 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"cheese_toast": {"name": "Cheese Toast", "desc": "A home-cooked meal: +80 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"pumpkin_pie": {"name": "Pumpkin Pie", "desc": "A home-cooked meal: +100 energy. Pick it on the hotbar and press E (or Use) to eat it."},
-	"sprinkler": {"name": "Sprinkler", "buy": 800, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
-	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 2000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
+	"sprinkler": {"name": "Sprinkler", "buy": 350, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
+	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 1000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
 	"fuel": {"name": "Fuel Can", "buy": 30, "desc": "25 fuel for the tractor. Click the parked tractor to fill it up."},
 	"glass": {"name": "Glass", "buy": 40, "desc": "Panes for the greenhouse. Sold at the hardware store."},
 	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
@@ -262,6 +262,9 @@ const TOOL_UPGRADES := {
 		{"name": "Iron hoe", "price": 1600, "desc": "Works a 3 × 3 square, 1 energy a swing"}],
 	"can": [{"name": "Copper watering can", "price": 400, "desc": "Waters 3 tiles in a row"},
 		{"name": "Iron watering can", "price": 1500, "desc": "Waters a 3 × 3 square"}],
+	# build-8n (Marlon): the sickle too.
+	"sickle": [{"name": "Copper sickle", "price": 400, "desc": "Harvests 3 tiles in a row"},
+		{"name": "Iron sickle", "price": 1400, "desc": "Harvests a 3 × 3 square"}],
 }
 const TOOL_METALS := ["", "copper", "iron"]
 const COPPER_REACH := 2
@@ -278,7 +281,10 @@ const SEEDS := ["seed_turnip", "seed_carrot", "seed_potato", "seed_tomato", "see
 const EXTRA_FIELD_SEEDS := ["seed_rice", "seed_barley", "seed_oats", "seed_soy", "seed_sunflower", "seed_canola"]
 const FIELD_ITEMS := ["rice", "barley", "oats", "soybeans", "sunflower", "canola"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola", "egg", "milk",
-	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg", "fibre"]
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg", "fibre",
+	# build-8n: fish and wild finds show in the basket, load into the truck and sell at the market.
+	"sunfish", "carp", "perch", "bass", "trout", "catfish", "pike", "golden_carp",
+	"morel", "dandelion", "blackberry", "wildflower", "chanterelle", "hazelnut", "holly", "pinecone"]
 const FEED := ["hay", "oats", "barley", "wheat"] # what the hay feeder accepts, in order of preference (build-8l: oats and barley)
 const HEAVY := ["pumpkin", "melon", "hay"] # by hand: one at a time (and walking tires you faster)
 const HAND_HEAVY := 1 # heavy things you can carry by hand at once
@@ -541,7 +547,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8m beta"
+const VERSION := "v0.8n beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 var next_farm_name := "" # typed on the title screen for the next new game
@@ -1396,10 +1402,14 @@ func pass_out() -> void:
 	call_deferred("emit_signal", "sleep_requested", true)
 
 
+## build-8n (Marlon): rest as often as you like until 7 PM; after that it's bed.
+const REST_UNTIL := 19.0
+
+
 ## Why you can't rest right now ("" = you can).
 func rest_block() -> String:
-	if rested_day == day:
-		return "You've had your rest today"
+	if hour() >= REST_UNTIL or hour() < 5.0:
+		return "It's evening: time for bed, not a rest"
 	if energy >= max_energy():
 		return "You're full of energy"
 	return ""

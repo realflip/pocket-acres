@@ -1140,6 +1140,7 @@ func _run_build() -> void:
 	await _test_inbox_8i(b)
 	await _test_8k()
 	await _test_8l()
+	await _test_8n()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3171,6 +3172,47 @@ func _yes() -> void:
 ## Move / Bulldoze / Upgrade.
 ## build-8f: Marlon's Dec 17 playtest stickies: seed groups + picker, the shovel digs up
 ## (the sickle only harvests), partial upgrades, hoe energy, field bubbles when near.
+## build-8n: Marlon's Dec 18 evening list.
+func _test_8n() -> void:
+	_log("8n sprinkler prices: %d / quality %d; fish in PRODUCE=%s forage in PRODUCE=%s" % [Game.ITEMS.sprinkler.buy, Game.ITEMS.sprinkler_q.buy, "perch" in Game.PRODUCE, "morel" in Game.PRODUCE])
+	# Rest as often as you like until 7 PM.
+	var m0 := Game.minutes
+	var e0 := Game.energy
+	Game.minutes = 10 * 60
+	Game.energy = 20
+	var g1 := Game.rest()
+	Game.energy = 20
+	var g2 := Game.rest()
+	Game.minutes = 20 * 60
+	Game.energy = 20
+	_log("8n rest at 10 AM: +%d, again +%d; at 8 PM: '%s'" % [g1, g2, Game.rest_block()])
+	Game.minutes = m0
+	Game.energy = e0
+	# Sickle upgrade: copper harvests the next tiles in a row.
+	var has_up: bool = Game.TOOL_UPGRADES.has("sickle")
+	Game.coins += 500
+	var bought := Game.buy_tool_upgrade("sickle")
+	_log("8n sickle upgrade: in shop=%s bought=%s level=%d icon=%s" % [has_up, bought, Game.tool_level("sickle"), ResourceLoader.exists("res://ui/icons/copper_sickle.png")])
+	# Paint: pick a colour, pay once.
+	var b = main.build
+	var hs: Dictionary = Game.layout.get("house", {})
+	if b and not hs.is_empty():
+		var p0 := int(hs.get("paint", 0))
+		var c0 := Game.coins
+		b._open_palette(hs, "house", "cabin")
+		await _frames(3)
+		var pick := (p0 + 2) % Game.PAINTS.size()
+		b.palette_buttons[(p0 + 1) % Game.PAINTS.size()].pressed.emit()
+		b.palette_buttons[pick].pressed.emit()
+		var coins_mid := Game.coins
+		await _shot("m16_paint_palette")
+		b.palette_buttons["ok"].pressed.emit()
+		await _frames(2)
+		_log("8n paint: %d -> %d, paid %d (nothing while picking: %s), palette closed=%s" % [p0, int(hs.paint), c0 - Game.coins, coins_mid == c0, b.palette == null])
+		hs["paint"] = p0
+		main.world.refresh_house()
+
+
 ## build-8l: fishing, planting trees, foraging, oats/barley feed, the What's new notes.
 func _test_8l() -> void:
 	var w = main.world

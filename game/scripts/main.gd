@@ -3133,9 +3133,9 @@ func _row_dir(t: Vector2i) -> Vector2i:
 	return Vector2i(signi(roundi(signf(v.x))), 0) if absf(v.x) > absf(v.z) else Vector2i(0, signi(roundi(signf(v.z))))
 
 
-## A copper hoe or can also works the next tiles in a line (same action, no extra energy).
+## A copper hoe, can or sickle (build-8n) also works the next tiles in a line (same action, no extra energy).
 func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
-	if not item in ["hoe", "can"] or Game.tool_level(item) == 0 or not done in ["till", "water"] or d == Vector2i.ZERO:
+	if not item in ["hoe", "can", "sickle"] or Game.tool_level(item) == 0 or not done in ["till", "water", "harvest"] or d == Vector2i.ZERO:
 		return
 	# If there's nothing to work ahead (the edge of the field), work the other way instead.
 	var ahead := 0
