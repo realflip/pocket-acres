@@ -27,7 +27,22 @@ STYLES = {
         "wall": "fdf1dc", "floor": "e7c08f", "wood": "f2b45a", "fabric": "3aa3a0", "fabric2": "f27a5e",
         "blanket": "f2c94c", "pillow": "ffffff", "rug": "5aa6d9", "pot": "f27a5e", "leaf": "48b04a",
         "books": ["f27a5e", "3aa3a0", "f2c94c", "8f6fd1"], "lamp": "fff0c8"},
+    # Mixes (Marlon: the more variety the better).
+    "D_clay_cottage": {"title": "D: Clay cottage (A shapes, B colours)", "bev": 0.09, "legs": False, "rough": 0.85,
+        "wall": "efe2c8", "floor": "b07a48", "wood": "c48a4e", "fabric": "b8473a", "fabric2": "e9dcc0",
+        "blanket": "d8b46a", "pillow": "f6efe0", "rug": "8a3b30", "pot": "a8643c", "leaf": "5a9a45",
+        "books": ["8a3b30", "3d5a73", "c9a24a", "4f7a45"], "lamp": "f6e2b0"},
+    "E_pastel_wood": {"title": "E: Pastel wood (B shapes, A colours)", "bev": 0.035, "legs": True, "rough": 0.75,
+        "wall": "f4e6d4", "floor": "c9a27a", "wood": "d9b48a", "fabric": "9fbf9a", "fabric2": "f0b8a0",
+        "blanket": "a9c3d9", "pillow": "fbf3e6", "rug": "f2d0b8", "pot": "e08e6d", "leaf": "7fb069",
+        "books": ["e8a598", "a9c3d9", "f2d38b", "9fbf9a"], "lamp": "fbe6c2"},
+    "F_toy_meadow": {"title": "F: Toy meadow (C shapes, greens and wood)", "bev": 0.06, "legs": True, "rough": 0.6,
+        "wall": "f2f0dc", "floor": "d9b48a", "wood": "b98a52", "fabric": "6fae5a", "fabric2": "f2c94c",
+        "blanket": "e86a6a", "pillow": "ffffff", "rug": "f2c94c", "pot": "c06a3e", "leaf": "48b04a",
+        "books": ["e86a6a", "6fae5a", "f2c94c", "5aa6d9"], "lamp": "fff0c8"},
 }
+
+ONLY = [a for a in sys.argv[sys.argv.index("--") + 2:]] if "--" in sys.argv else []
 
 
 def hexcol(h):
@@ -260,6 +275,8 @@ def lights_and_camera(title):
 
 done = []
 for key, s in STYLES.items():
+    if ONLY and key not in ONLY:
+        continue
     clear()
     _mats.clear()
     room(s)
