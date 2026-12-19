@@ -273,8 +273,8 @@ func _show_title(loaded: bool) -> void:
 	add_child(title_layer)
 	var t := TitleScript.new()
 	t.continue_pressed.connect(func(): _start_playing(loaded))
-	t.load_pressed.connect(func(slot: String):
-		Game.use_slot(slot)
+	t.load_pressed.connect(func(slot: String, which: String):
+		Game.use_slot(slot, which)
 		Game.skip_title = true
 		get_tree().reload_current_scene())
 	t.new_game_pressed.connect(new_game)
@@ -550,16 +550,18 @@ func open_settings() -> void:
 		close_settings()
 		debug_next_season())
 	p.quit_to_title.connect(func():
-		save_game()
+		save_game(true)
 		get_tree().reload_current_scene())
 	p.save_requested.connect(func():
-		save_game()
+		save_game(true)
 		Sfx.play("select", -4.0)
 		Game.toast.emit("Game saved (%s)" % Game.date_text(), "check"))
-	p.quit_no_save.connect(func(): get_tree().reload_current_scene())
+	p.quit_no_save.connect(func():
+		Game.drop_autosave()
+		get_tree().reload_current_scene())
 	p.save_as_requested.connect(func(nm: String):
 		Game.new_slot(nm)
-		save_game()
+		save_game(true)
 		Sfx.play("select", -4.0)
 		Game.toast.emit("Saved as \"%s\". You're playing that save now" % Game.slot_name, "check"))
 	hud.open_modal(p)
@@ -624,8 +626,9 @@ func _notification(what: int) -> void:
 		save_game()
 
 
-func save_game() -> void:
-	Game.save_game(plot.to_dict())
+## build-8p: manual = true only for Save game / Save as… / Save & quit; the rest is autosave.
+func save_game(manual := false) -> void:
+	Game.save_game(plot.to_dict(), manual)
 
 
 func _process(delta: float) -> void:
@@ -1196,7 +1199,14 @@ func crop_status(t: Vector2i) -> String:
 	if d.is_empty() or d.crop == "":
 		return ""
 	if d.crop == "withered":
-		return "Dead plant: dig it up with the shovel (%s) or the hoe" % _slot_key("shovel")
+		# build-8p: say why it died.
+		var was: String = d.get("was", "")
+		var wnm: String = Game.item_name(Game.CROPS[was].item) if Game.CROPS.has(was) else "plant"
+		var why := ""
+		match str(d.get("why", "")):
+			"season": why = " (%s can't grow in %s)" % [wnm.to_lower(), Game.season()]
+			"dry": why = " (dried out: %d days without water)" % plot.DRY_DAYS
+		return "Dead %s%s: dig it up with the shovel (%s) or the hoe" % [wnm.to_lower(), why, _slot_key("shovel")]
 	var nm: String = Game.item_name(Game.CROPS[d.crop].item)
 	if plot.is_ripe(t):
 		return nm + " · ready: harvest with the sickle (%s)" % _slot_key("sickle")
@@ -2035,7 +2045,11 @@ func sleep(passed_out: bool) -> void:
 		if morning.withered > 0:
 			if player.chibi:
 				player.chibi.emote("sigh", true)
-			Game.toast.emit("%d crop%s withered: they can't grow in %s. Dig them up with the shovel or the hoe" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
+			# build-8p: a postcard (stays longer than a toast) that names the crops and says why.
+			var lost: Dictionary = morning.get("lost", {})
+			hud.show_postcard("%d crop%s withered overnight" % [morning.withered, "" if morning.withered == 1 else "s"],
+				"%s can't grow in %s, so they died when the season changed. Dig them up with the shovel or the hoe, and check the seed packets for what grows now. (A greenhouse keeps crops alive all year.)" % [plot.crop_list_text(lost).left(1).to_upper() + plot.crop_list_text(lost).substr(1), Game.season()], "shovel")
+			Game.lost_to_season = morning.withered
 	for id in posted:
 		var rq: Dictionary = Game.villager(id).request
 		hud.show_postcard("A note from %s" % Game.VILLAGERS[id].name, "Could you bring me %s? It's pinned on your mailbox." % Game.count_text(rq.item, int(rq.n)), rq.item)
@@ -2054,8 +2068,20 @@ func sleep(passed_out: bool) -> void:
 		Game.toast.emit("It's raining: your crops are watered today", "rain")
 	elif Game.weather == "snow":
 		Game.toast.emit("It snowed overnight", "snow")
-	if Game.day_of_season() == Game.season_days:
-		Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
+	# build-8p: warn 2 days ahead and on the last day, naming the crops that won't survive.
+	var left_days: int = Game.season_days - Game.day_of_season()
+	if left_days <= 2 and Game.season_days > 3:
+		var next_s: String = Game.season(Game.day + left_days + 1)
+		var risk: Dictionary = plot.at_risk(next_s)
+		var n_risk := 0
+		for c in risk:
+			n_risk += int(risk[c])
+		if n_risk > 0:
+			var when := "tomorrow" if left_days == 0 else "in %d days" % (left_days + 1)
+			hud.show_postcard("%s ends %s" % [Game.season().capitalize(), "today" if left_days == 0 else "in %d days" % left_days],
+				"%d of your crops (%s) can't grow in %s. Harvest what's ripe before then: anything still in the ground withers %s." % [n_risk, plot.crop_list_text(risk), next_s, when], "leaf")
+		elif left_days == 0:
+			Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
 	if passed_out:
 		Game.toast.emit("You passed out and woke up at home with only %d%% energy. Get to bed before you run out!" % roundi(Game.PASS_OUT_ENERGY * 100), "moon")
 	# One message per pen that went short, naming it ("the barn pen: 2 went hungry").

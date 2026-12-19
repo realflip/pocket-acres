@@ -4,7 +4,7 @@ extends Control
 signal continue_pressed
 signal new_game_pressed(mode: String)
 signal settings_pressed
-signal load_pressed(slot: String) # build-8k
+signal load_pressed(slot: String, which: String) # build-8k; which (8p): "manual" / "auto"
 
 var buttons := {}
 
@@ -151,8 +151,12 @@ func _show_whats_new() -> void:
 
 # ---------- build-8k: Load game ----------
 var load_panel: Control = null
-var load_rows := {} # slot -> {"load": Button, "delete": Button}, for tests
+var load_rows := {} # slot -> {"load": Button, "auto": Button or null, "delete": Button}, for tests
 var _deleted := false
+
+
+func _when(unix: int) -> String:
+	return Time.get_datetime_string_from_unix_time(unix + _tz_offset(), true).substr(0, 16)
 
 
 func _show_load() -> void:
@@ -165,7 +169,7 @@ func _show_load() -> void:
 	add_child(load_panel)
 	var saves := Game.list_saves()
 	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(840, mini(520, 96 * saves.size() + 10))
+	scroll.custom_minimum_size = Vector2(840, mini(520, 118 * saves.size() + 10))
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	body.add_child(scroll)
 	var list := VBoxContainer.new()
@@ -182,14 +186,29 @@ func _show_load() -> void:
 		var info := VBoxContainer.new()
 		info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		h.add_child(info)
-		info.add_child(UiKit.label(str(e.name), 24, UiKit.DARK))
-		var when := Time.get_datetime_string_from_unix_time(int(e.saved_at) + _tz_offset(), true)
-		info.add_child(UiKit.label("%s  ·  %s  ·  saved %s" % [e.date, "Blank canvas" if e.mode == "blank" else "Starter farm", when.substr(0, 16)], 17, UiKit.MUTED, false))
-		var lb := UiKit.button("Load", "green", 22)
-		lb.custom_minimum_size.x = 120
+		info.add_child(UiKit.label("%s  ·  %s" % [str(e.name), "Blank canvas" if e.mode == "blank" else "Starter farm"], 24, UiKit.DARK))
 		var slot: String = e.slot
-		lb.pressed.connect(func(): load_pressed.emit(slot))
-		h.add_child(lb)
+		# build-8p: your own save and the autosave, each with its date. The autosave only shows
+		# when it's newer than your save (or there is no save of your own yet).
+		var man: Dictionary = e.get("manual", {})
+		var aut: Dictionary = e.get("auto", {})
+		var show_auto := not aut.is_empty() and (man.is_empty() or int(aut.ms) > int(man.ms))
+		if not man.is_empty():
+			info.add_child(UiKit.label("Your save: %s  ·  %s" % [man.date, _when(int(man.saved_at))], 17, UiKit.MUTED, false))
+		if show_auto:
+			info.add_child(UiKit.label("Autosave: %s  ·  %s" % [aut.date, _when(int(aut.saved_at))], 17, UiKit.MUTED, false))
+		var lb: Button = null
+		if not man.is_empty():
+			lb = UiKit.button("Load", "green", 22)
+			lb.custom_minimum_size.x = 120
+			lb.pressed.connect(func(): load_pressed.emit(slot, "manual"))
+			h.add_child(lb)
+		var ab: Button = null
+		if show_auto:
+			ab = UiKit.button("Load autosave", "green" if man.is_empty() else "tan", 20)
+			ab.tooltip_text = "Made automatically each night and when you close the game"
+			ab.pressed.connect(func(): load_pressed.emit(slot, "auto"))
+			h.add_child(ab)
 		var db := UiKit.button("Delete", "tan", 20)
 		db.tooltip_text = "Delete this save for good"
 		db.pressed.connect(func():
@@ -201,7 +220,7 @@ func _show_load() -> void:
 				_deleted = true
 				_show_load())
 		h.add_child(db)
-		load_rows[slot] = {"load": lb, "delete": db}
+		load_rows[slot] = {"load": lb if lb else ab, "auto": ab, "delete": db}
 	if saves.is_empty():
 		body.add_child(UiKit.label("No saves yet.", 22, UiKit.MUTED, false))
 	var close := UiKit.button("Back", "tan", 22)

@@ -228,6 +228,7 @@ func _send_train(kind := "", dir := 0.0) -> void:
 			m.rotation.y = PI / 2.0 # model +Z (its front) -> the train's +X
 			car.add_child(m)
 			car.position = Vector3(cursor - ext.y * TRAIN_SCALE, 0, 0)
+			car.set_meta("span", Vector2(ext.x, ext.y) * TRAIN_SCALE) # back/front along the train's +X
 			_train.add_child(car)
 			if k == 0:
 				_train_smoke_at.position = car.position + Vector3(TRAIN_CHIMNEY.z, TRAIN_CHIMNEY.y, 0) * TRAIN_SCALE
@@ -244,7 +245,34 @@ func _send_train(kind := "", dir := 0.0) -> void:
 	_train_x = -_train_dir * (float(Game.LAND_SIZE) * 0.5 + 9.0)
 	_train.position = Vector3(_train_x, 0.05, world.track_z)
 	_train.visible = true
+	_clip_train()
 	Sfx.play("train" if Sfx.stream_name("train") != "" else "truck", -16.0, 0.05)
+
+
+## build-8p: where the diorama's ground ends (blank_world.RING tiles past your land). Vehicles
+## and train cars only show while they're wholly over the ground, so nothing floats past the edge.
+const GROUND_RING := 5.0
+
+
+func _ground_edge() -> float:
+	return float(Game.LAND_SIZE) * 0.5 + GROUND_RING
+
+
+## True if a vehicle spanning [x + lo*dir, x + hi*dir] is over the ground.
+func _on_ground(x: float, span: Vector2, dir: float) -> bool:
+	var edge := _ground_edge()
+	return absf(x + span.x * dir) <= edge and absf(x + span.y * dir) <= edge
+
+
+func _clip_train() -> void:
+	var any := false
+	for c in _train.get_children():
+		if c.has_meta("span"):
+			var on := _on_ground(_train_x + (c as Node3D).position.x * _train_dir, c.get_meta("span"), _train_dir)
+			(c as Node3D).visible = on
+			if c.name == "Car0":
+				any = on
+	_train_smoke.emitting = any if _kenney_train else true
 
 
 ## A model's front-to-back extent along its own Z (min, max), unscaled.
@@ -268,7 +296,7 @@ func _update_train(delta: float) -> void:
 	if _train.visible:
 		_train_x += TRAIN_SPEED * _train_dir * delta
 		_train.position = Vector3(_train_x, 0.05, world.track_z)
-		_train_smoke.emitting = true
+		_clip_train()
 		var spin := TRAIN_SPEED * delta / (0.27 * TRAIN_SCALE) # the engines' driving wheels
 		for w in _train_wheels:
 			w.rotation.x += spin
@@ -378,8 +406,10 @@ func _send_car(model := "", dir := 0.0) -> void:
 	for w in m.find_children("wheel*", "Node3D", true, false):
 		wheels.append(w)
 	n.position = Vector3(-dir * (float(Game.LAND_SIZE) * 0.5 + TRAFFIC_EDGE), 0.02, world.road_z_world)
+	var span := _z_extent(m) * TRAFFIC_SCALE # build-8p: back/front along the direction of travel
+	n.visible = _on_ground(n.position.x, span, dir)
 	add_child(n)
-	_car = {"node": n, "model": model, "dir": dir, "base": speed, "speed": speed, "wheels": wheels}
+	_car = {"node": n, "model": model, "dir": dir, "base": speed, "speed": speed, "wheels": wheels, "span": span}
 	cars_sent += 1
 	last_car = model
 
@@ -419,6 +449,7 @@ func _update_traffic(delta: float) -> void:
 		want = minf(want, maxf(0.0, (ahead - 0.3) * 1.3)) # ease off, stop just short
 	_car.speed = move_toward(float(_car.speed), want, delta * 2.5)
 	n.position.x += dir * float(_car.speed) * delta
+	n.visible = _on_ground(n.position.x, _car.span, dir)
 	var spin := float(_car.speed) * delta / (0.3 * TRAFFIC_SCALE)
 	for w in _car.wheels:
 		(w as Node3D).rotation.x += spin

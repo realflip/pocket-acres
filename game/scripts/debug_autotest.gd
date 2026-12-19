@@ -1142,6 +1142,7 @@ func _run_build() -> void:
 	await _test_8l()
 	await _test_8n()
 	await _test_8o()
+	await _test_8p()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3312,6 +3313,134 @@ func _test_8o() -> void:
 	await _frames(3)
 
 
+## build-8p: Marlon's Dec 19 playtest: rename on the pause sign (Rename row gone), the save
+## folder button for testers only, autosave in its own file, why crops died, vehicles hidden
+## past the ground's edge.
+func _test_8p() -> void:
+	# 1. Pause screen: no Rename row; the sign renames.
+	main.open_settings()
+	await _frames(8)
+	var setp = main.hud.modal
+	var keep_farm: String = Game.farm_name
+	var has_row: bool = setp.buttons.has("rename")
+	var sign_ok: bool = setp.buttons.has("rename_sign")
+	var renamed := ""
+	if sign_ok:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = MOUSE_BUTTON_LEFT
+		ev.pressed = true
+		setp.buttons["rename_sign"].gui_input.emit(ev)
+		await _frames(4)
+		var fe: LineEdit = setp.sliders["farm_name"]
+		var editing := fe.visible
+		await _shot("p1_sign_rename")
+		fe.text = "Maple Hollow Farm"
+		fe.text_submitted.emit(fe.text)
+		await _frames(4)
+		renamed = Game.farm_name
+		_log("8p sign rename: editing=%s -> '%s', edit box hidden after=%s" % [editing, renamed, not fe.visible])
+	_log("8p pause: rename row=%s sign button=%s save-folder button=%s (version '%s')" % [has_row, sign_ok, setp.buttons.has("save_folder"), Game.VERSION])
+	main.close_settings()
+	await _frames(3)
+	Game.set_farm_name(keep_farm)
+	# 2. Autosave never overwrites your own save.
+	var keep_path: String = Game.save_path
+	var slot: String = Game.new_slot("Autotest 8p")
+	var c0 := Game.coins
+	main.save_game(true)
+	await _frames(2)
+	Game.coins = c0 + 123
+	main.save_game()
+	var man_ok := FileAccess.file_exists(Game.slot_path(slot))
+	var auto_ok := FileAccess.file_exists(Game.auto_path(Game.slot_path(slot)))
+	var listed := Game.list_saves().filter(func(e): return e.slot == slot)
+	var row: Dictionary = listed[0] if not listed.is_empty() else {}
+	Game.use_slot(slot)
+	Game.load_game()
+	var newest := Game.coins
+	Game.use_slot(slot, "manual")
+	Game.load_game()
+	var manual := Game.coins
+	Game.drop_autosave()
+	var auto_after := FileAccess.file_exists(Game.auto_path(Game.slot_path(slot)))
+	_log("8p saves: manual file=%s auto file=%s listed manual=%s auto=%s; Continue loads coins %d (want %d), Load (your save) %d (want %d); quit-without-saving drops autosave=%s" % [man_ok, auto_ok, not row.get("manual", {}).is_empty(), not row.get("auto", {}).is_empty(), newest, c0 + 123, manual, c0, not auto_after])
+	Game.delete_slot(slot)
+	Game.save_path = keep_path
+	Game.coins = c0
+	# 3. Why crops died: out of season.
+	var plot = main.plot
+	var off := ""
+	for c in Game.CROPS:
+		if c != "withered" and not Game.in_season(c):
+			off = c
+			break
+	var tt := Vector2i(-999, -999)
+	for t in plot.tiles:
+		if plot.tiles[t].tilled and plot.tiles[t].crop == "" and not plot.in_greenhouse(t):
+			tt = t
+			break
+	if off != "" and tt.x != -999:
+		plot.tiles[tt].crop = off
+		plot.tiles[tt].age = 1
+		var risk: Dictionary = plot.at_risk(Game.season())
+		var m: Dictionary = plot.morning_update(true)
+		var d: Dictionary = plot.tiles[tt]
+		var st: String = main.crop_status(tt)
+		var per: Dictionary = plot.crop_summary(plot.field_of(tt))
+		_log("8p season wither: %s at risk=%s lost=%s why='%s' was='%s'; tile text '%s'; list '%s'; bubble why=%s" % [off, risk, m.get("lost", {}), d.get("why", ""), d.get("was", ""), st, plot.crop_list_text({off: 1, "carrot": 2}), per.get("withered", {}).get("why", {})])
+		var saved: Dictionary = plot.to_dict()
+		var key := "%d,%d" % [tt.x, tt.y]
+		_log("8p why saved: %s" % [saved.get(key, {})])
+		plot.tiles[tt].crop = ""
+		plot.tiles[tt].age = 0
+		plot._refresh(tt)
+		plot._rebuild_bubbles()
+	else:
+		_log("8p season wither: skipped (off-season crop '%s', free tile %s)" % [off, tt])
+	main.hud.show_postcard("Spring ends in 2 days", "%d of your crops (%s) can't grow in summer. Harvest what's ripe before then: anything still in the ground withers in 3 days." % [12, plot.crop_list_text({"turnip": 6, "carrot": 4, "potato": 2})], "leaf")
+	await _frames(10)
+	await _shot("p2_season_warning")
+	# 4. Vehicles hidden once past the ground's edge.
+	var cs = main.countryside
+	if cs:
+		cs.set_process(false)
+		var edge: float = cs._ground_edge()
+		if not cs._car.is_empty():
+			cs._car.node.queue_free()
+			cs._car = {}
+		cs._send_car("delivery", 1.0)
+		var n: Node3D = cs._car.node
+		var at_spawn := n.visible
+		n.position.x = 0.0
+		cs._update_traffic(0.0)
+		var mid := n.visible
+		n.position.x = edge - 0.2
+		cs._update_traffic(0.0)
+		var at_edge := n.visible
+		_log("8p car past the edge: spawn visible=%s, middle=%s, nose over the edge (x %.1f, edge %.1f)=%s" % [at_spawn, mid, n.position.x, edge, at_edge])
+		n.queue_free()
+		cs._car = {}
+		cs._send_train("freight", 1.0)
+		var shown_spawn := 0
+		for c in cs._train.get_children():
+			shown_spawn += 1 if c.has_meta("span") and c.visible else 0
+		cs._train_x = edge + 0.3 # the engine's nose just past the edge
+		cs._train.position.x = cs._train_x
+		cs._clip_train()
+		var names := []
+		for c in cs._train.get_children():
+			if c.has_meta("span"):
+				names.append("%s:%s" % [c.name, c.visible])
+		_focus(Vector3(edge - 3.0, 0.5, main.world.track_z), 7.0)
+		await _frames(10)
+		await _shot("p3_train_at_edge")
+		_log("8p train at the edge: cars shown at spawn=%d; engine's nose 0.3 past the edge: %s" % [shown_spawn, names])
+		cs._train.visible = false
+		cs._train_smoke.emitting = false
+		cs.set_process(true)
+	await _frames(3)
+
+
 ## build-8l: fishing, planting trees, foraging, oats/barley feed, the What's new notes.
 func _test_8l() -> void:
 	var w = main.world
@@ -4333,6 +4462,7 @@ func _test_train_traffic_art() -> void:
 		# Middle of the train in front of the camera.
 		cs._train_x = dir * cs._train_len * 0.5
 		cs._train.position = Vector3(cs._train_x, 0.05, w.track_z)
+		cs._clip_train() # 8p: cars only show over the ground
 		cs._train_smoke.emitting = true
 		_focus(Vector3(0, 0.5, w.track_z), 7.0)
 		await _frames(40)
@@ -4347,6 +4477,7 @@ func _test_train_traffic_art() -> void:
 			cs._car = {}
 		cs._send_car(spec[0], spec[1])
 		cs._car.node.position.x = lane_x + 2.0
+		cs._car.node.visible = true # 8p: hidden until it's over the ground; processing is off here
 		_focus(Vector3(lane_x + 2.0, 0.4, w.road_z_world), 4.5)
 		await _frames(20)
 		await _shot("a_car_%s" % spec[0])

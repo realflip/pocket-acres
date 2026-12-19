@@ -206,39 +206,19 @@ func _ready() -> void:
 		dbg.pressed.connect(func(): debug_next_season.emit())
 		row.add_child(dbg)
 		buttons["debug_season"] = dbg
-	# build-8k+: your farm's name (gate sign, signpost, truck doors).
-	if in_game:
-		var frow := HBoxContainer.new()
-		frow.alignment = BoxContainer.ALIGNMENT_CENTER
-		frow.add_theme_constant_override("separation", 10)
-		body.add_child(frow)
-		frow.add_child(UiKit.label("Farm name:", 20, UiKit.DARK))
-		var fe := LineEdit.new()
-		fe.custom_minimum_size = Vector2(320, 46)
-		fe.max_length = 24
-		fe.add_theme_font_override("font", UiKit.font(true))
-		fe.add_theme_font_size_override("font_size", 22)
-		fe.text = Game.farm_title()
-		frow.add_child(fe)
-		sliders["farm_name"] = fe
-		var rn := UiKit.button("Rename", "tan", 20)
-		rn.tooltip_text = "Painted on your gate sign, the lane signpost and the truck doors"
-		rn.pressed.connect(func():
-			if fe.text.strip_edges() != "":
-				Game.set_farm_name(fe.text)
-				Sfx.play("select", -4.0))
-		fe.text_submitted.connect(func(_t): rn.pressed.emit())
-		frow.add_child(rn)
-		buttons["rename"] = rn
-	# build-8k: for testers: saves and the error log (logs/godot.log) live in this folder.
-	var fold := UiKit.button("Open save folder", "tan", 18)
-	fold.tooltip_text = "Your saves (saves/) and the error log (logs/godot.log). Send the log with any bug report"
-	fold.pressed.connect(func(): OS.shell_open(ProjectSettings.globalize_path("user://")))
-	var row2 := HBoxContainer.new()
-	row2.alignment = BoxContainer.ALIGNMENT_CENTER
-	body.add_child(row2)
-	row2.add_child(fold)
-	buttons["save_folder"] = fold
+	# build-8p: the farm name is renamed on the hanging sign above the window (tap the name);
+	# the old Farm name / Rename row is gone.
+	# build-8k: for testers only: opens the folder with the saves and the error log
+	# (logs/godot.log) to attach to a bug report. Hidden in release builds (no "beta" in VERSION).
+	if OS.is_debug_build() or Game.VERSION.contains("beta"):
+		var fold := UiKit.button("Bug report files (testers)", "tan", 18)
+		fold.tooltip_text = "Opens the folder with your saves and the error log (logs/godot.log). Send the log with any bug report"
+		fold.pressed.connect(func(): OS.shell_open(ProjectSettings.globalize_path("user://")))
+		var row2 := HBoxContainer.new()
+		row2.alignment = BoxContainer.ALIGNMENT_CENTER
+		body.add_child(row2)
+		row2.add_child(fold)
+		buttons["save_folder"] = fold
 	var done := UiKit.button("Resume" if in_game else "Done", "green", 24)
 	done.custom_minimum_size.x = 170
 	done.pressed.connect(func(): closed.emit())
@@ -411,7 +391,10 @@ func _farm_sign(root: Control, win: Control) -> void:
 	var plank := PanelContainer.new()
 	plank.add_theme_stylebox_override("panel", UiKit.box(Color("a8743c"), Color("6b4428"), 14, 5, true, 12))
 	plank.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	plank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# build-8p: tap / click the sign to rename the farm (replaces the Rename row).
+	plank.mouse_filter = Control.MOUSE_FILTER_STOP
+	plank.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	plank.tooltip_text = "Rename your farm: it's painted on the gate sign, the lane signpost and the truck doors"
 	var v := VBoxContainer.new()
 	v.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_theme_constant_override("separation", 0)
@@ -423,18 +406,71 @@ func _farm_sign(root: Control, win: Control) -> void:
 	nm.add_theme_color_override("font_outline_color", Color("5a3a22"))
 	nm.add_theme_constant_override("outline_size", 10)
 	v.add_child(nm)
+	var fe := LineEdit.new()
+	fe.name = "FarmNameEdit"
+	fe.visible = false
+	fe.max_length = 24
+	fe.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	fe.custom_minimum_size = Vector2(420, 62)
+	fe.add_theme_font_override("font", UiKit.font(true))
+	fe.add_theme_font_size_override("font_size", 36)
+	v.add_child(fe)
+	sliders["farm_name"] = fe
+	var hint := UiKit.label("tap the name to rename", 13, Color("f3dcb0"))
+	hint.name = "RenameHint"
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edit := func():
+		if fe.visible:
+			return
+		fe.text = Game.farm_title()
+		nm.visible = false
+		hint.text = "Enter to save  ·  Esc to cancel"
+		fe.visible = true
+		fe.grab_focus()
+		fe.select_all()
+	var finish := func(keep: bool):
+		if not fe.visible:
+			return
+		fe.visible = false
+		nm.visible = true
+		hint.text = "tap the name to rename"
+		if keep and fe.text.strip_edges() != "" and fe.text.strip_edges() != Game.farm_title():
+			Game.set_farm_name(fe.text)
+			Sfx.play("select", -4.0)
+		if is_inside_tree():
+			_place_sign.call_deferred(col, win)
+	plank.gui_input.connect(func(ev: InputEvent):
+		if (ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT) or (ev is InputEventScreenTouch and ev.pressed):
+			edit.call())
+	fe.text_submitted.connect(func(_t): finish.call(true))
+	fe.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventKey and ev.pressed and ev.keycode == KEY_ESCAPE:
+			fe.accept_event()
+			finish.call(false))
+	buttons["rename_sign"] = plank
 	var sub := UiKit.label("%s  ·  Pocket Acres" % Game.date_text(), 18, Color("ffd65a"))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sub.add_theme_color_override("font_outline_color", Color("5a3a22"))
 	sub.add_theme_constant_override("outline_size", 6)
 	v.add_child(sub)
+	v.add_child(hint)
 	col.add_child(plank)
 	root.add_child(col)
 	farm_sign = col
-	Game.farm_name_changed.connect(func():
-		if is_instance_valid(nm):
-			nm.text = Game.farm_title())
+	# build-8p: a method, not a lambda: Godot drops the connection when this panel is freed
+	# (8o's lambda stayed connected after the panel closed and logged errors on every rename).
+	_sign_name = nm
+	Game.farm_name_changed.connect(_on_farm_name_changed)
+	# Clicking away (e.g. Resume) while typing keeps the new name.
+	tree_exiting.connect(func(): finish.call(true))
 	_place_sign.call_deferred(col, win)
+
+
+var _sign_name: Label = null
+func _on_farm_name_changed() -> void:
+	if is_instance_valid(_sign_name):
+		_sign_name.text = Game.farm_title()
 
 
 func _place_sign(col: Control, win: Control) -> void:

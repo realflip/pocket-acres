@@ -4,6 +4,13 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8p beta": [
+		"Rename your farm by tapping its name on the hanging sign in the pause menu (the separate Rename row is gone).",
+		"Autosave has its own file: sleeping and closing the game no longer overwrite the game you saved yourself. Load game shows both. Quit without saving takes you back to your own save.",
+		"Dead crops say why (out of season or no water), and you get a warning 2 days before the season ends naming the crops that won't survive.",
+		"Passing cars and trains disappear at the edge of the land instead of floating past it.",
+		"\"Open save folder\" is now \"Bug report files (testers)\": it opens the folder with the error log. It won't be in the finished game.",
+	],
 	"v0.8o beta": [
 		"Roadside stall: put produce out at the stand by your lane. Passers-by buy now and then from 7 AM to 7 PM, at 70% of the market price.",
 		"Truck styles at the machine depot: decals, wheels, a roof rack (+5 spaces) and a bull bar with fog lights.",

@@ -571,9 +571,11 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8o beta"
+const VERSION := "v0.8p beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
+## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
+var load_from := ""
 var next_farm_name := "" # typed on the title screen for the next new game
 ## build-8k+: your farm's name, painted on the gate sign, the lane signpost and the truck doors.
 var farm_name := ""
@@ -1359,6 +1361,10 @@ func _fish_total() -> int:
 	return n
 
 
+## build-8p: crops lost when the season changed this morning, for tonight's diary line.
+var lost_to_season := 0
+
+
 func write_diary(passed_out := false) -> String:
 	var earned := earned_total - int(diary_start.get("earned", earned_total))
 	var fish := _fish_total() - int(diary_start.get("fish", _fish_total()))
@@ -1381,6 +1387,9 @@ func write_diary(passed_out := false) -> String:
 		bits.append("The roadside stall sold %d." % int(stall_today.n))
 	if int(pet.get("dug_day", -1)) == day:
 		bits.append("%s dug something up for me." % str(pet.get("name", "The pet")))
+	if lost_to_season > 0:
+		bits.append("The season turned and %d crop%s withered. Next time I'll harvest before it ends." % [lost_to_season, "" if lost_to_season == 1 else "s"])
+		lost_to_season = 0
 	if passed_out:
 		bits.append("Worked until I dropped. Must get to bed earlier.")
 	elif bits.size() == 1:
@@ -2580,16 +2589,20 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 	}
 
 
-func save_game(plot_data: Dictionary) -> void:
-	if save_path.begins_with(SAVE_DIR):
-		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(SAVE_DIR))
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
+## build-8p: only Save game / Save as… / Save & quit write the slot's own file (manual = true).
+## Everything else (sleeping, closing a window, the X button) writes the slot's autosave file,
+## saves/auto/<slot>.json, so it never overwrites the game you saved yourself.
+func save_game(plot_data: Dictionary, manual := false) -> void:
+	var path := save_path if manual else auto_path(save_path)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(path.get_base_dir()))
+	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		push_warning("Could not save to %s" % save_path)
+		push_warning("Could not save to %s" % path)
 		return
 	var d := to_dict(plot_data)
 	# build-8k: the slot's name and when it was saved, for the Load list (not part of the game state).
-	d["meta"] = {"name": slot_name if slot_name != "" else "My farm", "saved_at": int(Time.get_unix_time_from_system())}
+	d["meta"] = {"name": slot_name if slot_name != "" else "My farm", "saved_at": int(Time.get_unix_time_from_system()),
+		"saved_ms": int(Time.get_unix_time_from_system() * 1000.0)} # 8p: ms, to tell a save from an autosave made the same second
 	f.store_string(JSON.stringify(d, "\t"))
 	f.close()
 
@@ -2613,32 +2626,79 @@ static func slot_path(slot: String) -> String:
 	return SAVE_DIR + slot + ".json"
 
 
+## build-8p: where a save's autosave lives: an "auto" folder beside it, same file name.
+static func auto_path(p: String) -> String:
+	var b := p.get_base_dir()
+	if not b.ends_with("/"):
+		b += "/"
+	return b + "auto/" + p.get_file()
+
+
+static func _saved_at(p: String) -> int:
+	if not FileAccess.file_exists(p):
+		return 0
+	var data = JSON.parse_string(FileAccess.get_file_as_string(p))
+	if typeof(data) == TYPE_DICTIONARY and data.has("meta"):
+		return int(data.meta.get("saved_ms", int(data.meta.get("saved_at", 0)) * 1000))
+	return int(FileAccess.get_modified_time(p)) * 1000
+
+
+## The file Continue / load_game() would read: the newer of your save and the autosave.
+func newest_save_file() -> String:
+	var m := _saved_at(save_path)
+	var a := _saved_at(auto_path(save_path))
+	if m == 0 and a == 0:
+		return ""
+	return auto_path(save_path) if a > m else save_path
+
+
 ## Every save slot, newest first: [{"slot", "name", "day", "date", "mode", "saved_at"}].
+## build-8p: each slot can have your save and an autosave. "manual"/"auto" hold
+## {"date", "saved_at", "day"} for each that exists ({} if not); saved_at is the newer one.
 func list_saves() -> Array:
 	var out: Array = []
-	var d := DirAccess.open(SAVE_DIR)
-	if d == null:
-		return out
-	for fn in d.get_files():
-		if not fn.ends_with(".json"):
+	var slots := {}
+	for dir in [SAVE_DIR, auto_path(SAVE_DIR + "x.json").get_base_dir() + "/"]:
+		var d := DirAccess.open(dir)
+		if d == null:
 			continue
-		var data = JSON.parse_string(FileAccess.get_file_as_string(SAVE_DIR + fn))
-		if typeof(data) != TYPE_DICTIONARY:
+		for fn in d.get_files():
+			if fn.ends_with(".json"):
+				slots[fn.get_basename()] = true
+	for slot in slots:
+		var e := {"slot": slot, "name": str(slot).capitalize(), "mode": "starter", "manual": {}, "auto": {}}
+		for which in ["auto", "manual"]: # manual last: its name and mode win
+			var p := slot_path(slot) if which == "manual" else auto_path(slot_path(slot))
+			if not FileAccess.file_exists(p):
+				continue
+			var data = JSON.parse_string(FileAccess.get_file_as_string(p))
+			if typeof(data) != TYPE_DICTIONARY:
+				continue
+			var meta: Dictionary = data.get("meta", {})
+			var dy := int(data.get("day", 1))
+			var sd := maxi(1, int(data.get("season_days", season_days)))
+			var sname: String = SEASONS[((dy - 1) / sd) % SEASONS.size()]
+			var date := "%s %d, Year %d" % [sname.capitalize(), ((dy - 1) % sd) + 1, (dy - 1) / (sd * SEASONS.size()) + 1]
+			var sat := int(meta.get("saved_at", FileAccess.get_modified_time(p)))
+			e[which] = {"date": date, "day": dy, "saved_at": sat, "ms": int(meta.get("saved_ms", sat * 1000))}
+			e.name = str(meta.get("name", e.name))
+			e.mode = str(data.get("farm_mode", "starter"))
+		if e.manual.is_empty() and e.auto.is_empty():
 			continue
-		var meta: Dictionary = data.get("meta", {})
-		var dy := int(data.get("day", 1))
-		var sd := maxi(1, int(data.get("season_days", season_days)))
-		var sname: String = SEASONS[((dy - 1) / sd) % SEASONS.size()]
-		var date := "%s %d, Year %d" % [sname.capitalize(), ((dy - 1) % sd) + 1, (dy - 1) / (sd * SEASONS.size()) + 1]
-		out.append({"slot": fn.get_basename(), "name": str(meta.get("name", fn.get_basename().capitalize())),
-			"day": dy, "date": date, "mode": str(data.get("farm_mode", "starter")),
-			"saved_at": int(meta.get("saved_at", FileAccess.get_modified_time(SAVE_DIR + fn)))})
+		# The newest of the two, for sorting and the old single-line fields.
+		var top: Dictionary = e.auto if e.manual.is_empty() or (not e.auto.is_empty() and int(e.auto.ms) > int(e.manual.ms)) else e.manual
+		e["date"] = top.date
+		e["day"] = top.day
+		e["saved_at"] = top.saved_at
+		out.append(e)
 	out.sort_custom(func(a, b): return int(a.saved_at) > int(b.saved_at))
 	return out
 
 
-func use_slot(slot: String) -> void:
+## which: "" = whichever is newer, "manual" = your save, "auto" = the autosave.
+func use_slot(slot: String, which := "") -> void:
 	save_path = slot_path(slot)
+	load_from = "" if which == "" else (save_path if which == "manual" else auto_path(save_path))
 	slot_name = ""
 	for e in list_saves():
 		if e.slot == slot:
@@ -2657,7 +2717,7 @@ func new_slot(nm: String) -> String:
 		clean = "farm"
 	var slot := clean
 	var n := 2
-	while FileAccess.file_exists(slot_path(slot)):
+	while FileAccess.file_exists(slot_path(slot)) or FileAccess.file_exists(auto_path(slot_path(slot))):
 		slot = "%s_%d" % [clean, n]
 		n += 1
 	save_path = slot_path(slot)
@@ -2667,8 +2727,9 @@ func new_slot(nm: String) -> String:
 
 func delete_slot(slot: String) -> void:
 	var p := slot_path(slot)
-	if FileAccess.file_exists(p):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	for f in [p, auto_path(p)]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	if save_path == p:
 		var all := list_saves()
 		if not all.is_empty():
@@ -2690,14 +2751,24 @@ func free_farm_name() -> String:
 
 
 func has_save() -> bool:
-	return FileAccess.file_exists(save_path)
+	return FileAccess.file_exists(save_path) or FileAccess.file_exists(auto_path(save_path))
+
+
+## build-8p: "Quit without saving" goes back to the game you saved yourself: the autosave made
+## since then is dropped. With no save of your own the autosave stays (it's the only copy).
+func drop_autosave() -> void:
+	var a := auto_path(save_path)
+	if FileAccess.file_exists(save_path) and FileAccess.file_exists(a):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(a))
 
 
 ## Returns the saved plot data ({} if there was no save).
 func load_game() -> Dictionary:
 	if not has_save():
 		return {}
-	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var src := load_from if load_from != "" and FileAccess.file_exists(load_from) else newest_save_file()
+	load_from = ""
+	var data = JSON.parse_string(FileAccess.get_file_as_string(src))
 	if typeof(data) != TYPE_DICTIONARY:
 		push_warning("Save file unreadable, starting fresh")
 		return {}
@@ -2846,7 +2917,7 @@ func load_game() -> Dictionary:
 func peek_save_day() -> int:
 	if not has_save():
 		return 0
-	var data = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	var data = JSON.parse_string(FileAccess.get_file_as_string(newest_save_file()))
 	return int(data.get("day", 1)) if typeof(data) == TYPE_DICTIONARY else 1
 
 
@@ -3582,8 +3653,9 @@ func sync_blank_animals() -> void:
 
 
 func delete_save() -> void:
-	if has_save():
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(save_path))
+	for f in [save_path, auto_path(save_path)]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 
 static func _int_dict(d: Dictionary) -> Dictionary:

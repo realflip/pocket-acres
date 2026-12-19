@@ -391,6 +391,8 @@ func grow_day() -> int:
 			else:
 				d["dry"] = int(d.get("dry", 0)) + 1
 				if int(d.dry) >= DRY_DAYS:
+					d["why"] = "dry" # build-8p: why it died, for the bubble and the tile text
+					d["was"] = d.crop
 					d.crop = "withered"
 					d.age = 1
 					d.dry = 0
@@ -414,10 +416,14 @@ func thirsty_count() -> int:
 ## Morning after a night's sleep: rain waters every tilled tile; a new season withers
 ## whatever can't grow in it. Returns {"withered": n, "watered": n}.
 func morning_update(new_season: bool) -> Dictionary:
-	var out := {"withered": 0, "watered": 0}
+	var out := {"withered": 0, "watered": 0, "lost": {}}
 	for t in tiles:
 		var d: Dictionary = tiles[t]
 		if new_season and d.crop != "" and d.crop != "withered" and not Game.in_season(d.crop) and not in_greenhouse(t):
+			# build-8p: remember why and what it was, so the bubble and the morning card can say.
+			out.lost[d.crop] = int(out.lost.get(d.crop, 0)) + 1
+			d["why"] = "season"
+			d["was"] = d.crop
 			d.crop = "withered"
 			d.age = 1
 			out.withered += 1
@@ -596,6 +602,31 @@ func field_summary(k: int) -> Dictionary:
 	return out
 
 
+## build-8p: crops still in the ground outside a greenhouse that can't grow in season s
+## (they'll wither the morning it starts): crop -> count.
+func at_risk(s: String) -> Dictionary:
+	var out := {}
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		if d.crop != "" and d.crop != "withered" and not Game.in_season(d.crop, s) and not in_greenhouse(t):
+			out[d.crop] = int(out.get(d.crop, 0)) + 1
+	return out
+
+
+## build-8p: "turnips, carrots and potatoes" for a crop -> count dictionary.
+static func crop_list_text(per: Dictionary) -> String:
+	var names := PackedStringArray()
+	for c in per:
+		var it: String = Game.CROPS.get(c, {}).get("item", c)
+		var t := Game.count_text(it, 2).trim_prefix("2 ")
+		if " of " in t: # "bundles of wheat" -> "wheat", "ears of corn" -> "corn"
+			t = t.split(" of ")[1]
+		names.append(t)
+	if names.size() <= 1:
+		return "".join(names)
+	return ", ".join(names.slice(0, names.size() - 1)) + " and " + names[names.size() - 1]
+
+
 ## build-8i: field k crop by crop: crop -> {"ripe", "grow", "thirsty", "dead", "age", "days",
 ## "center"} ("withered" holds the dead plants). center = the middle of that crop's tiles.
 func crop_summary(k: int) -> Dictionary:
@@ -609,12 +640,14 @@ func crop_summary(k: int) -> Dictionary:
 		var c: String = d.crop
 		if not per.has(c):
 			per[c] = {"ripe": 0, "grow": 0, "thirsty": 0, "dead": 0, "age": 0, "days": Game.crop_days(c) if c != "withered" else 0,
-				"center": Vector3.ZERO, "n": 0}
+				"center": Vector3.ZERO, "n": 0, "why": {}}
 		var e: Dictionary = per[c]
 		e.center += tile_center(t)
 		e.n += 1
 		if c == "withered":
 			e.dead += 1
+			var w := "%s:%s" % [d.get("why", ""), d.get("was", "")]
+			e.why[w] = int(e.why.get(w, 0)) + 1
 		elif is_ripe(t):
 			e.ripe += 1
 		else:
@@ -665,6 +698,19 @@ func _rebuild_bubbles() -> void:
 				short = "Dead"
 				tone = "alert"
 				lines.append("%d dead: dig up with the shovel or hoe" % e.dead)
+				# build-8p: say why (out of season / no water), most common reason first.
+				var season_lost := {}
+				var dried := 0
+				for w in e.why:
+					var parts: PackedStringArray = str(w).split(":")
+					if parts[0] == "season" and parts[1] != "":
+						season_lost[parts[1]] = int(season_lost.get(parts[1], 0)) + int(e.why[w])
+					elif parts[0] == "dry":
+						dried += int(e.why[w])
+				if not season_lost.is_empty():
+					lines.append("Out of season: %s can't grow in %s" % [crop_list_text(season_lost), Game.season()])
+				if dried > 0:
+					lines.append("%d dried out (%d days without water)" % [dried, DRY_DAYS])
 			else:
 				icon = Game.CROPS[c].item
 				var nm := Game.item_name(icon)
@@ -799,6 +845,9 @@ func to_dict() -> Dictionary:
 		var d: Dictionary = tiles[t]
 		if d.tilled or d.get("spr", 0) > 0:
 			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age, "tilled": d.tilled, "spr": d.get("spr", 0), "dry": d.get("dry", 0)}
+			if d.crop == "withered" and d.get("why", "") != "":
+				out["%d,%d" % [t.x, t.y]]["why"] = d.why
+				out["%d,%d" % [t.x, t.y]]["was"] = d.get("was", "")
 	return out
 
 
@@ -823,6 +872,8 @@ func from_dict(data: Dictionary) -> void:
 		d.crop = str(src.get("crop", ""))
 		d.age = int(src.get("age", 0))
 		d["dry"] = int(src.get("dry", 0))
+		d["why"] = str(src.get("why", ""))
+		d["was"] = str(src.get("was", ""))
 		if d.crop != "" and not Game.CROPS.has(d.crop):
 			d.crop = ""
 	for t in tiles:
