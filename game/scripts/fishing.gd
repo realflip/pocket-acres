@@ -12,6 +12,15 @@ const ZONE_H := 0.3 # the green zone's height (share of the bar)
 const FILL := 0.36 # meter gained per second with the fish in the zone
 const DRAIN := 0.24 # ... lost per second without it
 const BAR := Vector2(70, 380) # the bar on screen (px)
+## build-8s: by size: the green zone's height, meter fill / drain per second, and how fast the
+## fish moves (share of its own speed). "big" is the old tuning.
+const SIZES := {
+	"small": {"zone": 0.44, "fill": 0.52, "drain": 0.15, "speed": 0.6, "name": "Small fish: easy"},
+	"medium": {"zone": 0.36, "fill": 0.44, "drain": 0.19, "speed": 0.8, "name": "Medium fish"},
+	"big": {"zone": ZONE_H, "fill": FILL, "drain": DRAIN, "speed": 1.0, "name": "Big fish: hold on!"},
+}
+var zone_h := ZONE_H
+var _sz: Dictionary = SIZES.big
 
 var main: Node3D
 var state := "" # "", walk, wait, bite, reel
@@ -192,6 +201,8 @@ func _hook() -> void:
 		_mark.queue_free()
 		_mark = null
 	state = "reel"
+	_sz = SIZES.get(Game.fish_size(fish), SIZES.big)
+	zone_h = float(_sz.zone)
 	progress = 0.3
 	zone_y = 0.0
 	_zone_v = 0.0
@@ -305,8 +316,8 @@ func _reel(delta: float) -> void:
 	delta = minf(delta, 0.05) # a long frame (a hitch, a screenshot) mustn't fling the bar or empty the meter
 	var f: Dictionary = Game.FISH.get(fish, {"speed": 0.4, "dart": 0.2})
 	# The fish: drifts toward a goal; now and then darts to a new one (quicker fish dart more).
-	var spd := 0.2 + 0.7 * float(f.speed)
-	if _rng.randf() < delta * (0.5 + float(f.dart) * 1.2) or absf(_fish_goal - fish_y) < 0.03:
+	var spd := (0.2 + 0.7 * float(f.speed)) * float(_sz.speed)
+	if _rng.randf() < delta * (0.5 + float(f.dart) * float(_sz.speed) * 1.2) or absf(_fish_goal - fish_y) < 0.03:
 		var jump := _rng.randf_range(0.15, 0.35 + 0.5 * float(f.dart))
 		_fish_goal = clampf(fish_y + jump * (1.0 if _rng.randf() < 0.5 else -1.0), 0.04, 0.96)
 	var want := clampf((_fish_goal - fish_y) * 6.0, -spd, spd)
@@ -315,18 +326,18 @@ func _reel(delta: float) -> void:
 	# The zone: rises while you hold, sinks when you let go.
 	var hold := _holding or Input.is_action_pressed("use") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if autoplay:
-		hold = fish_y - (zone_y + ZONE_H * 0.5) > _zone_v * 0.35 # aims where the zone is heading
+		hold = fish_y - (zone_y + zone_h * 0.5) > _zone_v * 0.35 # aims where the zone is heading
 	_zone_v += (2.6 if hold else -2.3) * delta
 	_zone_v = clampf(_zone_v, -1.3, 1.3)
 	zone_y += _zone_v * delta
 	if zone_y < 0.0:
 		zone_y = 0.0
 		_zone_v = -_zone_v * 0.25
-	elif zone_y > 1.0 - ZONE_H:
-		zone_y = 1.0 - ZONE_H
+	elif zone_y > 1.0 - zone_h:
+		zone_y = 1.0 - zone_h
 		_zone_v = -_zone_v * 0.25
-	var inside := fish_y >= zone_y and fish_y <= zone_y + ZONE_H
-	progress = clampf(progress + (FILL if inside else -DRAIN) * delta, 0.0, 1.0)
+	var inside := fish_y >= zone_y and fish_y <= zone_y + zone_h
+	progress = clampf(progress + (float(_sz.fill) if inside else -float(_sz.drain)) * delta, 0.0, 1.0)
 	_update_ui(inside)
 	if progress >= 1.0:
 		_land()
@@ -347,7 +358,7 @@ func _land() -> void:
 	var first := int(Game.fish_caught[id]) == 1
 	Sfx.play("chores_done", -4.0)
 	Vfx.float_item(main, main.player.global_position + Vector3(0, 0.9, 0), id, 1)
-	Game.toast.emit(("A new fish! " if first else "") + "You caught a %s" % Game.item_name(id).to_lower(), id)
+	Game.toast.emit(("A new fish! " if first else "") + "You caught a %s %s" % [Game.fish_size(id), Game.item_name(id).to_lower()], id)
 	cancel(false)
 	if main.player.chibi:
 		main.player.chibi.emote("happy", true) # build-8o: a little cheer
@@ -374,7 +385,7 @@ func _open_ui() -> void:
 	_ui.add_child(water_r)
 	_zone = ColorRect.new()
 	_zone.color = Color(0.42, 0.78, 0.3, 0.85)
-	_zone.size = Vector2(BAR.x, BAR.y * ZONE_H)
+	_zone.size = Vector2(BAR.x, BAR.y * zone_h)
 	_zone.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(_zone)
 	_fish_icon = TextureRect.new()
@@ -397,6 +408,10 @@ func _open_ui() -> void:
 	_fill.size = Vector2(18, 0)
 	_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_ui.add_child(_fill)
+	var szl := UiKit.label(str(_sz.name), 18, UiKit.DARK)
+	szl.name = "SizeLabel"
+	szl.position = Vector2(-30, -48)
+	_ui.add_child(szl)
 	var hint := UiKit.label("Hold to lift the green bar", 18, UiKit.DARK)
 	hint.position = Vector2(-30, BAR.y + 20)
 	_ui.add_child(hint)
@@ -406,7 +421,7 @@ func _open_ui() -> void:
 func _update_ui(inside: bool) -> void:
 	if _ui == null:
 		return
-	_zone.position.y = BAR.y * (1.0 - zone_y - ZONE_H)
+	_zone.position.y = BAR.y * (1.0 - zone_y - zone_h)
 	_zone.color = Color(0.42, 0.78, 0.3, 0.95) if inside else Color(0.42, 0.78, 0.3, 0.6)
 	_fish_icon.position = Vector2(BAR.x * 0.5 - 24, BAR.y * (1.0 - fish_y) - 24)
 	_fish_icon.rotation = sin(Time.get_ticks_msec() * 0.012) * 0.25

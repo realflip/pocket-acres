@@ -4,6 +4,10 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8s beta": [
+		"Small, medium and big fish: sunfish and perch are easy to land, carp, catfish and bass a bit harder, trout, pike and the golden carp as tough as before. The catch meter says which.",
+		"Your seed packets are listed on the Journal's crop calendar tab, including the out-of-season ones kept in your bag for later.",
+	],
 	"v0.8r beta": [
 		"Crop calendar: a new tab in the Journal. Each crop's seasons, when it's too late to plant, today, festivals, and what's growing in your fields with its ripe date.",
 		"Village requests give you time to grow crops, and say \"Can't make it\" when there's no longer time; they're dropped the next morning.",

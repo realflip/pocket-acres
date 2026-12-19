@@ -237,15 +237,20 @@ const WEEDS_MAX := 20
 ## [from, to) on the 24 h clock (to < from wraps past midnight); weather "" = any, "wet" = rain or
 ## storm only. speed/dart = how it moves in the catch meter (0..1); weight = how often it bites.
 const FISH := {
-	"sunfish": {"seasons": ["spring", "summer", "autumn"], "where": ["lane", "pond"], "hours": [6, 21], "weather": "", "speed": 0.3, "dart": 0.15, "weight": 10},
-	"carp": {"seasons": ["spring", "summer", "autumn", "winter"], "where": ["pond", "lane"], "hours": [6, 24], "weather": "", "speed": 0.35, "dart": 0.1, "weight": 7},
-	"perch": {"seasons": ["spring", "autumn", "winter"], "where": ["lane"], "hours": [7, 19], "weather": "", "speed": 0.45, "dart": 0.25, "weight": 8},
-	"bass": {"seasons": ["summer", "autumn"], "where": ["lane"], "hours": [6, 11], "weather": "", "speed": 0.6, "dart": 0.35, "weight": 5, "hours2": [17, 22]},
-	"trout": {"seasons": ["spring", "autumn"], "where": ["lane"], "hours": [6, 12], "weather": "", "speed": 0.75, "dart": 0.6, "weight": 4},
-	"catfish": {"seasons": ["summer"], "where": ["lane", "pond"], "hours": [18, 3], "weather": "", "speed": 0.5, "dart": 0.2, "weight": 5, "wet_any_time": true},
-	"pike": {"seasons": ["autumn", "winter"], "where": ["lane"], "hours": [8, 18], "weather": "", "speed": 0.85, "dart": 0.5, "weight": 3},
-	"golden_carp": {"seasons": ["spring", "summer", "autumn", "winter"], "where": ["lane", "pond"], "hours": [6, 22], "weather": "wet", "speed": 0.9, "dart": 0.7, "weight": 1},
+	"sunfish": {"size": "small", "seasons": ["spring", "summer", "autumn"], "where": ["lane", "pond"], "hours": [6, 21], "weather": "", "speed": 0.3, "dart": 0.15, "weight": 10},
+	"carp": {"size": "medium", "seasons": ["spring", "summer", "autumn", "winter"], "where": ["pond", "lane"], "hours": [6, 24], "weather": "", "speed": 0.35, "dart": 0.1, "weight": 7},
+	"perch": {"size": "small", "seasons": ["spring", "autumn", "winter"], "where": ["lane"], "hours": [7, 19], "weather": "", "speed": 0.45, "dart": 0.25, "weight": 8},
+	"bass": {"size": "medium", "seasons": ["summer", "autumn"], "where": ["lane"], "hours": [6, 11], "weather": "", "speed": 0.6, "dart": 0.35, "weight": 5, "hours2": [17, 22]},
+	"trout": {"size": "big", "seasons": ["spring", "autumn"], "where": ["lane"], "hours": [6, 12], "weather": "", "speed": 0.75, "dart": 0.6, "weight": 4},
+	"catfish": {"size": "medium", "seasons": ["summer"], "where": ["lane", "pond"], "hours": [18, 3], "weather": "", "speed": 0.5, "dart": 0.2, "weight": 5, "wet_any_time": true},
+	"pike": {"size": "big", "seasons": ["autumn", "winter"], "where": ["lane"], "hours": [8, 18], "weather": "", "speed": 0.85, "dart": 0.5, "weight": 3},
+	"golden_carp": {"size": "big", "seasons": ["spring", "summer", "autumn", "winter"], "where": ["lane", "pond"], "hours": [6, 22], "weather": "wet", "speed": 0.9, "dart": 0.7, "weight": 1},
 }
+## build-8s (Marlon): small fish are easy to land, medium a bit harder, big ones as hard as before.
+static func fish_size(id: String) -> String:
+	return str(FISH.get(id, {}).get("size", "big"))
+
+
 const ROD_PRICE := 250
 const CAST_ENERGY := 2
 ## Foraging: wild finds by season (a few appear each morning around your land; gone the next day).
@@ -571,7 +576,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8r beta"
+const VERSION := "v0.8s beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).

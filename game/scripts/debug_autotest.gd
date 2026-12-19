@@ -1145,6 +1145,7 @@ func _run_build() -> void:
 	await _test_8p()
 	await _test_8q()
 	await _test_8r()
+	await _test_8s()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3312,6 +3313,40 @@ func _test_8o() -> void:
 	await _frames(6)
 	await _shot("o4_pause_sign")
 	main.close_panels()
+	await _frames(3)
+
+
+## build-8s: fish sizes, the seed packet list.
+func _test_8s() -> void:
+	var sz := {}
+	for id in Game.FISH:
+		sz[id] = Game.fish_size(id)
+	var fi = main.fishing
+	var rows := []
+	if fi:
+		for id in ["sunfish", "carp", "pike"]:
+			fi.state = "bite"
+			fi.fish = id
+			fi._hook()
+			await _frames(4)
+			var lab: Label = fi._ui.find_child("SizeLabel", true, false) if fi._ui else null
+			rows.append("%s zone %.2f fill %.2f drain %.2f '%s'" % [id, fi.zone_h, float(fi._sz.fill), float(fi._sz.drain), lab.text if lab else "?"])
+			if id == "sunfish":
+				await _shot("s1_small_fish_meter")
+			fi.cancel(false)
+			await _frames(2)
+	_log("8s fish sizes: %s; meters: %s" % [sz, rows])
+	Game.add_item("seed_tomato", 3)
+	main.open_journal()
+	await _frames(6)
+	var jp = main.hud.modal
+	if jp and jp.get("buttons") != null and jp.buttons.has("tab_calendar"):
+		jp.buttons["tab_calendar"].pressed.emit()
+		await _frames(8)
+		await _shot("s2_seed_list")
+		_log("8s seed list: '%s'" % str(jp.seed_text).replace("\n", " | "))
+	main.close_panels()
+	Game.remove_item("seed_tomato", 3)
 	await _frames(3)
 
 

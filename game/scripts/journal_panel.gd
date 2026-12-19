@@ -143,10 +143,11 @@ const CropCalendarScript := preload("res://scripts/crop_calendar.gd")
 var calendar: Control = null
 func _build_calendar(cb: VBoxContainer) -> void:
 	var left := Game.season_days - Game.day_of_season()
-	cb.add_child(_para("%s, day %d of %d: %s. Green: plant then and it ripens in time. Amber: too late to plant (it would wither when a season it can't grow in starts). Red line: today. Star: festival. Gold bars are big-field crops." % [
+	cb.add_child(_para("%s, day %d of %d: %s. Green: plant during that stretch and it ripens in time. Amber: too late to plant (it would wither when a season it can't grow in starts). Red line: today. Star: festival. Gold bars are big-field crops." % [
 		Game.season().capitalize(), Game.day_of_season(), Game.season_days, "last day of the season" if left == 0 else "%d day%s left" % [left, "" if left == 1 else "s"]]))
 	calendar = CropCalendarScript.new()
 	cb.add_child(calendar)
+	_seed_list(cb)
 	# Your fields: what's growing, when it's ripe, and whether it makes it.
 	cb.add_child(UiKit.label("In your fields", 22))
 	var mn = get_tree().current_scene if is_inside_tree() else null
@@ -183,6 +184,38 @@ func _build_calendar(cb: VBoxContainer) -> void:
 				bits.append("%d won't ripen before %s ends" % [int(e.lost), Game.season()])
 			lines.append("\u2022  %s: %d (%s)" % [Game.item_name(Game.CROPS[c].item), int(e.n), ", ".join(bits)])
 		cb.add_child(_para("\n".join(lines)))
+
+
+## build-8s (Marlon): every seed packet you own, on the calendar tab. Out-of-season ones wait in
+## your bag (they don't take basket space) and come back to the hotbar in their season.
+func _seed_list(cb: VBoxContainer) -> void:
+	cb.add_child(UiKit.label("Your seed packets", 22))
+	var now := PackedStringArray()
+	var later := PackedStringArray()
+	for sid in Game.SEEDS:
+		var n := Game.count(sid)
+		if n <= 0:
+			continue
+		var c: String = Game.ITEMS[sid].plants
+		var nm := Game.item_name(Game.CROPS[c].item)
+		if Game.in_season(c):
+			now.append("%s ×%d" % [nm, n])
+		else:
+			var seas := PackedStringArray()
+			for sn in Game.CROPS[c].seasons:
+				seas.append(str(sn).capitalize())
+			later.append("%s ×%d (%s)" % [nm, n, "/".join(seas)])
+	var st := "In season (on your hotbar): " + (", ".join(now) if not now.is_empty() else "none")
+	st += "\nKept for later: " + (", ".join(later) if not later.is_empty() else "none")
+	if Game.has_greenhouse() and not later.is_empty():
+		st += "\nYou have a greenhouse, so you can plant any of these in it now."
+	var sl := _para(st)
+	sl.name = "SeedList"
+	cb.add_child(sl)
+	seed_text = st
+
+
+var seed_text := ""
 
 
 ## Give button b the green or tan look (copied from a fresh UiKit button).
