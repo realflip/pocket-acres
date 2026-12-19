@@ -36,8 +36,9 @@ func _ready() -> void:
 		add_child(dot)
 
 
-func set_state(ok: bool) -> void:
-	_mat.albedo_color = Color(1, 1, 1, 0.95) if ok else Color(1, 1, 1, 0.35)
+## build-8q: warn = amber (e.g. a seed that won't ripen before its season ends).
+func set_state(ok: bool, warn := false) -> void:
+	_mat.albedo_color = Color(1.0, 0.71, 0.23, 0.95) if warn else (Color(1, 1, 1, 0.95) if ok else Color(1, 1, 1, 0.35))
 
 
 func _process(delta: float) -> void:

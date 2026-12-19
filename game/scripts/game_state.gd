@@ -571,7 +571,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8p beta"
+const VERSION := "v0.8q beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -1200,6 +1200,38 @@ func year(d: int = -1) -> int:
 
 func date_text(d: int = -1) -> String:
 	return "%s %d, Year %d" % [season(d).capitalize(), day_of_season(d), year(d)]
+
+
+## build-8q: days left after day d (today by default) in which crop can still grow: the rest of
+## this season plus every following season it also grows in. It must be ripe by then: on the
+## morning a season it can't grow in starts, it withers (even ripe).
+func window_days_left(crop: String, d: int = -1) -> int:
+	var dd := d if d > 0 else day
+	var left := season_days - day_of_season(dd)
+	var si := season_index(dd)
+	for k in range(1, 4):
+		if in_season(crop, SEASONS[(si + k) % SEASONS.size()]):
+			left += season_days
+		else:
+			break
+	return left
+
+
+## build-8q: planted on day d and watered every day, it still can't ripen in time.
+func late_for(crop: String, d: int = -1) -> bool:
+	return CROPS.has(crop) and crop_days(crop) > window_days_left(crop, d)
+
+
+## build-8q: crop -> the day you said "Plant anyway" (asked once per crop per day; not saved).
+var late_ok := {}
+## build-8q: warnings that stay on screen (hud.show_warning) are also listed here for the
+## Journal: [{"day", "text"}], newest last.
+var warn_log: Array = []
+
+
+func log_warning(text: String) -> void:
+	warn_log = warn_log.filter(func(e): return int(e.day) == day and str(e.text) != text)
+	warn_log.append({"day": day, "text": text})
 
 
 func in_season(crop: String, s: String = "") -> bool:

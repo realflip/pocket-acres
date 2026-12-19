@@ -860,7 +860,20 @@ func _on_select_release() -> void:
 		# A single crop tile: say what's going on with it (dead, not ripe yet...).
 		if why == "" and _sel_a == _sel_b:
 			why = crop_status(_sel_a)
+		# build-8q: a sickle on growing crops (none ripe) offers to harvest them early.
+		if item == "sickle":
+			var early: Array[Vector2i] = []
+			for t in plot.tiles_in_rect(_sel_a, _sel_b):
+				if plot.early_ok(t):
+					early.append(t)
+			if not early.is_empty():
+				ask_early(early)
+				return
 		Game.toast.emit(why if why != "" else "Nothing to do there with the " + Game.item_name(item), item)
+	# build-8q: seeds that can't ripen before their season ends: ask first (once per crop a day).
+	if not tiles.is_empty() and late_tiles(tiles, item) > 0 and Game.late_ok.get(Game.ITEMS[item].plants, -1) != Game.day:
+		ask_late(tiles, item)
+		return
 	start_jobs(tiles, item)
 
 
@@ -913,6 +926,9 @@ func use_pressed() -> void:
 		return
 	var item := Game.selected_item()
 	var tgt := _target
+	if plot.action_for(tgt, item) == "plant" and late_tiles([tgt], item) > 0 and Game.late_ok.get(Game.ITEMS[item].plants, -1) != Game.day:
+		ask_late([tgt], item)
+		return
 	plot.fx_delay = player.impact_of(_tile_motion(plot.action_for(tgt, item), item))
 	var done: String = plot.use_item(tgt, item)
 	if done == "" and plot.plant_refusal(tgt, item) != "":
@@ -950,6 +966,8 @@ func start_jobs(tiles: Array[Vector2i], item: String) -> void:
 
 
 func cancel_jobs() -> void:
+	plot.allow_early = false
+	_job_early = false
 	if fishing and fishing.busy():
 		fishing.cancel(false)
 	_plant_at = Vector2i(-999, -999)
@@ -991,6 +1009,9 @@ func _process_jobs(delta: float) -> void:
 		_job_cooldown -= delta
 		return
 	if job_queue.is_empty():
+		if _job_early:
+			_job_early = false
+			plot.allow_early = false
 		return
 	var t: Vector2i = job_queue[0]
 	if plot.action_for(t, job_item) == "":
@@ -1143,13 +1164,36 @@ func _update_target() -> void:
 				n += 1
 				act = a
 		var verb := _prompt_text(act, item) if act != "" else "Nothing to do on"
-		hud.set_prompt("%s %d tile%s" % [verb, n, "" if n == 1 else "s"], "Lift" if touch.enabled else "Release")
+		var extra := ""
+		if act == "plant":
+			var sel_t: Array[Vector2i] = []
+			for t in plot.tiles_in_rect(_sel_a, _sel_b):
+				if plot.action_for(t, item) == "plant":
+					sel_t.append(t)
+			if late_tiles(sel_t, item) > 0:
+				extra = "  · won't ripen before %s ends" % Game.season()
+		elif act == "" and item == "sickle":
+			var e := 0
+			for t in plot.tiles_in_rect(_sel_a, _sel_b):
+				e += 1 if plot.early_ok(t) else 0
+			if e > 0:
+				verb = "Harvest early"
+				n = e
+		hud.set_prompt("%s %d tile%s%s" % [verb, n, "" if n == 1 else "s", extra], "Lift" if touch.enabled else "Release")
 		return
 	if plot.has_tile(hover_tile):
 		var act: String = plot.action_for(hover_tile, item)
-		_show_cursor(hover_tile, act != "")
+		var late: bool = act == "plant" and late_tiles([hover_tile], item) > 0
+		var early: bool = act == "" and item == "sickle" and plot.early_ok(hover_tile)
+		_show_cursor(hover_tile, act != "" or early, late or early)
 		var info := crop_status(hover_tile)
 		var ptxt := _prompt_text(act, item)
+		if late:
+			var crop: String = Game.ITEMS[item].plants
+			ptxt += "  · won't ripen in time (needs %d days, %d left)" % [Game.crop_days(crop), Game.window_days_left(crop)]
+		if early:
+			ptxt = "Harvest early (%d%% grown)" % roundi(plot.growth(hover_tile) * 100.0)
+			act = "harvest"
 		if act == "" and plot.tiles[hover_tile].tilled and plot.tiles[hover_tile].crop == "":
 			ptxt = plot.plant_refusal(hover_tile, item)
 		if info != "":
@@ -1187,10 +1231,94 @@ func _update_target() -> void:
 		hud.set_prompt("")
 
 
-func _show_cursor(t: Vector2i, ok: bool) -> void:
+func _show_cursor(t: Vector2i, ok: bool, warn := false) -> void:
 	cursor.visible = true
 	cursor.global_position = plot.tile_center(t) + Vector3(0, 0.07, 0)
-	cursor.set_state(ok)
+	cursor.set_state(ok, warn)
+
+
+# ---------- build-8q: late planting and harvesting early ----------
+var _job_early := false
+
+
+## How many of these tiles would get a crop (from seed item) that can't ripen before its
+## season ends (greenhouse beds never count).
+func late_tiles(ts: Array, item: String) -> int:
+	if not Game.ITEMS.get(item, {}).has("plants"):
+		return 0
+	var crop: String = Game.ITEMS[item].plants
+	if not Game.late_for(crop):
+		return 0
+	var n := 0
+	for t in ts:
+		if not plot.in_greenhouse(t):
+			n += 1
+	return n
+
+
+## A small yes / no card (Yes runs on_yes). Returns the card's root, for tests.
+var ask_card: Control = null
+func _ask_card(title: String, text: String, yes_text: String, no_text: String, on_yes: Callable, icon := "leaf") -> Control:
+	var parts := UiKit.modal(title, 620)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	var l := UiKit.label(text, 21, UiKit.DARK, false)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 560
+	body.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 14)
+	body.add_child(row)
+	var yes := UiKit.button(yes_text, "tan", 22)
+	yes.name = "Yes"
+	yes.pressed.connect(func():
+		close_panels()
+		ask_card = null
+		on_yes.call())
+	row.add_child(yes)
+	var no := UiKit.button(no_text, "green", 22)
+	no.name = "No"
+	no.pressed.connect(func():
+		close_panels()
+		ask_card = null)
+	row.add_child(no)
+	hud.open_modal(root)
+	player.input_enabled = false
+	ask_card = root
+	return root
+
+
+func ask_late(ts0: Array, item: String) -> void:
+	var ts: Array[Vector2i] = []
+	ts.assign(ts0)
+	var crop: String = Game.ITEMS[item].plants
+	var nm: String = plot.crop_list_text({crop: 2})
+	var left: int = Game.window_days_left(crop)
+	var ends := "this season ends" if left == Game.season_days - Game.day_of_season() else "its seasons end"
+	var when := "today" if left == 0 else ("in %d day%s" % [left, "" if left == 1 else "s"])
+	_ask_card("Won't ripen in time",
+		"%s need %d days to ripen, but %s %s (%s can't grow in %s). Planted now, they'll wither before they're ready." % [
+		nm.left(1).to_upper() + nm.substr(1), Game.crop_days(crop), ends, when, nm, Game.season(Game.day + left + 1)],
+		"Plant anyway", "Cancel", func():
+			Game.late_ok[crop] = Game.day
+			start_jobs(ts, item), item)
+
+
+func ask_early(ts: Array[Vector2i]) -> void:
+	var pv: Array = plot.early_preview(ts)
+	var regrow := false
+	for t in ts:
+		if Game.crop_regrow(plot.tiles[t].crop) > 0:
+			regrow = true
+	_ask_card("Harvest early?",
+		"These %d crop%s aren't ripe yet. Cut now, you'll get about %d instead of %d%s." % [ts.size(), "" if ts.size() == 1 else "s", int(pv[0]), int(pv[1]),
+		", and plants that regrow won't grow back" if regrow else ""],
+		"Harvest early", "Wait", func():
+			start_jobs(ts, "sickle")
+			_job_early = true
+			plot.allow_early = true
+			plot.early_acc = plot.EARLY_ROUND, "sickle")
 
 
 ## "Turnip · ready in 2 days (needs water)" for a growing crop, "" otherwise.
@@ -2029,7 +2157,7 @@ func sleep(passed_out: bool) -> void:
 	if arrived > 0:
 		Game.toast.emit("%s arrived from the ranch!" % ("A new animal" if arrived == 1 else "%d new animals" % arrived), "chicken")
 	if repairs > 0:
-		Game.toast.emit("A new season: your buildings could use some upkeep (click them)", "build")
+		hud.show_warning("upkeep", "A new season: your buildings could use some upkeep (click them)", "build")
 	if new_season:
 		match Game.season():
 			"winter":
@@ -2047,8 +2175,10 @@ func sleep(passed_out: bool) -> void:
 				player.chibi.emote("sigh", true)
 			# build-8p: a postcard (stays longer than a toast) that names the crops and says why.
 			var lost: Dictionary = morning.get("lost", {})
-			hud.show_postcard("%d crop%s withered overnight" % [morning.withered, "" if morning.withered == 1 else "s"],
-				"%s can't grow in %s, so they died when the season changed. Dig them up with the shovel or the hoe, and check the seed packets for what grows now. (A greenhouse keeps crops alive all year.)" % [plot.crop_list_text(lost).left(1).to_upper() + plot.crop_list_text(lost).substr(1), Game.season()], "shovel")
+			# build-8q: a card that stays until you close it or dig them all up.
+			hud.show_warning("withered", "%d crop%s withered overnight: %s can't grow in %s. Dig them up with the shovel or the hoe. (A greenhouse keeps crops alive all year.)" % [
+				morning.withered, "" if morning.withered == 1 else "s", plot.crop_list_text(lost), Game.season()], "shovel",
+				func(): return plot.withered_count() > 0)
 			Game.lost_to_season = morning.withered
 	for id in posted:
 		var rq: Dictionary = Game.villager(id).request
@@ -2060,10 +2190,12 @@ func sleep(passed_out: bool) -> void:
 		elif dt == 3 or dt == 1:
 			hud.show_postcard("%s in %d day%s" % [Game.festival().name, dt, "" if dt == 1 else "s"], "Start saving your best produce for the basket contest.", "heart")
 	if dried > 0:
-		Game.toast.emit("%d crop%s dried out after %d days without water" % [dried, "" if dried == 1 else "s", plot.DRY_DAYS], "sickle")
-	var thirsty: int = plot.thirsty_count()
+		hud.show_warning("dried", "%d crop%s dried out after %d days without water. Dig them up with the shovel or the hoe" % [dried, "" if dried == 1 else "s", plot.DRY_DAYS], "sickle",
+			func(): return plot.withered_count() > 0)
+	var thirsty: int = plot.wilting_count()
 	if thirsty > 0 and not Game.is_wet():
-		Game.toast.emit("%d crop%s wilting: water them today" % [thirsty, " is" if thirsty == 1 else "s are"], "can")
+		hud.show_warning("thirsty", "%d crop%s wilting: water them today, or they die after %d dry days" % [thirsty, " is" if thirsty == 1 else "s are", plot.DRY_DAYS], "can",
+			func(): return plot.wilting_count() > 0)
 	if Game.is_wet() and morning.watered > 0:
 		Game.toast.emit("It's raining: your crops are watered today", "rain")
 	elif Game.weather == "snow":
@@ -2078,12 +2210,13 @@ func sleep(passed_out: bool) -> void:
 			n_risk += int(risk[c])
 		if n_risk > 0:
 			var when := "tomorrow" if left_days == 0 else "in %d days" % (left_days + 1)
-			hud.show_postcard("%s ends %s" % [Game.season().capitalize(), "today" if left_days == 0 else "in %d days" % left_days],
-				"%d of your crops (%s) can't grow in %s. Harvest what's ripe before then: anything still in the ground withers %s." % [n_risk, plot.crop_list_text(risk), next_s, when], "leaf")
+			hud.show_warning("season", "%s ends %s: %d of your crops (%s) can't grow in %s and wither %s. Harvest what's ripe, or harvest early with the sickle." % [
+				Game.season().capitalize(), "today" if left_days == 0 else "in %d days" % left_days, n_risk, plot.crop_list_text(risk), next_s, when], "leaf",
+				func(): return not plot.at_risk(next_s).is_empty())
 		elif left_days == 0:
 			Game.toast.emit("Last day of %s! Out-of-season crops wither tomorrow" % Game.season(), "leaf")
 	if passed_out:
-		Game.toast.emit("You passed out and woke up at home with only %d%% energy. Get to bed before you run out!" % roundi(Game.PASS_OUT_ENERGY * 100), "moon")
+		hud.show_warning("passed_out", "You passed out and woke up at home with only %d%% energy. Get to bed before you run out!" % roundi(Game.PASS_OUT_ENERGY * 100), "moon")
 	# One message per pen that went short, naming it ("the barn pen: 2 went hungry").
 	var per: Dictionary = report.get("pens", {})
 	var short := false
@@ -2099,7 +2232,9 @@ func sleep(passed_out: bool) -> void:
 		if th > 0:
 			parts.append("%d had no water" % th)
 		var fix := "fill its hay feeder" if th == 0 else ("refill its trough" if hu == 0 else "fill its feeder and trough")
-		Game.toast.emit("%s: %s. %s!" % [where[0].to_upper() + where.substr(1), " and ".join(parts), fix[0].to_upper() + fix.substr(1)], "hay" if hu > 0 else "water")
+		var pkey: String = pk
+		hud.show_warning("pen:" + pkey, "%s: %s. %s!" % [where[0].to_upper() + where.substr(1), " and ".join(parts), fix[0].to_upper() + fix.substr(1)], "hay" if hu > 0 else "water",
+			func(): return int(Game.pen(pkey).hay) <= 0 or int(Game.pen(pkey).water) <= 0)
 		short = true
 	if not short and report.fed > 0:
 		Game.toast.emit("Your animals ate well last night", "heart")

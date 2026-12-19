@@ -4,6 +4,12 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8q beta": [
+		"Planting a crop that can't ripen before its season ends now asks first (Plant anyway / Cancel), and the tile outline turns amber.",
+		"Harvest early: use the sickle on crops that are at least half grown. You get fewer (about their share of a full crop), and plants that regrow are used up.",
+		"Warnings (wilting or dead crops, a season ending, hungry animals, upkeep) now stay on screen until you close them with X, or until you fix the problem. Today's warnings are also listed in the Journal.",
+		"Fixed: renaming the farm could stop the game.",
+	],
 	"v0.8p beta": [
 		"Rename your farm by tapping its name on the hanging sign in the pause menu (the separate Rename row is gone).",
 		"Autosave has its own file: sleeping and closing the game no longer overwrite the game you saved yourself. Load game shows both. Quit without saving takes you back to your own save.",

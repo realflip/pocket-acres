@@ -617,6 +617,28 @@ func _build_toasts(root: Control) -> void:
 	_postcards.add_theme_constant_override("separation", 10)
 	_postcards.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_postcards)
+	# build-8q: warnings that stay until closed (or fixed), top right under the basket.
+	_warnings = VBoxContainer.new()
+	_warnings.name = "Warnings"
+	_warnings.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_warnings.offset_left = -470
+	_warnings.offset_right = -24
+	_warnings.offset_top = 245 # under the basket panel
+	_warnings.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_warnings.add_theme_constant_override("separation", 8)
+	_warnings.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_warnings)
+	_warn_more = UiKit.label("", 17, Color("fff7e8"))
+	_warn_more.add_theme_color_override("font_outline_color", UiKit.BROWN)
+	_warn_more.add_theme_constant_override("outline_size", 6)
+	_warn_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_warn_more.visible = false
+	_warnings.add_child(_warn_more)
+	var wt := Timer.new()
+	wt.wait_time = 1.0
+	wt.autostart = true
+	wt.timeout.connect(_check_warnings)
+	add_child(wt)
 	toast_box = VBoxContainer.new()
 	toast_box.position = Vector2(28, 430)
 	toast_box.add_theme_constant_override("separation", 8)
@@ -731,6 +753,82 @@ func set_prompt(text: String, key: String = "E") -> void:
 	prompt_label.text = text
 	prompt_key.text = key
 	prompt_key.get_parent().visible = key != ""
+
+
+# ---------- build-8q: warnings that stay on screen ----------
+const WARN_SHOWN := 4
+var _warnings: VBoxContainer
+var _warn_more: Label
+var _warn_cards := {} # key -> {"card", "label", "still"}
+
+
+## A warning card that stays until you press its X, or until still.call() says the problem is
+## gone (checked every second). The same key updates its card instead of adding another.
+func show_warning(key: String, text: String, icon := "leaf", still := Callable()) -> void:
+	Game.log_warning(text)
+	if _warn_cards.has(key) and is_instance_valid(_warn_cards[key].card):
+		_warn_cards[key].label.text = text
+		_warn_cards[key].still = still
+		UiKit.pop_in(_warn_cards[key].card, 0.9, 0.2)
+		return
+	var p := PanelContainer.new()
+	p.name = "Warn_" + key.replace(":", "_")
+	p.add_theme_stylebox_override("panel", UiKit.kraft(true, 14, 10))
+	p.mouse_filter = Control.MOUSE_FILTER_STOP
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	p.add_child(h)
+	if ResourceLoader.exists("res://ui/icons/%s.png" % icon):
+		var ic := _icon(icon, 36)
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(ic)
+	var tl := _label(text, 18, Color("8a3a1c"), false)
+	tl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tl.custom_minimum_size.x = 320
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(tl)
+	var x := UiKit.button("X", "tan", 18)
+	x.custom_minimum_size = Vector2(44, 44) # finger-sized
+	x.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	x.tooltip_text = "Close"
+	x.pressed.connect(func(): close_warning(key))
+	h.add_child(x)
+	_warnings.add_child(p)
+	_warnings.move_child(_warn_more, -1)
+	_warn_cards[key] = {"card": p, "label": tl, "still": still, "x": x}
+	Sfx.play("pickup", -6.0)
+	UiKit.pop_in(p, 0.8, 0.25)
+	_relayout_warnings()
+
+
+func close_warning(key: String) -> void:
+	if _warn_cards.has(key):
+		if is_instance_valid(_warn_cards[key].card):
+			_warn_cards[key].card.queue_free()
+		_warn_cards.erase(key)
+	_relayout_warnings.call_deferred()
+
+
+func warning_keys() -> Array:
+	return _warn_cards.keys()
+
+
+func _relayout_warnings() -> void:
+	var n := 0
+	for k in _warn_cards:
+		var c: Control = _warn_cards[k].card
+		if is_instance_valid(c) and not c.is_queued_for_deletion():
+			c.visible = n < WARN_SHOWN
+			n += 1
+	_warn_more.visible = n > WARN_SHOWN
+	_warn_more.text = "+%d more (close one to see it)" % (n - WARN_SHOWN)
+
+
+func _check_warnings() -> void:
+	for k in _warn_cards.keys():
+		var st: Callable = _warn_cards[k].still
+		if st.is_valid() and not bool(st.call()):
+			close_warning(k)
 
 
 func show_toast(text: String, icon: String) -> void:

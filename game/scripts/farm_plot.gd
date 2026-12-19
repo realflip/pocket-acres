@@ -261,6 +261,9 @@ func action_for(t: Vector2i, item: String) -> String:
 		return "harvest" if item == "sickle" else ""
 	if item == "harvester":
 		return ""
+	# build-8q: harvest early, only while main runs a job you said yes to (allow_early).
+	if item == "sickle" and allow_early and early_ok(t):
+		return "harvest"
 	# build-8f: the sickle only harvests. Dead plants go with the shovel or the hoe; the shovel
 	# also digs up growing plants you don't want (on purpose, never by a harvest drag).
 	if d.crop == "withered" and item in ["hoe", "shovel"]:
@@ -276,6 +279,56 @@ func action_for(t: Vector2i, item: String) -> String:
 		return "plant" if d.tilled and d.crop == "" and Game.count(item) > 0 and (in_greenhouse(t) or Game.in_season(Game.ITEMS[item].plants)) \
 			and Game.crop_fits(Game.ITEMS[item].plants, kind_at(t)) else ""
 	return ""
+
+
+# ---------- build-8q: harvest early ----------
+## A growing crop can be cut early from half grown; you get growth × the crop, rounded
+## (EARLY_ROUND carries the leftover from tile to tile, so a field gives "about" its share).
+const EARLY_MIN := 0.5
+const EARLY_ROUND := 0.4999
+var allow_early := false
+var early_acc := 0.0
+
+
+func growth(t: Vector2i) -> float:
+	var d: Dictionary = tiles.get(t, {})
+	if d.get("crop", "") in ["", "withered"]:
+		return 0.0
+	return clampf(float(d.age) / float(maxi(1, Game.crop_days(d.crop))), 0.0, 1.0)
+
+
+func early_ok(t: Vector2i) -> bool:
+	var d: Dictionary = tiles.get(t, {})
+	return not d.is_empty() and d.get("spr", 0) == 0 and not d.crop in ["", "withered"] and not is_ripe(t) and growth(t) >= EARLY_MIN
+
+
+## [what you'd get, what it would be when ripe] for harvesting these tiles early.
+func early_preview(ts: Array) -> Array:
+	var acc := EARLY_ROUND
+	var got := 0
+	for t in ts:
+		acc += growth(t)
+		got += floori(acc)
+		acc -= floori(acc)
+	return [got, ts.size()]
+
+
+## Growing crops left dry overnight and not watered yet today.
+func wilting_count() -> int:
+	var n := 0
+	for t in tiles:
+		var d: Dictionary = tiles[t]
+		if int(d.get("dry", 0)) > 0 and not d.crop in ["", "withered"] and not d.watered:
+			n += 1
+	return n
+
+
+func withered_count() -> int:
+	var n := 0
+	for t in tiles:
+		if tiles[t].crop == "withered":
+			n += 1
+	return n
 
 
 # ---------- actions ----------
@@ -317,6 +370,26 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			var item_id: String = info.item
 			if fx_delay <= 0.01:
 				_pop_crop(d)
+			if not is_ripe(t):
+				# build-8q: early: the plant is used up (no regrow, no seed), and you get its
+				# share of a crop (carried over from tile to tile).
+				early_acc += growth(t)
+				var got := floori(early_acc)
+				early_acc -= got
+				d.crop = ""
+				d.age = 0
+				if got > 0:
+					Game.add_item(item_id, got)
+					harvested.emit(t, item_id)
+				Game.chore_event("harvest")
+				if fx_delay > 0.01:
+					get_tree().create_timer(fx_delay).timeout.connect(func():
+						if tiles.has(t):
+							_refresh(t))
+				else:
+					_refresh(t)
+				tile_changed.emit(t)
+				return act
 			if info.regrow > 0:
 				d.age = Game.crop_days(crop) - Game.crop_regrow(crop)
 			else:

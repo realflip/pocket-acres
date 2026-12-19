@@ -1143,6 +1143,7 @@ func _run_build() -> void:
 	await _test_8n()
 	await _test_8o()
 	await _test_8p()
+	await _test_8q()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3313,6 +3314,97 @@ func _test_8o() -> void:
 	await _frames(3)
 
 
+## build-8q: late-planting card, harvesting early, warnings that stay on screen.
+func _test_8q() -> void:
+	var sd := Game.season_days
+	_log("8q windows (season %d days): spring day %d carrot left=%d late=%s, turnip late=%s; summer day %d wheat left=%d late=%s; carrot on spring day 2 late=%s" % [sd, sd - 2,
+		Game.window_days_left("carrot", sd - 2), Game.late_for("carrot", sd - 2), Game.late_for("turnip", sd - 2), sd * 2 - 2, Game.window_days_left("wheat", sd * 2 - 2), Game.late_for("wheat", sd * 2 - 2), Game.late_for("carrot", 2)])
+	var plot = main.plot
+	# Harvest early: two carrots three-quarters grown.
+	var ts: Array[Vector2i] = []
+	for t in plot.tiles:
+		if plot.tiles[t].tilled and plot.tiles[t].crop == "" and not plot.in_greenhouse(t) and plot.tiles[t].get("spr", 0) == 0 and Game.crop_fits("carrot", plot.kind_at(t)):
+			ts.append(t)
+			if ts.size() == 2:
+				break
+	if ts.size() == 2:
+		for t in ts:
+			plot.tiles[t].crop = "carrot"
+			plot.tiles[t].age = roundi(Game.crop_days("carrot") * 0.75)
+			plot._refresh(t)
+		var ok: Array = [plot.early_ok(ts[0]), plot.action_for(ts[0], "sickle")]
+		# Empty hands, so the basket isn't full.
+		var inv_keep: Dictionary = Game.inventory.duplicate()
+		for id in Game.inventory.keys():
+			if Game.is_carried_item(id):
+				Game.inventory.erase(id)
+		var c0 := Game.count("carrot")
+		main.ask_early(ts)
+		await _frames(10)
+		await _shot("q1_harvest_early_card")
+		var card = main.ask_card
+		var card_open: bool = card != null and is_instance_valid(card)
+		var preview: Array = plot.early_preview(ts)
+		if card_open:
+			card.find_child("Yes", true, false).pressed.emit()
+		for i in 900:
+			await _frames(1)
+			if main.job_queue.is_empty() and not main._job_early:
+				break
+		await _frames(20)
+		var got := Game.count("carrot") - c0
+		Game.inventory = inv_keep
+		Game.hotbar_changed.emit(Game.selected_slot)
+		_log("8q harvest early: ok=%s card=%s preview=%s got %d carrots, tiles now '%s' '%s', allow_early after=%s" % [ok, card_open, preview, got, plot.tiles[ts[0]].crop, plot.tiles[ts[1]].crop, plot.allow_early])
+	else:
+		_log("8q harvest early: skipped, no free tiles")
+	# Late planting: jump to the last day of the season, pick a crop that can't make it.
+	var keep_day := Game.day
+	Game.day += sd - Game.day_of_season()
+	var seed := ""
+	for sid in Game.SEEDS:
+		if Game.in_season(Game.ITEMS[sid].plants) and Game.late_for(Game.ITEMS[sid].plants):
+			seed = sid
+			break
+	if seed != "" and ts.size() == 2:
+		Game.add_item(seed, 2)
+		var n_late: int = main.late_tiles(ts, seed)
+		main.ask_late(ts, seed)
+		await _frames(10)
+		await _shot("q2_late_planting_card")
+		var card2 = main.ask_card
+		var card2_open: bool = card2 != null and is_instance_valid(card2)
+		if card2_open:
+			card2.find_child("No", true, false).pressed.emit()
+		await _frames(3)
+		_log("8q late planting: seed %s late tiles=%d card=%s; after Cancel jobs=%d crop '%s'" % [seed, n_late, card2_open, main.job_queue.size(), plot.tiles[ts[0]].crop])
+	else:
+		_log("8q late planting: skipped (seed '%s')" % seed)
+	Game.day = keep_day
+	# Warnings that stay: six cards, four shown; X closes one; one closes itself when fixed.
+	var flag := [true]
+	var hud = main.hud
+	for i in 6:
+		if i == 5:
+			hud.show_warning("t%d" % i, "Test warning %d closes itself once fixed" % i, "can", func(): return flag[0])
+		else:
+			hud.show_warning("t%d" % i, "Test warning %d: 5 crops are wilting, water them today" % i, "can")
+	hud.show_warning("t1", "Test warning 1 (updated in place)", "can")
+	await _frames(20)
+	await _shot("q3_warnings")
+	var shown := 0
+	for k in hud._warn_cards:
+		shown += 1 if hud._warn_cards[k].card.visible else 0
+	var more: String = hud._warn_more.text if hud._warn_more.visible else ""
+	hud._warn_cards["t0"].x.pressed.emit()
+	flag[0] = false
+	await _frames(90)
+	_log("8q warnings: cards=6 shown=%d more='%s'; after X on t0 + fixing t5: %s; journal today=%d" % [shown, more, hud.warning_keys(), Game.warn_log.filter(func(e): return int(e.day) == Game.day).size()])
+	for k in hud.warning_keys():
+		hud.close_warning(k)
+	await _frames(3)
+
+
 ## build-8p: Marlon's Dec 19 playtest: rename on the pause sign (Rename row gone), the save
 ## folder button for testers only, autosave in its own file, why crops died, vehicles hidden
 ## past the ground's edge.
@@ -3574,9 +3666,7 @@ func _test_8k() -> void:
 	Game.use_slot(slot)
 	Game.load_game()
 	_log("8k load slot: name='%s' day back to %d (was %d)" % [Game.slot_name, Game.day, day0])
-	var p := Game.slot_path(slot)
-	if FileAccess.file_exists(p):
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+	Game.delete_slot(slot) # 8q: removes its autosave too (8p left those behind)
 	Game.save_path = keep_path
 	Game.slot_name = keep_name
 	_log("8k deleted test slot: saves %d -> %d; version %s" % [n0, Game.list_saves().size(), Game.VERSION])

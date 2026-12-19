@@ -51,6 +51,15 @@ func _ready() -> void:
 		ft += ".  Ribbons: " + (", ".join(rb) if not rb.is_empty() else "none yet.")
 		body.add_child(_para(ft))
 
+	# build-8q: today's warnings (the cards that stay on screen), in case you closed one.
+	var today := Game.warn_log.filter(func(e): return int(e.day) == Game.day)
+	if not today.is_empty():
+		body.add_child(UiKit.label("Today's warnings", 22))
+		var wl := PackedStringArray()
+		for e in today:
+			wl.append("\u2022  " + str(e.text))
+		body.add_child(_para("\n".join(wl)))
+
 	# build-8o: the farmer's diary, the last few days, newest first.
 	if not Game.diary.is_empty():
 		body.add_child(UiKit.label("Diary", 22))
