@@ -3342,6 +3342,11 @@ func _test_8p() -> void:
 	_log("8p pause: rename row=%s sign button=%s save-folder button=%s (version '%s')" % [has_row, sign_ok, setp.buttons.has("save_folder"), Game.VERSION])
 	main.close_settings()
 	await _frames(3)
+	# Rename twice in a row (Marlon's crash: a freed signpost label still listening).
+	Game.set_farm_name("RowEll Farm")
+	await _frames(2)
+	var post: Label3D = main.world.find_child("FarmName", true, false) if main.world else null
+	_log("8p rename again: signpost '%s'" % [post.text if post else "?"])
 	Game.set_farm_name(keep_farm)
 	# 2. Autosave never overwrites your own save.
 	var keep_path: String = Game.save_path

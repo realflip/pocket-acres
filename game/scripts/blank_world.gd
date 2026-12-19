@@ -298,7 +298,10 @@ func _build_lane() -> void:
 	sign.position = gp + Vector3(0, 1.52, 0.12) # in front of the posts, so they don't hide the name
 	lane.add_child(sign)
 	_fill_name_board(sign)
-	Game.farm_name_changed.connect(func(): _fill_name_board(sign))
+	# build-8p: the lane/gate can be rebuilt while the farm stays loaded; skip a sign that's gone.
+	Game.farm_name_changed.connect(func():
+		if is_instance_valid(sign):
+			_fill_name_board(sign))
 
 
 # ---------- props (trees, rocks) ----------
@@ -2149,6 +2152,9 @@ func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
 		if sg[0] != "Village  →":
 			lb.name = "FarmName"
 			Game.farm_name_changed.connect(func():
+				# build-8p: the signpost may have been rebuilt (freed): Marlon's rename crashed here.
+				if not is_instance_valid(lb):
+					return
 				lb.text = Game.farm_title()
 				lb.pixel_size = minf(0.0028, 0.7 / maxf(1.0, UiKit.font(true).get_string_size(lb.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x)))
 		lb.modulate = Color("5a3a22")
