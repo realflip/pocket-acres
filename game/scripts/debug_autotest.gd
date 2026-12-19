@@ -3338,6 +3338,24 @@ func _test_8w() -> void:
 			_focus(main.player.global_position + Vector3(0, 0.5, 0), 2.2)
 			await _frames(15)
 			await _shot("w_%s_clothes" % w)
+	# 8w1: a long tool in hand (the rod) must not size the sleeves.
+	Game.weather = "sunny"
+	main._update_wear()
+	Game.select_item("rod")
+	main.player._refresh_held()
+	await _frames(4)
+	Game.weather = "rain"
+	main._update_wear()
+	await _frames(4)
+	var biggest := 0.0
+	for n in ch._wear_nodes:
+		if is_instance_valid(n) and n is MeshInstance3D and n.get_parent() in [ch._arm_l, ch._arm_r]:
+			biggest = maxf(biggest, (n as MeshInstance3D).get_aabb().size.length())
+	_log("8w1 rain clothes with the rod in hand: held '%s', biggest sleeve %.2f (ok %s)" % [main.player.held_id, biggest, biggest > 0.0 and biggest < 0.8])
+	_focus(main.player.global_position + Vector3(0, 0.5, 0), 2.2)
+	await _frames(15)
+	await _shot("w_rain_clothes_rod")
+	Game.put_away()
 	Game.weather = wx
 	main._update_wear()
 	_log("8w weather clothes: %s; now '%s'" % [rows, ch.wear])

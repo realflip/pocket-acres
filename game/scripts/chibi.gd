@@ -133,8 +133,9 @@ func set_wear(kind: String) -> void:
 		h.visible = kind == ""
 	if kind == "":
 		return
-	var torso := _local_box(_body, [_head, _arm_l, _arm_r, _leg_l, _leg_r])
-	var head := _local_box(_head, _hat_parts)
+	# Measure the farmer only: not a tool in hand (a fishing rod made a giant sleeve), a carried load or anything else added at runtime.
+	var torso := _local_box(_body, [_head, _arm_l, _arm_r, _leg_l, _leg_r] + _extras(_body))
+	var head := _local_box(_head, _hat_parts + _extras(_head))
 	var coat_c := Color("f2c230") if kind == "rain" else Color("b8473a")
 	var hat_c := Color("f2c230") if kind == "rain" else Color("3d6fd1")
 	# The coat: a rounded shell a little bigger than the torso.
@@ -154,7 +155,7 @@ func set_wear(kind: String) -> void:
 	for arm in [_arm_l, _arm_r]:
 		if arm == null:
 			continue
-		var ab := _local_box(arm, [])
+		var ab := _local_box(arm, _extras(arm))
 		var sl := MeshInstance3D.new()
 		var sm := CapsuleMesh.new()
 		sm.radius = maxf(ab.size.x, ab.size.z) * 0.6
@@ -211,6 +212,16 @@ func set_wear(kind: String) -> void:
 		sc.scale = Vector3(1.0, 0.55, 1.0)
 		_body.add_child(sc)
 		_wear_nodes.append(sc)
+
+
+## Children of a pivot that aren't part of the chibi model (its parts are CH_*, Hair_*, Pivot_*).
+func _extras(pivot: Node3D) -> Array:
+	var out := []
+	for c in pivot.get_children():
+		var nm := String(c.name)
+		if not (nm.begins_with("CH_") or nm.begins_with("Hair_") or nm.begins_with("Pivot_")):
+			out.append(c)
+	return out
 
 
 func _wear_mat(c: Color, rough: float) -> StandardMaterial3D:
