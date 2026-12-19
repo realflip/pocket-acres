@@ -76,9 +76,10 @@ func stand_back() -> float:
 ## Bigger bed: plank sides on the truck bed. Trailer: a little trailer hitched on behind.
 func _refresh_upgrades() -> void:
 	var lvl := Game.truck_level()
-	if "%s%d/%d" % [Game.truck_kind, lvl, Game.truck_paint] == _level:
+	var key := "%s%d/%d/%s" % [Game.truck_kind, lvl, Game.truck_paint, str(Game.truck_style)]
+	if key == _level:
 		return
-	_level = "%s%d/%d" % [Game.truck_kind, lvl, Game.truck_paint]
+	_level = key
 	_apply_paint()
 	if _extras:
 		_extras.queue_free()
@@ -123,6 +124,8 @@ func _refresh_upgrades() -> void:
 		body.add_child(cs)
 		t.add_child(body)
 	_paint_name()
+	if Game.truck_kind == "pickup":
+		_add_styles(_extras)
 	# Where you stand moves back with a trailer.
 	var fwd := Vector3(cos(rotation.y), 0, -sin(rotation.y))
 	stand_pos = park_pos - fwd * stand_back()
@@ -141,7 +144,8 @@ func _paint_name() -> void:
 	_names.name = "DoorNames"
 	(_extras if _extras else self).add_child(_names)
 	# Door centre (x, y) and the body's half width, per truck kind.
-	var at: Vector3 = {"van": Vector3(0.68, 0.72, 0.44), "roadster": Vector3(0.05, 0.48, 0.42)}.get(Game.truck_kind, Vector3(0.36, 0.56, 0.47))
+	# (build-8o: on the pickup's cab door, from tools/make_art.py: cab centre x 0.23, sides at ±0.34)
+	var at: Vector3 = {"van": Vector3(0.68, 0.72, 0.44), "roadster": Vector3(0.05, 0.48, 0.42)}.get(Game.truck_kind, Vector3(0.22, 0.68, 0.347))
 	for side in [1.0, -1.0]:
 		var lb: Label3D = UiKit.name_labels(Game.farm_title(), 0.42, 0.1, 0.0016)[0]
 		lb.modulate = Color("fff7e8")
@@ -151,6 +155,78 @@ func _paint_name() -> void:
 		lb.rotation.y = 0.0 if side > 0.0 else PI
 		lb.name = "FarmName" if side > 0.0 else "FarmNameBack"
 		_names.add_child(lb)
+
+
+## build-8o: the pickup's styles (Game.truck_style), placed from the pickup's shape in
+## tools/make_art.py (Blender x, y, z -> here x, z, -y): wheels at x 0.7 / -0.58, z ±0.4, radius
+## 0.21 (outer face ±0.475); bed sides' outer face ±0.435; cab roof top ~1.07; front bumper x 1.13.
+func _add_styles(root: Node3D) -> void:
+	var st := Node3D.new()
+	st.name = "Styles"
+	root.add_child(st)
+	var cream := FarmPieces.mat("f4efe6", 0.6)
+	var red := FarmPieces.mat("c8423a", 0.5)
+	var chrome := FarmPieces.mat("d9dcdf", 0.25)
+	match str(Game.truck_style.get("decal", "")):
+		"stripe":
+			for s in [1.0, -1.0]:
+				FarmPieces._box(st, Vector3(1.0, 0.06, 0.012), Vector3(-0.5, 0.6, 0.452 * s), cream)
+				FarmPieces._box(st, Vector3(0.4, 0.06, 0.012), Vector3(0.23, 0.56, 0.356 * s), cream)
+		"pinstripe":
+			for s in [1.0, -1.0]:
+				for y in [0.58, 0.68]:
+					FarmPieces._box(st, Vector3(1.0, 0.014, 0.012), Vector3(-0.5, y, 0.452 * s), red)
+		"badge":
+			for s in [1.0, -1.0]:
+				var d: MeshInstance3D = FarmPieces._cyl(st, 0.085, 0.085, 0.008, Vector3(-0.5, 0.64, 0.44 * s), red)
+				d.rotation.x = PI / 2.0
+				var d2: MeshInstance3D = FarmPieces._cyl(st, 0.07, 0.07, 0.009, Vector3(-0.5, 0.64, 0.441 * s), cream)
+				d2.rotation.x = PI / 2.0
+				var lb := Label3D.new()
+				lb.text = Game.farm_title().left(1).to_upper()
+				lb.font = UiKit.font(true)
+				lb.font_size = 64
+				lb.pixel_size = 0.0018
+				lb.outline_size = 0
+				lb.modulate = Color("c8423a")
+				lb.position = Vector3(-0.5, 0.64, 0.447 * s)
+				lb.rotation.y = 0.0 if s > 0.0 else PI
+				st.add_child(lb)
+	var wheels := str(Game.truck_style.get("wheels", ""))
+	if wheels != "":
+		for x in [0.7, -0.58]:
+			for s in [1.0, -1.0]:
+				var face: float = 0.478 * s
+				var discs: Array = []
+				match wheels:
+					"whitewall": discs = [[0.17, cream], [0.12, FarmPieces.mat("2b2b2e", 0.9)], [0.09, FarmPieces.mat("e8dcc8", 0.6)]]
+					"chrome": discs = [[0.15, chrome], [0.06, FarmPieces.mat("9aa0a6", 0.3)]]
+					"spokes": discs = [[0.15, FarmPieces.mat("8a5a36", 0.8)], [0.05, cream]]
+				var k := 0
+				for dd in discs:
+					var c: MeshInstance3D = FarmPieces._cyl(st, dd[0], dd[0], 0.008, Vector3(x, 0.21, face + 0.003 * k * s), dd[1])
+					c.rotation.x = PI / 2.0
+					k += 1
+				if wheels == "spokes":
+					for a in 6:
+						var sp: MeshInstance3D = FarmPieces._box(st, Vector3(0.022, 0.26, 0.006), Vector3(x, 0.21, face + 0.004 * s), cream)
+						sp.rotation.z = a * PI / 6.0
+	if bool(Game.truck_style.get("rack", false)):
+		var dark := FarmPieces.mat("3a3330", 0.6)
+		for s in [1.0, -1.0]:
+			FarmPieces._box(st, Vector3(0.5, 0.03, 0.03), Vector3(0.21, 1.12, 0.3 * s), dark)
+			for x in [0.0, 0.42]:
+				FarmPieces._box(st, Vector3(0.03, 0.06, 0.03), Vector3(x, 1.09, 0.3 * s), dark)
+		for x in [0.04, 0.21, 0.38]:
+			FarmPieces._box(st, Vector3(0.03, 0.03, 0.62), Vector3(x, 1.12, 0), dark)
+		FarmPieces.crate(st, Vector3(0.21, 1.14, 0.08), 0.2, 0.2)
+	if bool(Game.truck_style.get("bumper", false)):
+		for s in [1.0, -1.0]:
+			FarmPieces._box(st, Vector3(0.04, 0.34, 0.04), Vector3(1.2, 0.42, 0.24 * s), chrome)
+			var fog: MeshInstance3D = FarmPieces._ball(st, 0.045, Vector3(1.19, 0.3, 0.3 * s), FarmPieces.mat("ffe9a0", 0.3))
+			fog.scale = Vector3(0.6, 1, 1)
+		FarmPieces._box(st, Vector3(0.04, 0.04, 0.52), Vector3(1.2, 0.6, 0), chrome)
+		FarmPieces._box(st, Vector3(0.04, 0.04, 0.52), Vector3(1.2, 0.44, 0), chrome)
 
 
 ## The body colour you picked (Game.truck_paint), or `orig` if it's the original.

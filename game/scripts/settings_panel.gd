@@ -22,6 +22,8 @@ func _ready() -> void:
 	add_child(root)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if in_game:
+		_farm_sign(root, body.get_parent())
 	# Two columns side by side, so it all fits on screen: sound and display on the left,
 	# playing and your farm on the right.
 	var cols := HBoxContainer.new()
@@ -268,8 +270,8 @@ func _fill_look(og: HBoxContainer, gg: HBoxContainer) -> void:
 	for c in gg.get_children():
 		c.queue_free()
 	var cur: Dictionary = Game.look
-	for o in ["a", "b", "c", "d", "classic"]:
-		var nm: String = "Classic" if o == "classic" else ChibiNames.get(o, o)
+	for o in ["a", "b", "c", "d"]: # (build-8o: the classic farmer is gone)
+		var nm: String = ChibiNames.get(o, o)
 		var b := UiKit.button(nm, "green" if cur.outfit == o else "tan", 17)
 		b.custom_minimum_size = Vector2(70, 44)
 		b.pressed.connect(func():
@@ -281,7 +283,6 @@ func _fill_look(og: HBoxContainer, gg: HBoxContainer) -> void:
 	for g in ["m", "f"]:
 		var b := UiKit.button("Male" if g == "m" else "Female", "green" if cur.gender == g else "tan", 17)
 		b.custom_minimum_size = Vector2(96, 44)
-		b.disabled = cur.outfit == "classic"
 		b.pressed.connect(func():
 			Game.set_look(str(Game.look.outfit), g)
 			Sfx.play("select", -4.0)
@@ -385,3 +386,61 @@ func _season_buttons_refresh(sh: HBoxContainer, opts: Dictionary) -> void:
 			Sfx.play("select", -4.0))
 		sh.add_child(b)
 		buttons["season_%d" % n] = b
+
+
+## build-8o (Marlon picked option 2): your farm's name on a wooden sign hanging above the
+## Paused window, with the date and the game's name under it.
+var farm_sign: Control = null
+func _farm_sign(root: Control, win: Control) -> void:
+	var col := VBoxContainer.new()
+	col.name = "FarmSign"
+	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	col.add_theme_constant_override("separation", 0)
+	col.alignment = BoxContainer.ALIGNMENT_CENTER
+	var ropes := HBoxContainer.new()
+	ropes.alignment = BoxContainer.ALIGNMENT_CENTER
+	ropes.add_theme_constant_override("separation", 300)
+	ropes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in 2:
+		var r := ColorRect.new()
+		r.color = Color("c8a46a")
+		r.custom_minimum_size = Vector2(6, 22)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		ropes.add_child(r)
+	col.add_child(ropes)
+	var plank := PanelContainer.new()
+	plank.add_theme_stylebox_override("panel", UiKit.box(Color("a8743c"), Color("6b4428"), 14, 5, true, 12))
+	plank.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	plank.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 0)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	plank.add_child(v)
+	var nm := UiKit.label(Game.farm_title(), 46, Color("fff7e8"))
+	nm.name = "FarmName"
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	nm.add_theme_color_override("font_outline_color", Color("5a3a22"))
+	nm.add_theme_constant_override("outline_size", 10)
+	v.add_child(nm)
+	var sub := UiKit.label("%s  ·  Pocket Acres" % Game.date_text(), 18, Color("ffd65a"))
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.add_theme_color_override("font_outline_color", Color("5a3a22"))
+	sub.add_theme_constant_override("outline_size", 6)
+	v.add_child(sub)
+	col.add_child(plank)
+	root.add_child(col)
+	farm_sign = col
+	Game.farm_name_changed.connect(func():
+		if is_instance_valid(nm):
+			nm.text = Game.farm_title())
+	_place_sign.call_deferred(col, win)
+
+
+func _place_sign(col: Control, win: Control) -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	if not is_instance_valid(col) or not is_instance_valid(win):
+		return
+	col.size = col.get_combined_minimum_size()
+	col.global_position = Vector2(win.global_position.x + win.size.x * 0.5 - col.size.x * 0.5, maxf(4.0, win.global_position.y - col.size.y + 8.0))

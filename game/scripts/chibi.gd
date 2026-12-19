@@ -144,7 +144,7 @@ func action() -> void:
 	_emote = ""
 
 
-## Little moments: "stretch", "wipe", "yawn", "happy". `queue`: play it as soon as the
+## Little moments: "stretch", "wipe", "yawn", "happy", and (build-8o) "shiver", "sigh". `queue`: play it as soon as the
 ## farmer stands still (e.g. a happy hop after a big harvest).
 func emote(kind: String, queue := false) -> void:
 	if not pose.is_empty() or state in ["Walk", "Run"]:
@@ -152,7 +152,7 @@ func emote(kind: String, queue := false) -> void:
 			_queued = kind
 		return
 	_emote = kind
-	_emote_t = {"stretch": 1.6, "wipe": 1.2, "yawn": 1.8, "happy": 0.9, "wave": 1.5}.get(kind, 1.0)
+	_emote_t = {"stretch": 1.6, "wipe": 1.2, "yawn": 1.8, "happy": 0.9, "wave": 1.5, "shiver": 1.4, "sigh": 1.6}.get(kind, 1.0)
 
 
 func is_emoting() -> bool:
@@ -233,6 +233,19 @@ func _process(delta: float) -> void:
 				arm_r = -2.7
 				arm_r_side = 0.35 + sin(_t * 12.0) * 0.35
 				head_z = 0.08
+			"shiver":
+				arm_l = -0.9
+				arm_r = -0.9
+				arm_l_side = 0.55
+				arm_r_side = -0.55
+				twist = sin(_t * 40.0) * 0.06
+				crouch = 0.02
+			"sigh":
+				lean = 0.12
+				head_x = 0.3
+				breathe = 1.0 + sin(clampf(_emote_t / 1.6, 0.0, 1.0) * PI) * 0.05
+				arm_l_side = 0.1
+				arm_r_side = -0.1
 			"happy":
 				bob = absf(sin(_emote_t * 10.0)) * 0.12
 				arm_l = -2.6
@@ -273,6 +286,8 @@ func _update_idle(delta: float) -> void:
 	var h := Game.hour()
 	if h >= 21.0 or h < 6.0:
 		emote("yawn")
+	elif Game.season() == "winter" or Game.weather in ["snow", "storm"]:
+		emote("shiver" if _rng.randf() < 0.6 else "stretch")
 	elif Game.energy < Game.max_energy() * 0.3 or (Game.season() == "summer" and h >= 11.0 and h < 16.0):
 		emote("wipe")
 	else:

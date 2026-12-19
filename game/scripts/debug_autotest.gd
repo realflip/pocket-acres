@@ -1141,6 +1141,7 @@ func _run_build() -> void:
 	await _test_8k()
 	await _test_8l()
 	await _test_8n()
+	await _test_8o()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3213,6 +3214,104 @@ func _test_8n() -> void:
 		main.world.refresh_house()
 
 
+## build-8o: no classic farmer, pause sign, badge icons, roadside stall, truck styles.
+func _test_8o() -> void:
+	Game.set_look("classic", "m")
+	_log("8o classic gone: look '%s', outfits offered=%s" % [Game.look, main.hud.has_method("badge_color")])
+	Game.set_look("a", "m")
+	var w = main.world
+	# Stall: put some carrots out, walk there, open the panel, then a day of passers-by.
+	Game.add_item("carrot", 12)
+	var put := Game.stall_put("carrot", 8)
+	var t := {"kind": "stall", "id": ""}
+	var at: Vector3 = main._interact_pos(t)
+	var reach: bool = w.reaches(main.player.global_position, at)
+	main.player.global_position = main.house_door + Vector3(0, 0.05, 0.6)
+	main.go_to(at, 0.1)
+	await _wait_walk()
+	var near := Vector2(main.player.global_position.x - at.x, main.player.global_position.z - at.z).length()
+	main.open_stall()
+	await _frames(30)
+	await _shot("o1_stall_panel")
+	main.close_panels()
+	await _frames(2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	var sold := 0
+	var coins0 := Game.coins
+	for h in range(7, 19):
+		sold += int(Game.stall_hour(h, rng).n)
+	_log("8o stall: put %d, reachable=%s walked to within %.2f, sold %d in a day for %d coins, left %d; price %d vs market %d" % [put, reach, near, sold, Game.coins - coins0, int(Game.stall.get("carrot", 0)), Game.stall_price("carrot"), int(Game.ITEMS.carrot.sell)])
+	var y := Game.stall_new_day()
+	_log("8o stall new day: yesterday %s" % [y])
+	Game.stall_take("carrot", 99)
+	# Truck styles (pickup only): buy one of each slot and look at it.
+	var kind0 := Game.truck_kind
+	var capk0 := Game.truck_capacity
+	Game.truck_kind = "pickup"
+	Game.truck_capacity = int(Game.TRUCK_UPGRADES[0].cap)
+	_log("8o truck kind was '%s'" % kind0)
+	if Game.truck_kind == "pickup":
+		Game.coins += 3000
+		var cap0 := Game.truck_capacity
+		var got := []
+		for k in ["decal:badge", "wheels:whitewall", "rack", "bumper"]:
+			got.append(Game.buy_style(k))
+		_log("8o truck styles bought=%s capacity %d -> %d level=%d" % [got, cap0, Game.truck_capacity, Game.truck_level()])
+		await _frames(30)
+		var tr = main.truck
+		if tr:
+			# Out in the open (the silo hides its usual spot from the camera), seen close up.
+			var tp: Vector3 = tr.global_position
+			var tr_rot: float = tr.rotation.y
+			tr.global_position = main.player.global_position + Vector3(1.4, 0, 1.6)
+			tr.rotation.y = 0.6
+			_focus(tr.global_position + Vector3(0, 0.4, 0), 2.2)
+			await _frames(8)
+			await _shot("o2_truck_styles")
+			Game.buy_style("wheels:spokes")
+			Game.buy_style("decal:stripe")
+			await _frames(30)
+			await _shot("o3_truck_styles_b")
+			tr.global_position = tp
+			tr.rotation.y = tr_rot
+		_log("8o styles now %s" % [Game.truck_style])
+		Game.truck_style = {}
+		Game.truck_kind = kind0
+		Game.truck_capacity = capk0
+		Game.cargo_changed.emit()
+		await _frames(10)
+	# Pet, part 1: hearts from a daily pat, a daily find from 2 hearts.
+	if main.pet:
+		Game.pet["love"] = 1
+		Game.pet["pat_day"] = -1
+		Game.pet["dug_day"] = -1
+		main.pet.pat()
+		var love_after := Game.pet_love()
+		main.pet.pat()
+		var dug: Dictionary = main.pet.dig()
+		var again: Dictionary = main.pet.dig()
+		_log("8o pet: hearts 1 -> %d (second pat same day: %d), dug=%s, dug again same day=%s" % [love_after, Game.pet_love(), dug, again])
+	# Farmer: a shiver and a sigh, and a diary line.
+	if main.player.chibi:
+		main.player.chibi.emote("shiver")
+		await _frames(12)
+		await _shot("o5_shiver")
+		await _frames(60)
+		main.player.chibi.emote("sigh")
+		await _frames(30)
+		await _shot("o6_sigh")
+	var line := Game.write_diary()
+	Game.diary.pop_back()
+	_log("8o diary line: '%s'" % line)
+	# Pause screen with the farm-name sign.
+	main.open_settings()
+	await _frames(6)
+	await _shot("o4_pause_sign")
+	main.close_panels()
+	await _frames(3)
+
+
 ## build-8l: fishing, planting trees, foraging, oats/barley feed, the What's new notes.
 func _test_8l() -> void:
 	var w = main.world
@@ -4069,7 +4168,7 @@ func _test_held_art(p) -> void:
 		await _shot("a_held_%s" % id)
 		_log("7m held %s: held_id='%s' node=%s" % [id, p.held_id, p.find_child("HeldTool", true, false) != null])
 	await _hold("hoe")
-	for o in ["b", "c", "d", "classic"]:
+	for o in ["b", "c", "d"]:
 		Game.set_look(o, "f" if o in ["c", "d"] else "m")
 		await _frames(14)
 		p.model.rotation.y = 0.5
@@ -4080,7 +4179,7 @@ func _test_held_art(p) -> void:
 	await _frames(6)
 	p.do_action()
 	await _frames(9)
-	await _shot("a_held_classic_swing")
+	await _shot("a_held_d_swing")
 	Game.set_look("a", "m")
 	await _frames(10)
 	p.model.rotation.y = 0.5
@@ -4370,9 +4469,9 @@ func _test_motions_art(p) -> void:
 	_focus(p.global_position + Vector3(0, 0.45, 0), 2.6)
 	var list := [["hoe", "hoe"], ["can", "can"], ["seeds", "seeds"], ["hoe", "harvest"], ["sickle", "sickle"],
 		["scythe", "scythe"], ["shovel", "shovel"], ["axe", "axe"], ["pickaxe", "pickaxe"]]
-	for look in ["a", "classic"]:
+	for look in ["a"]:
 		if look == "classic":
-			Game.set_look("classic", "m")
+			Game.set_look("a", "m")
 			await _frames(14)
 		for pair in list:
 			await _hold(pair[0])

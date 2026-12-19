@@ -286,6 +286,19 @@ func _refresh() -> void:
 		if id == "-depot":
 			_buy_rows = _sections.depot
 			_paint_row()
+			# build-8o: styles for the pickup (decals, wheels, roof rack, bull bar).
+			if Game.truck_kind == "pickup":
+				for sk in Game.TRUCK_STYLES:
+					if Game.has_style(sk):
+						continue
+					var si: Dictionary = Game.TRUCK_STYLES[sk]
+					var key: String = sk
+					_offer_row("truck", si.name, si.desc + (" (replaces your current one)" if ":" in key and str(Game.truck_style.get(key.split(":")[0], "")) != "" else ""), int(si.price), "style:" + key, func():
+						if Game.buy_style(key):
+							Game.toast.emit("%s for your pickup!" % si.name, "truck")
+							Sfx.play("chores_done", -6.0)
+							return true
+						return false)
 			continue
 		if id == "*truck":
 			_truck_row()

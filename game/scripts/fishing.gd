@@ -335,6 +335,8 @@ func _reel(delta: float) -> void:
 		Sfx.play("error", -8.0)
 		lost += 1
 		cancel(false)
+		if main.player.chibi:
+			main.player.chibi.emote("sigh", true)
 
 
 func _land() -> void:
@@ -347,6 +349,8 @@ func _land() -> void:
 	Vfx.float_item(main, main.player.global_position + Vector3(0, 0.9, 0), id, 1)
 	Game.toast.emit(("A new fish! " if first else "") + "You caught a %s" % Game.item_name(id).to_lower(), id)
 	cancel(false)
+	if main.player.chibi:
+		main.player.chibi.emote("happy", true) # build-8o: a little cheer
 	main.save_game()
 
 

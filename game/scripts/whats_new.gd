@@ -4,6 +4,13 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8o beta": [
+		"Roadside stall: put produce out at the stand by your lane. Passers-by buy now and then from 7 AM to 7 PM, at 70% of the market price.",
+		"Truck styles at the machine depot: decals, wheels, a roof rack (+5 spaces) and a bull bar with fog lights.",
+		"The pause screen shows your farm's name on a hanging sign.",
+		"New round, coloured hotbar icons.",
+		"The old classic farmer is gone; every farmer is now the chibi style.",
+	],
 	"v0.8n beta": [
 		"Sprinklers are cheaper: 350, and 1,000 for the quality one.",
 		"Rest as often as you like until 7 PM (after that it's bed).",

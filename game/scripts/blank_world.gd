@@ -36,6 +36,7 @@ var village_houses: Array = [] # world positions
 var mailbox_pos := Vector3.INF
 ## The village notice board beside the lane, next to your mailbox (click either one).
 var notice_pos := Vector3.INF
+var stall_pos := Vector3.INF # build-8o: your roadside stall (the honesty stand at the lane corner)
 var _notes: Node3D
 var _notice_mark: Label3D
 var _notes_sig := ""
@@ -2156,6 +2157,7 @@ func _build_country_road(cs: Node3D, lane_x: float, road_z: float) -> void:
 		board.add_child(lb)
 	# A little honesty farm stand on the other corner: crates of veg under a striped awning.
 	var st := Vector3(lane_x + 1.15, 0, road_z - w * 0.5 - 0.42)
+	stall_pos = st
 	FarmPieces._box(road, Vector3(0.9, 0.06, 0.42), st + Vector3(0, 0.45, 0), FarmPieces.mat("c98a4b"))
 	for sx in [-0.4, 0.4]:
 		FarmPieces._box(road, Vector3(0.06, 1.0, 0.06), st + Vector3(sx, 0.5, -0.16), wood)

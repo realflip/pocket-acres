@@ -475,7 +475,7 @@ var _late_told := 0
 var inventory := {"seed_turnip": 15, "seed_carrot": 10}
 var cargo := {}
 var truck_capacity := 30
-## Your farmer: outfit "a"-"d" (chibi Sprout, Haru, Mochi, Pip) or "classic"; gender "m"/"f".
+## Your farmer: outfit "a"-"d" (chibi Sprout, Haru, Mochi, Pip); gender "m"/"f". (The classic farmer was removed in build-8o.)
 var look := {"outfit": "a", "gender": "m"}
 ## Picked on the title screen for the next new farm.
 var next_look := {}
@@ -517,6 +517,30 @@ var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
 var barrow_tray := false
 var big_bed := false
 var has_rod := false # build-8l
+## build-8o: your roadside stall at the corner of the lane: what's out on it (id -> n), and what
+## it sold today / yesterday ({"n", "coins"}).
+var stall := {}
+## build-8o: the pickup's styles from the machine depot: decal ("", stripe, pinstripe, badge),
+## wheels ("", whitewall, chrome, spokes), rack (bool, +RACK_CAP truck spaces), bumper (bool: bull bar + fog lights).
+var truck_style := {}
+const RACK_CAP := 5
+const TRUCK_STYLES := {
+	"decal:stripe": {"name": "Racing stripe", "price": 150, "desc": "A cream stripe down both sides"},
+	"decal:pinstripe": {"name": "Pinstripes", "price": 150, "desc": "Two thin red lines along the body"},
+	"decal:badge": {"name": "Farm badge", "price": 200, "desc": "A round badge with your farm's initial on the bed"},
+	"wheels:whitewall": {"name": "Whitewall tyres", "price": 200, "desc": "Classic white sidewalls"},
+	"wheels:chrome": {"name": "Chrome wheels", "price": 250, "desc": "Shiny chrome hubs"},
+	"wheels:spokes": {"name": "Wooden spoke wheels", "price": 250, "desc": "Old-time spoked wheels"},
+	"rack": {"name": "Roof rack", "price": 400, "desc": "A rack on the cab roof: +5 truck spaces"},
+	"bumper": {"name": "Bull bar and fog lights", "price": 300, "desc": "A sturdy front bar with two fog lamps"},
+}
+var stall_today := {"n": 0, "coins": 0}
+var stall_yesterday := {"n": 0, "coins": 0}
+const STALL_KINDS := 6
+const STALL_SHARE := 0.7 # of the market price
+const STALL_HOURS := [7, 19]
+const STALL_CHANCE := 0.35 # per kind, per game hour, that a passer-by buys some
+signal stall_changed
 var fish_caught := {} # build-8l: fish id -> how many you've caught (journal later)
 var can_water := 20
 var kitchen := false
@@ -547,7 +571,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8n beta"
+const VERSION := "v0.8o beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 var next_farm_name := "" # typed on the title screen for the next new game
@@ -1217,6 +1241,7 @@ func forecast() -> Array:
 
 ## energy_share: 1.0 after a night in bed, PASS_OUT_ENERGY after passing out.
 func start_next_day(energy_share := 1.0) -> void:
+	write_diary(energy_share < 1.0)
 	day += 1
 	weather = weather_tomorrow if weather_tomorrow != "" else roll_weather(day)
 	if day_of_season() == 1:
@@ -1318,6 +1343,187 @@ func take_pile(id: String) -> Dictionary:
 	if not got.is_empty():
 		piles_changed.emit()
 	return got
+
+
+# ---------- build-8o: the farmer's diary ----------
+## One line per day, written as you go to bed (the last DIARY_KEEP days are kept).
+var diary: Array = []
+var diary_start := {} # what the day began with: earned, fish, harvested
+const DIARY_KEEP := 14
+
+
+func _fish_total() -> int:
+	var n := 0
+	for k in fish_caught:
+		n += int(fish_caught[k])
+	return n
+
+
+func write_diary(passed_out := false) -> String:
+	var earned := earned_total - int(diary_start.get("earned", earned_total))
+	var fish := _fish_total() - int(diary_start.get("fish", _fish_total()))
+	var bits := PackedStringArray()
+	match weather:
+		"rain": bits.append("Rain all day, so the crops got a drink.")
+		"storm": bits.append("What a storm! I'm glad to be indoors.")
+		"snow": bits.append("Snow on the fields. Quiet and cold.")
+		"sunny": bits.append("A sunny one." if season() != "summer" else "Hot sun today.")
+		_: bits.append("A grey, easy sort of day.")
+	if earned >= 1000:
+		bits.append("Made %d coins: a great day at market!" % earned)
+	elif earned > 0:
+		bits.append("Sold enough to make %d coins." % earned)
+	if fish == 1:
+		bits.append("Caught a fish.")
+	elif fish > 1:
+		bits.append("Caught %d fish." % fish)
+	if int(stall_today.get("n", 0)) > 0:
+		bits.append("The roadside stall sold %d." % int(stall_today.n))
+	if int(pet.get("dug_day", -1)) == day:
+		bits.append("%s dug something up for me." % str(pet.get("name", "The pet")))
+	if passed_out:
+		bits.append("Worked until I dropped. Must get to bed earlier.")
+	elif bits.size() == 1:
+		bits.append(["Tomorrow I'll get more done.", "Nothing much happened, and that's fine.", "The farm's coming along."][day % 3])
+	var text := " ".join(bits)
+	diary.append({"day": day, "text": text})
+	while diary.size() > DIARY_KEEP:
+		diary.pop_front()
+	diary_start = {"earned": earned_total, "fish": _fish_total()}
+	return text
+
+
+# ---------- build-8o: the pet's friendship and finds ----------
+const PET_LOVE_MAX := 10
+## What the pet can dig up: mostly wild finds of the season, sometimes stone, now and then an old coin.
+func pet_love() -> int:
+	return int(pet.get("love", 0))
+
+
+## A pat: the first one each day adds a heart. Returns the hearts now.
+func pet_pat() -> int:
+	if int(pet.get("pat_day", -1)) != day:
+		pet["pat_day"] = day
+		pet["love"] = mini(PET_LOVE_MAX, pet_love() + 1)
+	return pet_love()
+
+
+## Once a day, from 2 hearts, the pet may dig something up. Returns {"id", "n"} or {} (none today).
+func pet_dig(rng: RandomNumberGenerator) -> Dictionary:
+	if pet_love() < 2 or int(pet.get("dug_day", -1)) == day or str(pet.get("kind", "")) == "":
+		return {}
+	pet["dug_day"] = day
+	var r := rng.randf()
+	var got := {}
+	if r < 0.12 + pet_love() * 0.01:
+		got = {"id": "coins", "n": rng.randi_range(20, 40 + pet_love() * 6)}
+		add_coins(int(got.n))
+	elif r < 0.35:
+		got = {"id": "stone", "n": rng.randi_range(1, 3)}
+	else:
+		var opts: Array = FORAGE.get(season(), FORAGE.spring)
+		got = {"id": str(opts[rng.randi() % opts.size()]), "n": 1}
+	if got.id != "coins":
+		add_item(got.id, int(got.n))
+	return got
+
+
+# ---------- build-8o: truck styles ----------
+func rack_bonus() -> int:
+	return RACK_CAP if truck_kind == "pickup" and bool(truck_style.get("rack", false)) else 0
+
+
+func has_style(key: String) -> bool:
+	if ":" in key:
+		var p := key.split(":")
+		return str(truck_style.get(p[0], "")) == p[1]
+	return bool(truck_style.get(key, false))
+
+
+func buy_style(key: String) -> bool:
+	if not TRUCK_STYLES.has(key) or truck_kind != "pickup" or has_style(key):
+		return false
+	var price := int(TRUCK_STYLES[key].price)
+	if coins < price:
+		return false
+	add_coins(-price)
+	if ":" in key:
+		var p := key.split(":")
+		truck_style[p[0]] = p[1]
+	else:
+		truck_style[key] = true
+		if key == "rack":
+			truck_capacity += RACK_CAP
+	cargo_changed.emit()
+	return true
+
+
+# ---------- build-8o: the roadside stall ----------
+static func stall_price(id: String) -> int:
+	return maxi(1, int(round(int(ITEMS.get(id, {}).get("sell", 0)) * STALL_SHARE)))
+
+
+## Things you could put out: what you carry that sells.
+func stall_offer() -> Array:
+	return PRODUCE.filter(func(id): return count(id) > 0 and int(ITEMS.get(id, {}).get("sell", 0)) > 0)
+
+
+## Put n of id out (up to STALL_KINDS kinds). Returns how many went out.
+func stall_put(id: String, n: int) -> int:
+	if not stall.has(id) and stall.size() >= STALL_KINDS:
+		return 0
+	var k := mini(n, count(id))
+	if k <= 0:
+		return 0
+	remove_item(id, k)
+	stall[id] = int(stall.get(id, 0)) + k
+	stall_changed.emit()
+	return k
+
+
+## Take n of id back into your hands (what fits). Returns how many.
+func stall_take(id: String, n: int) -> int:
+	var k := mini(n, mini(int(stall.get(id, 0)), carry_limit(id) if is_carried_item(id) else 999))
+	if k <= 0:
+		return 0
+	stall[id] = int(stall[id]) - k
+	if int(stall[id]) <= 0:
+		stall.erase(id)
+	add_item(id, k)
+	stall_changed.emit()
+	return k
+
+
+## One game hour at the stall: passers-by buy now and then. Returns {"n", "coins", "items"}.
+func stall_hour(h: int, rng: RandomNumberGenerator) -> Dictionary:
+	var out := {"n": 0, "coins": 0, "items": {}}
+	if stall.is_empty() or h < STALL_HOURS[0] or h >= STALL_HOURS[1]:
+		return out
+	var chance := STALL_CHANCE * (0.5 if weather in ["rain", "storm"] else 1.0)
+	for id in stall.keys():
+		if rng.randf() >= chance:
+			continue
+		var k := mini(int(stall[id]), rng.randi_range(1, 2))
+		stall[id] = int(stall[id]) - k
+		if int(stall[id]) <= 0:
+			stall.erase(id)
+		var c := k * stall_price(id)
+		add_coins(c)
+		out.n += k
+		out.coins += c
+		out.items[id] = k
+	if out.n > 0:
+		stall_today.n = int(stall_today.n) + out.n
+		stall_today.coins = int(stall_today.coins) + out.coins
+		stall_changed.emit()
+	return out
+
+
+## Morning: yesterday's takings, for the wake-up note.
+func stall_new_day() -> Dictionary:
+	stall_yesterday = stall_today.duplicate()
+	stall_today = {"n": 0, "coins": 0}
+	return stall_yesterday
 
 
 # ---------- build-8l: fishing ----------
@@ -1491,7 +1697,7 @@ func truck_level() -> int:
 		return TRUCK_UPGRADES.size() + 1
 	var lvl := 0
 	for i in TRUCK_UPGRADES.size():
-		if truck_capacity >= int(TRUCK_UPGRADES[i].cap):
+		if truck_capacity - rack_bonus() >= int(TRUCK_UPGRADES[i].cap):
 			lvl = i + 1
 	return lvl
 
@@ -1504,7 +1710,7 @@ func buy_truck_upgrade() -> bool:
 	if coins < int(up.price):
 		return false
 	add_coins(-int(up.price))
-	truck_capacity = int(up.cap)
+	truck_capacity = int(up.cap) + rack_bonus()
 	cargo_changed.emit()
 	return true
 
@@ -1626,17 +1832,19 @@ func buy_vehicle(kind: String, paint := 0) -> bool:
 	truck_kind = kind
 	truck_paint = clampi(paint, 0, VEHICLE_PAINTS.size() - 1)
 	truck_capacity = int(VEHICLES[kind].cap)
+	truck_style = {} # build-8o: styles are for the pickup
 	cargo_changed.emit()
 	return true
 
 
 func set_pet(kind: String) -> void:
-	pet = {"kind": kind, "name": PET_NAMES.get(kind, "")}
+	pet = {"kind": kind, "name": PET_NAMES.get(kind, ""), "love": int(pet.get("love", 0))}
 	pet_changed.emit()
 
 
 func set_look(outfit: String, gender: String) -> void:
-	look = {"outfit": outfit, "gender": gender}
+	# build-8o (Marlon): the classic farmer is gone; old saves wear Sprout.
+	look = {"outfit": "a" if outfit == "classic" else outfit, "gender": gender}
 	look_changed.emit()
 
 
@@ -1672,7 +1880,7 @@ func sell_back(id: String) -> bool:
 		if cargo_used() > int(TRUCK_UPGRADES[0].cap):
 			toast.emit("Unload the truck a bit first: without the trailer it holds %d" % int(TRUCK_UPGRADES[0].cap), "truck")
 			return false
-		truck_capacity = int(TRUCK_UPGRADES[0].cap)
+		truck_capacity = int(TRUCK_UPGRADES[0].cap) + rack_bonus()
 		add_coins(int(TRUCK_UPGRADES[1].price) * TRADE_BACK / 100)
 		cargo_changed.emit()
 		return true
@@ -2365,7 +2573,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
-		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -2511,8 +2719,14 @@ func load_game() -> Dictionary:
 	farm_name = str(data.get("farm_name", slot_name))
 	var lk: Dictionary = data.get("look", {})
 	look = {"outfit": str(lk.get("outfit", "a")), "gender": str(lk.get("gender", "m"))}
+	if look.outfit == "classic": # build-8o: the classic farmer was removed
+		look.outfit = "a"
 	var pt: Dictionary = data.get("pet", {"kind": "dog", "name": PET_NAMES.dog})
 	pet = {"kind": str(pt.get("kind", "dog")), "name": str(pt.get("name", PET_NAMES.get(str(pt.get("kind", "dog")), "")))}
+	# build-8o: friendship (0-10 hearts), the last day you patted it and the last day it dug something up.
+	for k in ["love", "pat_day", "dug_day"]:
+		if pt.has(k):
+			pet[k] = int(pt[k])
 	tractor = data.get("tractor", {})
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))
@@ -2575,6 +2789,20 @@ func load_game() -> Dictionary:
 	barrow_tray = bool(data.get("barrow_tray", false))
 	big_bed = bool(data.get("big_bed", false))
 	has_rod = bool(data.get("has_rod", false))
+	stall = _int_dict(data.get("stall", {}))
+	diary = []
+	var dy = data.get("diary", [])
+	if typeof(dy) == TYPE_ARRAY:
+		for e in dy:
+			if typeof(e) == TYPE_DICTIONARY:
+				diary.append({"day": int(e.get("day", 0)), "text": str(e.get("text", ""))})
+	diary_start = _int_dict(data.get("diary_start", {}))
+	truck_style = {}
+	var tsd = data.get("truck_style", {})
+	if typeof(tsd) == TYPE_DICTIONARY:
+		for k in tsd:
+			truck_style[str(k)] = tsd[k] if typeof(tsd[k]) == TYPE_BOOL else str(tsd[k])
+	stall_today = _int_dict(data.get("stall_today", {"n": 0, "coins": 0}))
 	fish_caught = _int_dict(data.get("fish_caught", {}))
 	can_water = int(data.get("can_water", can_capacity()))
 	kitchen = bool(data.get("kitchen", false))
@@ -2660,6 +2888,12 @@ func reset_all(mode: String = "starter") -> void:
 	big_bed = false
 	has_rod = false
 	fish_caught = {}
+	stall = {}
+	stall_today = {"n": 0, "coins": 0}
+	stall_yesterday = {"n": 0, "coins": 0}
+	truck_style = {}
+	diary = []
+	diary_start = {}
 	can_water = CAN_CAP[0]
 	kitchen = false
 	shipped = {}

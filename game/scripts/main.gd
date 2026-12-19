@@ -160,6 +160,7 @@ func _ready() -> void:
 	fishing.main = self
 	add_child(fishing)
 	Game.piles_changed.connect(_refresh_piles)
+	Game.time_changed.connect(_on_stall_clock)
 	_refresh_piles.call_deferred()
 	truck.spot_ok = func(q: Vector3) -> bool: return not Game.is_blank() or world == null or world.walkable(q)
 	refresh_tractor.call_deferred()
@@ -1264,6 +1265,8 @@ func _animal_route(a: Vector3, b: Vector3) -> Array[Vector3]:
 
 # ---------- animals, trough, eggs, Hana ----------
 func _thing_at(p: Vector3) -> Dictionary:
+	if world and world.stall_pos != Vector3.INF and _flat(p - world.stall_pos) < 0.55:
+		return {"kind": "stall", "id": ""}
 	var pid := _pile_at(p)
 	if pid != "":
 		return {"kind": "pile", "id": pid}
@@ -1326,6 +1329,8 @@ func _thing_prompt(t: Dictionary) -> String:
 	match t.kind:
 		"pile":
 			return "Pick up " + _pile_words(Game.pile_by_id(t.id))
+		"stall":
+			return "Roadside stall  (%d kind%s out%s)" % [Game.stall.size(), "" if Game.stall.size() == 1 else "s", ", sold %d today" % int(Game.stall_today.n) if int(Game.stall_today.n) > 0 else ""]
 		"hana":
 			return "Talk to Hana"
 		"villager":
@@ -1476,6 +1481,12 @@ func _interact_pos(t: Dictionary) -> Vector3:
 		"pet": return pet.position if pet else player.global_position
 		"animal": return herd_of(t.id).position_of(t.id)
 		"barrow": return barrow.position
+		"stall":
+			for dz in [0.6, -0.62, 0.8]:
+				var q: Vector3 = world.stall_pos + Vector3(0, 0, dz)
+				if world.walkable(q):
+					return q
+			return world.stall_pos + Vector3(0, 0, 0.6)
 		"pile":
 			var q := Game.pile_by_id(t.id)
 			return player.global_position if q.is_empty() else Vector3(float(q.x), 0, float(q.z))
@@ -1511,6 +1522,7 @@ func _interact_range(t: Dictionary) -> float:
 		"eggs": return 0.75
 		"prop": return 0.95
 		"pile": return 0.6
+		"stall": return 0.7
 		"house":
 			return SLEEP_RANGE
 		"bench":
@@ -1578,6 +1590,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "pile":
 		_pick_up_pile(t.id, true)
+		return
+	if t.kind == "stall":
+		open_stall()
 		return
 	if t.kind == "site":
 		_build_session(t)
@@ -1975,6 +1990,9 @@ func sleep(passed_out: bool) -> void:
 		if grown > 0:
 			Game.toast.emit("%d tree%s you planted %s grown: chop for lumber with the axe" % [grown, "" if grown == 1 else "s", "has" if grown == 1 else "have"], "axe")
 		world.spawn_forage(Game.day)
+		var sy: Dictionary = Game.stall_new_day()
+		if int(sy.n) > 0:
+			Game.toast.emit("Yesterday your roadside stall sold %d thing%s for %d coins" % [int(sy.n), "" if int(sy.n) == 1 else "s", int(sy.coins)], "coin")
 		world.refresh_pieces() # machine signs: "Ready!"
 		main_season_adopt()
 		if new_season:
@@ -2015,6 +2033,8 @@ func sleep(passed_out: bool) -> void:
 				if Game.is_blank() and Game.year() == 1 and Game.done_piece("greenhouse").is_empty():
 					Game.toast.emit("New in Build mode: the greenhouse. Anything grows inside, even in winter", "greenhouse")
 		if morning.withered > 0:
+			if player.chibi:
+				player.chibi.emote("sigh", true)
 			Game.toast.emit("%d crop%s withered: they can't grow in %s. Dig them up with the shovel or the hoe" % [morning.withered, "" if morning.withered == 1 else "s", Game.season()], "sickle")
 	for id in posted:
 		var rq: Dictionary = Game.villager(id).request
@@ -2301,6 +2321,34 @@ func _swing_at_prop(t: Dictionary) -> void:
 	if not got.is_empty():
 		Vfx.float_text(self, pos, "  ".join(got))
 	save_game()
+
+
+# ---------- build-8o: the roadside stall ----------
+const StallPanelScript := preload("res://scripts/stall_panel.gd")
+var _stall_rng := RandomNumberGenerator.new()
+var _stall_hour := -1
+
+
+func open_stall() -> void:
+	player.face_toward(world.stall_pos)
+	var p := StallPanelScript.new()
+	p.closed.connect(close_panels)
+	hud.open_modal(p)
+	player.input_enabled = false
+
+
+func _on_stall_clock(_d: int, m: int) -> void:
+	var h := int(m / 60)
+	if m % 60 != 0 or h == _stall_hour or Game.stall.is_empty():
+		return
+	_stall_hour = h
+	var r: Dictionary = Game.stall_hour(h, _stall_rng)
+	if int(r.n) > 0:
+		var parts := PackedStringArray()
+		for id in r.items:
+			parts.append("%d %s" % [int(r.items[id]), Game.item_name(id).to_lower()])
+		Game.toast.emit("Roadside stall: sold %s (+%d)" % [", ".join(parts), int(r.coins)], "coin")
+		Sfx.play("coin", -10.0)
 
 
 # ---------- build-8l: planting trees, wild finds ----------

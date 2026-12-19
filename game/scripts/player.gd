@@ -108,8 +108,8 @@ func _build_model() -> void:
 	_pose_mod = null
 	motion = ""
 	var look: Dictionary = Game.look
-	if str(look.get("outfit", "a")) == "classic":
-		model = load("res://assets/characters/Farmer_m.gltf").instantiate()
+	if false: # build-8o: the classic farmer (Farmer_m.gltf) was removed; kept so the code below still reads
+		model = Node3D.new()
 		model.scale = Vector3.ONE * MODEL_SCALE
 		add_child(model)
 		anim = model.find_child("AnimationPlayer", true, false) as AnimationPlayer

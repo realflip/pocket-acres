@@ -430,6 +430,17 @@ func _rebuild_slots() -> void:
 		var inner := Control.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(inner)
+		# build-8o (Marlon picked set B): a soft coloured disc behind each icon, by kind.
+		var disc := Panel.new()
+		disc.name = "Badge"
+		disc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var dsb := StyleBoxFlat.new()
+		dsb.bg_color = badge_color(_slot_ids[i])
+		dsb.set_corner_radius_all(33)
+		disc.add_theme_stylebox_override("panel", dsb)
+		disc.position = Vector2(9, 8)
+		disc.size = Vector2(66, 66)
+		inner.add_child(disc)
 		var ic := _icon(Game.item_icon(_slot_ids[i]), 58)
 		ic.position = Vector2(13, 11)
 		ic.size = Vector2(58, 58)
@@ -460,9 +471,26 @@ func _rebuild_slots() -> void:
 			tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			inner.add_child(tag)
 			slot_tags[i] = tag
-		_slot_faders.append([ic, cnt, key])
+		_slot_faders.append([ic, cnt, key, disc])
 		slots.append(slot)
 		slot_counts.append(cnt)
+
+
+## build-8o: the hotbar badge colour for an item, by kind (Marlon's set B).
+const BADGES := {"tool": "cfe6b8", "water": "cde4f4", "seed": "f2e1b8", "food": "f8d9b8", "clear": "e5d6c2", "fish": "cfe8ec"}
+static func badge_color(id: String) -> Color:
+	var kind := "tool"
+	if id == "can" or id in Game.PLACEABLES:
+		kind = "water"
+	elif id.begins_with("seed_") or id == "sapling":
+		kind = "seed"
+	elif Game.MEALS.has(id):
+		kind = "food"
+	elif id in Game.CLEAR_TOOLS:
+		kind = "clear"
+	elif id == "rod":
+		kind = "fish"
+	return Color(BADGES[kind])
 
 
 # ---------- build-8f: seed picker ----------

@@ -1,6 +1,9 @@
 extends Node3D
 ## Your farm dog or cat. Trots after you, sits when you stop, wags its tail, and naps on the
 ## porch at night (or while you're away). Click it for a pat.
+## build-8o: hearts (the first pat each day adds one), digs something up once a day from 2 hearts,
+## naps in the sun when you stay put at midday, hides from storms, runs to greet you when you get
+## back from town, and sits beside you while you fish.
 
 var kind := "dog"
 var main: Node3D
@@ -15,6 +18,12 @@ var _phase := 0.0
 var _speed := 0.0
 var _heart_t := 0.0
 var _rng := RandomNumberGenerator.new()
+var _still_t := 0.0 # how long you've stayed put (for sun naps)
+var _dig_t := 0.0 # > 0 while digging
+var _dig_at := 99.0 # the hour (today) it means to dig
+var _dig_day := -1
+var _away := false # you were in town
+var _greet_t := 0.0
 
 
 func setup(m: Node3D, k: String) -> void:
@@ -126,6 +135,9 @@ static func pet_house_door() -> Vector3:
 func _napping() -> bool:
 	var h := Game.hour()
 	var p: Node3D = main.player
+	# build-8o: storms send it to shelter (the pet house, or the porch).
+	if Game.weather == "storm" and not main.get("_on_trip") == true:
+		return true
 	# build-8k+: with a pet house it also shelters there when it rains.
 	if pet_house_door() != Vector3.INF and Game.is_wet() and not main.get("_on_trip") == true:
 		return true
@@ -136,7 +148,40 @@ func hit(p: Vector3) -> bool:
 	return Vector2(p.x - position.x, p.z - position.z).length() < 0.3
 
 
+func _float_icon(icon: String, rise := 0.5) -> void:
+	var s := Sprite3D.new()
+	s.texture = load("res://ui/icons/%s.png" % icon)
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.pixel_size = 0.004
+	s.no_depth_test = true
+	s.position = position + Vector3(0, 0.55, 0)
+	get_parent().add_child(s)
+	var tw := create_tween()
+	tw.tween_property(s, "position:y", s.position.y + rise, 0.9)
+	tw.parallel().tween_property(s, "modulate:a", 0.0, 0.9).set_delay(0.35)
+	tw.tween_callback(s.queue_free)
+
+
+## Dig something up (once a day). Returns what it found, or {}.
+func dig() -> Dictionary:
+	var got := Game.pet_dig(_rng)
+	if got.is_empty():
+		return got
+	_dig_t = 1.6
+	_state = "idle"
+	var nm := str(Game.pet.get("name", "Your pet"))
+	if got.id == "coins":
+		Game.toast.emit("%s dug up an old coin purse: +%d" % [nm, int(got.n)], "coin")
+	else:
+		Game.toast.emit("%s dug up %s%s!" % [nm, "" if int(got.n) == 1 else "%d " % int(got.n), Game.item_name(got.id).to_lower()], "heart")
+	return got
+
+
 func pat() -> void:
+	var before := Game.pet_love()
+	var love := Game.pet_pat()
+	if love > before:
+		Game.toast.emit("%s: %s" % [str(Game.pet.get("name", "")), "♥".repeat(love) + "♡".repeat(Game.PET_LOVE_MAX - love)], "heart")
 	_heart_t = 1.2
 	var s := Sprite3D.new()
 	s.texture = load("res://ui/icons/heart.png")
@@ -155,6 +200,10 @@ func pat() -> void:
 func _process(delta: float) -> void:
 	_t += delta
 	var target := position
+	var trip: bool = main.get("_on_trip") == true
+	if trip:
+		_away = true
+	var sun_nap := false
 	if _napping():
 		_state = "nap"
 		target = _porch()
@@ -163,13 +212,39 @@ func _process(delta: float) -> void:
 		var d := Vector2(pp.x - position.x, pp.z - position.z).length()
 		if _state == "nap":
 			_state = "idle"
-		if d > 1.6:
+		# Back from town: run up with a heart.
+		if _away:
+			_away = false
+			_greet_t = 2.5
+		var fishing: bool = main.get("fishing") != null and main.fishing.get("state") != null and str(main.fishing.state) != ""
+		var near := 0.55 if fishing else 0.9
+		if _greet_t > 0.0:
+			_greet_t -= delta
 			_state = "follow"
-		elif d < 1.0 and _state == "follow":
+			near = 0.5
+			if d < 0.7 and _heart_t <= 0.0:
+				_heart_t = 1.2
+				_float_icon("heart")
+				_greet_t = 0.0
+		elif d > (1.0 if fishing else 1.6):
+			_state = "follow"
+		elif d < (0.7 if fishing else 1.0) and _state == "follow":
 			_state = "idle"
 		if _state == "follow":
 			var side := Vector3(position.x - pp.x, 0, position.z - pp.z).normalized()
-			target = pp + side * 0.9
+			target = pp + side * near
+		# Staying put at midday on a dry day: it lies down in the sun.
+		var pv: Vector3 = main.player.velocity if "velocity" in main.player else Vector3.ZERO
+		_still_t = _still_t + delta if pv.length() < 0.05 and _state == "idle" else 0.0
+		var h := Game.hour()
+		sun_nap = _still_t > 25.0 and h >= 11.0 and h < 16.0 and not Game.is_wet() and not fishing
+		# Once a day it digs something up, at an hour of its choosing.
+		if _dig_day != Game.day:
+			_dig_day = Game.day
+			_dig_at = _rng.randf_range(8.0, 16.0) if int(Game.pet.get("dug_day", -1)) != Game.day else 99.0
+		if h >= _dig_at and _state == "idle" and _dig_t <= 0.0 and not fishing:
+			if dig().is_empty():
+				_dig_at = 99.0
 	var to := target - position
 	to.y = 0
 	var dist := to.length()
@@ -189,12 +264,21 @@ func _process(delta: float) -> void:
 	for leg in _legs:
 		leg.rotation.x = sin(_phase + (PI if k % 2 == 0 else 0.0) + (PI * 0.5 if k >= 2 else 0.0)) * 0.6 if moving else 0.0
 		k += 1
-	var asleep := _state == "nap" and dist < 0.15
+	var asleep := (_state == "nap" and dist < 0.15) or sun_nap
 	_body.position.y = (absf(sin(_phase)) * 0.025 if moving else 0.0) - (0.07 if asleep else 0.0)
 	_body.rotation.x = 0.0 if moving or asleep else -0.25 # sitting
 	_head.rotation.x = 0.5 if asleep else sin(_t * 1.3) * 0.08
+	if _dig_t > 0.0:
+		_dig_t -= delta
+		_body.rotation.x = 0.35 # nose down, paws going
+		_head.rotation.x = 0.7
+		var kk := 0
+		for leg in _legs:
+			if kk % 2 == 1: # front paws, in turn
+				leg.rotation.x = sin(_t * 26.0 + kk) * 0.9
+			kk += 1
 	var wag := 14.0 if _heart_t > 0.0 else (9.0 if not asleep else 1.0)
 	_tail.rotation.z = sin(_t * wag) * (0.7 if not asleep else 0.1)
-	_bubble.visible = asleep
+	_bubble.visible = asleep and not sun_nap
 	if _heart_t > 0.0:
 		_heart_t -= delta

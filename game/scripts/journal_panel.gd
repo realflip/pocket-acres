@@ -51,6 +51,15 @@ func _ready() -> void:
 		ft += ".  Ribbons: " + (", ".join(rb) if not rb.is_empty() else "none yet.")
 		body.add_child(_para(ft))
 
+	# build-8o: the farmer's diary, the last few days, newest first.
+	if not Game.diary.is_empty():
+		body.add_child(UiKit.label("Diary", 22))
+		var lines := PackedStringArray()
+		for k in range(Game.diary.size() - 1, maxi(-1, Game.diary.size() - 4), -1):
+			var e: Dictionary = Game.diary[k]
+			lines.append("Day %d of %s: %s" % [Game.day_of_season(int(e.day)), Game.season(int(e.day)).capitalize(), e.text])
+		body.add_child(_para("\n".join(lines)))
+
 	# Shipping log.
 	body.add_child(UiKit.label("Shipping log", 22))
 	body.add_child(_para("Sold %d things at the market for %d coins in all." % [Game.shipped_total(), Game.earned_total]))
