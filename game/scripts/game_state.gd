@@ -571,7 +571,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8q beta"
+const VERSION := "v0.8r beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -2100,7 +2100,10 @@ func _villager_pick(id: String, rng: RandomNumberGenerator) -> Array:
 	var have := []
 	var can := {}
 	for sid in season_seeds():
-		can[CROPS[ITEMS[sid].plants].item] = true
+		# build-8r: only crops you can still grow before their season ends (plus a day's slack).
+		var c: String = ITEMS[sid].plants
+		if window_days_left(c) >= crop_days(c) + 1:
+			can[CROPS[c].item] = true
 	if not done_piece("coop").is_empty():
 		can["egg"] = true
 	if not done_piece("barn").is_empty():
@@ -2119,6 +2122,39 @@ func _villager_pick(id: String, rng: RandomNumberGenerator) -> Array:
 	return [item, n]
 
 
+## build-8r: the crop an item comes from ("" if none).
+func crop_of(item: String) -> String:
+	for c in CROPS:
+		if c != "withered" and CROPS[c].get("item", "") == item:
+			return c
+	return ""
+
+
+## build-8r: can this request still be met by its due day? You have enough, or enough of the
+## crop is growing (plot) and ripens in time, or there's still time to plant and grow it.
+## Animal and machine goods always count as possible.
+func request_possible(r: Dictionary, plot = null) -> bool:
+	if r.is_empty():
+		return true
+	var need := int(r.n) - count(str(r.item))
+	if need <= 0:
+		return true
+	var c := crop_of(str(r.item))
+	if c == "":
+		return true
+	var left := int(r.due) - day
+	if plot:
+		for t in plot.tiles:
+			var d: Dictionary = plot.tiles[t]
+			if d.crop == c:
+				var togo := maxi(0, crop_days(c) - int(d.age))
+				if togo <= left and (togo <= window_days_left(c) or plot.in_greenhouse(t)):
+					need -= 1
+		if need <= 0:
+			return true
+	return in_season(c) and crop_days(c) <= mini(left, window_days_left(c))
+
+
 ## Each morning, neighbours without a request may post one on the notice board.
 func village_morning(rng: RandomNumberGenerator) -> Array:
 	var posted := []
@@ -2133,7 +2169,12 @@ func village_morning(rng: RandomNumberGenerator) -> Array:
 		if r.is_empty() and rng.randf() < 0.45:
 			var pk := _villager_pick(id, rng)
 			if not pk.is_empty():
-				v.request = {"item": pk[0], "n": pk[1], "reward": request_reward(pk[0], pk[1]), "due": day + VILLAGE_REQUEST_DAYS}
+				# build-8r: a crop gets long enough to grow it (its days + 2), within its season.
+				var days := VILLAGE_REQUEST_DAYS
+				var c := crop_of(pk[0])
+				if c != "":
+					days = maxi(days, mini(crop_days(c) + 2, window_days_left(c)))
+				v.request = {"item": pk[0], "n": pk[1], "reward": request_reward(pk[0], pk[1]), "due": day + days}
 				posted.append(id)
 	return posted
 

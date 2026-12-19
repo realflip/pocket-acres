@@ -71,8 +71,14 @@ func _villager_row(id: String) -> Control:
 	col.add_child(t)
 	row.add_child(col)
 	if not r.is_empty():
-		var b := UiKit.button("Deliver", "green", 18)
+		# build-8r: say so when it can't be met any more (it's dropped tomorrow morning).
+		var mn = get_tree().current_scene if is_inside_tree() else null
+		var possible := Game.request_possible(r, mn.get("plot") if mn else null)
+		var b := UiKit.button("Deliver" if possible else "Can't make it", "green" if possible else "tan", 18)
 		b.disabled = Game.count(r.item) < int(r.n)
+		if not possible:
+			b.tooltip_text = "Not enough time left to grow it. The request goes away tomorrow."
+			t.text += " Not enough time left to grow it."
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.pressed.connect(func():
 			var pay := Game.deliver_village(id)

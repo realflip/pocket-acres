@@ -13,8 +13,36 @@ func _ready() -> void:
 	var body: VBoxContainer = parts[1]
 	add_child(root)
 
+	# build-8r: two tabs: the journal and the crop calendar.
+	var trow := HBoxContainer.new()
+	trow.alignment = BoxContainer.ALIGNMENT_CENTER
+	trow.add_theme_constant_override("separation", 10)
+	body.add_child(trow)
+	var jb := VBoxContainer.new()
+	jb.add_theme_constant_override("separation", 12)
+	body.add_child(jb)
+	var cb := VBoxContainer.new()
+	cb.add_theme_constant_override("separation", 10)
+	cb.visible = false
+	body.add_child(cb)
+	var tj := UiKit.button("Journal", "green", 20)
+	var tc := UiKit.button("Crop calendar", "tan", 20)
+	trow.add_child(tj)
+	trow.add_child(tc)
+	buttons["tab_journal"] = tj
+	buttons["tab_calendar"] = tc
+	# The open tab is green, the other tan (8r playtest shot: "disabled" grey read as inactive).
+	var show := func(cal: bool):
+		jb.visible = not cal
+		cb.visible = cal
+		_paint(tj, not cal)
+		_paint(tc, cal)
+	tj.pressed.connect(func(): show.call(false))
+	tc.pressed.connect(func(): show.call(true))
+	_build_calendar(cb)
+
 	# Hana's request.
-	body.add_child(UiKit.label("Hana's request", 22))
+	jb.add_child(UiKit.label("Hana's request", 22))
 	var r: Dictionary = Game.hana.get("request", {})
 	var rt := ""
 	if not r.is_empty():
@@ -30,18 +58,18 @@ func _ready() -> void:
 		rt = "Nothing right now. Chat with her: she sometimes needs something."
 	if int(Game.hana.get("done", 0)) > 0:
 		rt += "  Requests done: %d." % int(Game.hana.done)
-	body.add_child(_para(rt))
+	jb.add_child(_para(rt))
 
 	# The village: neighbours and festivals.
 	if Game.has_village():
-		body.add_child(UiKit.label("The village", 22))
+		jb.add_child(UiKit.label("The village", 22))
 		var parts2 := PackedStringArray()
 		for id in Game.VILLAGERS:
 			var h := Game.villager_hearts(id)
 			var rq: Dictionary = Game.villager(id).request
 			parts2.append("%s %s%s" % [Game.VILLAGERS[id].name, "♥".repeat(h) if h > 0 else "(new)",
 				"" if rq.is_empty() else ", wants " + Game.count_text(rq.item, int(rq.n))])
-		body.add_child(_para("  ·  ".join(parts2) + ". Requests are pinned on your mailbox; click it to deliver."))
+		jb.add_child(_para("  ·  ".join(parts2) + ". Requests are pinned on your mailbox; click it to deliver."))
 		var dt := Game.days_to_festival()
 		var ft := "%s: day %d of %s" % [Game.festival().name, Game.festival_day(), Game.season()]
 		ft += " (today!)" if dt == 0 else (" (in %d day%s)" % [dt, "" if dt == 1 else "s"] if dt > 0 else " (over for this season)")
@@ -49,29 +77,29 @@ func _ready() -> void:
 		for r2 in Game.ribbons:
 			rb.append("%s %s (year %d)" % [str(r2.ribbon).capitalize(), r2.fest, int(r2.year)])
 		ft += ".  Ribbons: " + (", ".join(rb) if not rb.is_empty() else "none yet.")
-		body.add_child(_para(ft))
+		jb.add_child(_para(ft))
 
 	# build-8q: today's warnings (the cards that stay on screen), in case you closed one.
 	var today := Game.warn_log.filter(func(e): return int(e.day) == Game.day)
 	if not today.is_empty():
-		body.add_child(UiKit.label("Today's warnings", 22))
+		jb.add_child(UiKit.label("Today's warnings", 22))
 		var wl := PackedStringArray()
 		for e in today:
 			wl.append("\u2022  " + str(e.text))
-		body.add_child(_para("\n".join(wl)))
+		jb.add_child(_para("\n".join(wl)))
 
 	# build-8o: the farmer's diary, the last few days, newest first.
 	if not Game.diary.is_empty():
-		body.add_child(UiKit.label("Diary", 22))
+		jb.add_child(UiKit.label("Diary", 22))
 		var lines := PackedStringArray()
 		for k in range(Game.diary.size() - 1, maxi(-1, Game.diary.size() - 4), -1):
 			var e: Dictionary = Game.diary[k]
 			lines.append("Day %d of %s: %s" % [Game.day_of_season(int(e.day)), Game.season(int(e.day)).capitalize(), e.text])
-		body.add_child(_para("\n".join(lines)))
+		jb.add_child(_para("\n".join(lines)))
 
 	# Shipping log.
-	body.add_child(UiKit.label("Shipping log", 22))
-	body.add_child(_para("Sold %d things at the market for %d coins in all." % [Game.shipped_total(), Game.earned_total]))
+	jb.add_child(UiKit.label("Shipping log", 22))
+	jb.add_child(_para("Sold %d things at the market for %d coins in all." % [Game.shipped_total(), Game.earned_total]))
 	var grid := GridContainer.new()
 	grid.columns = 6
 	grid.add_theme_constant_override("h_separation", 14)
@@ -88,9 +116,9 @@ func _ready() -> void:
 		cell.tooltip_text = Game.item_name(id)
 		grid.add_child(cell)
 	if any:
-		body.add_child(grid)
+		jb.add_child(grid)
 
-	body.add_child(UiKit.label("Milestones", 22))
+	jb.add_child(UiKit.label("Milestones", 22))
 	for m in Game.MILESTONES:
 		var done: bool = m[0] in Game.milestones_done
 		var pr := Game.milestone_progress(m[0])
@@ -101,13 +129,70 @@ func _ready() -> void:
 		t.custom_minimum_size.x = 520
 		row.add_child(t)
 		row.add_child(UiKit.label("+%d ✓" % m[3] if done else "%d / %d  (+%d)" % [pr[0], pr[1], m[3]], 17, UiKit.GREEN_DARK if done else UiKit.MUTED, false))
-		body.add_child(row)
+		jb.add_child(row)
 
 	var close := UiKit.button("Close", "tan", 24)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(func(): closed.emit())
 	body.add_child(close)
 	buttons["close"] = close
+
+
+## build-8r: the crop calendar tab: the chart, a key, and what's in your fields now.
+const CropCalendarScript := preload("res://scripts/crop_calendar.gd")
+var calendar: Control = null
+func _build_calendar(cb: VBoxContainer) -> void:
+	var left := Game.season_days - Game.day_of_season()
+	cb.add_child(_para("%s, day %d of %d: %s. Green: plant then and it ripens in time. Amber: too late to plant (it would wither when a season it can't grow in starts). Red line: today. Star: festival. Gold bars are big-field crops." % [
+		Game.season().capitalize(), Game.day_of_season(), Game.season_days, "last day of the season" if left == 0 else "%d day%s left" % [left, "" if left == 1 else "s"]]))
+	calendar = CropCalendarScript.new()
+	cb.add_child(calendar)
+	# Your fields: what's growing, when it's ripe, and whether it makes it.
+	cb.add_child(UiKit.label("In your fields", 22))
+	var mn = get_tree().current_scene if is_inside_tree() else null
+	var plot = mn.get("plot") if mn else null
+	var per := {} # crop -> {"n", "ripe", "soonest", "lost"}
+	if plot:
+		for t in plot.tiles:
+			var d: Dictionary = plot.tiles[t]
+			if d.crop in ["", "withered"]:
+				continue
+			var e: Dictionary = per.get(d.crop, {"n": 0, "ripe": 0, "soonest": 999, "lost": 0})
+			e.n += 1
+			var togo: int = maxi(0, Game.crop_days(d.crop) - int(d.age))
+			if togo == 0:
+				e.ripe += 1
+			else:
+				e.soonest = mini(int(e.soonest), togo)
+				if togo > Game.window_days_left(d.crop) and not plot.in_greenhouse(t):
+					e.lost += 1
+			per[d.crop] = e
+	if per.is_empty():
+		cb.add_child(_para("Nothing growing right now."))
+	else:
+		var lines := PackedStringArray()
+		for c in per:
+			var e: Dictionary = per[c]
+			var bits := PackedStringArray()
+			if int(e.ripe) > 0:
+				bits.append("%d ripe now" % int(e.ripe))
+			if int(e.soonest) < 999:
+				var dd := Game.day + int(e.soonest)
+				bits.append("next ripe %s" % ("tomorrow" if int(e.soonest) == 1 else "on %s %d" % [Game.season(dd).capitalize(), Game.day_of_season(dd)]))
+			if int(e.lost) > 0:
+				bits.append("%d won't ripen before %s ends" % [int(e.lost), Game.season()])
+			lines.append("\u2022  %s: %d (%s)" % [Game.item_name(Game.CROPS[c].item), int(e.n), ", ".join(bits)])
+		cb.add_child(_para("\n".join(lines)))
+
+
+## Give button b the green or tan look (copied from a fresh UiKit button).
+static func _paint(b: Button, green: bool) -> void:
+	var tpl := UiKit.button("x", "green" if green else "tan", 20)
+	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+		b.add_theme_stylebox_override(st, tpl.get_theme_stylebox(st))
+	for c in ["font_color", "font_hover_color", "font_pressed_color", "font_focus_color"]:
+		b.add_theme_color_override(c, tpl.get_theme_color(c))
+	tpl.free()
 
 
 func _para(text: String) -> Label:

@@ -425,6 +425,9 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 			if d.crop != "":
 				Game.chore_event("water")
 		"clear":
+			# build-8r: digging up costs the tool's energy like tilling (it was free).
+			if not free and not Game.use_energy(Game.tool_energy(item) * (Game.BIG_HAND_ENERGY if big_hand else 1)):
+				return ""
 			d.crop = ""
 			d.age = 0
 		"plant":

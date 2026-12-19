@@ -4,6 +4,11 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8r beta": [
+		"Crop calendar: a new tab in the Journal. Each crop's seasons, when it's too late to plant, today, festivals, and what's growing in your fields with its ripe date.",
+		"Village requests give you time to grow crops, and say \"Can't make it\" when there's no longer time; they're dropped the next morning.",
+		"Digging up dead plants now costs energy like tilling, and an upgraded hoe clears a row (copper) or a 3 × 3 square (iron).",
+	],
 	"v0.8q beta": [
 		"Planting a crop that can't ripen before its season ends now asks first (Plant anyway / Cancel), and the tile outline turns amber.",
 		"Harvest early: use the sickle on crops that are at least half grown. You get fewer (about their share of a full crop), and plants that regrow are used up.",

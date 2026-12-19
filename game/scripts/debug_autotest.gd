@@ -1144,6 +1144,7 @@ func _run_build() -> void:
 	await _test_8o()
 	await _test_8p()
 	await _test_8q()
+	await _test_8r()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3312,6 +3313,80 @@ func _test_8o() -> void:
 	await _shot("o4_pause_sign")
 	main.close_panels()
 	await _frames(3)
+
+
+## build-8r: Journal crop calendar, requests you can't meet, the hoe clearing dead plants.
+func _test_8r() -> void:
+	# Calendar tab.
+	main.open_journal()
+	await _frames(6)
+	var jp = main.hud.modal
+	var tab_ok: bool = jp != null and jp.get("buttons") != null and jp.buttons.has("tab_calendar")
+	if tab_ok:
+		jp.buttons["tab_calendar"].pressed.emit()
+		await _frames(10)
+		await _shot("r1_crop_calendar")
+		var cal = jp.calendar
+		_log("8r calendar: size=%s status carrot='%s' corn='%s' wheat='%s' pumpkin='%s'; last plant day carrot spring=%d turnip spring=%d wheat summer=%d wheat autumn=%d corn spring=%d" % [
+			cal.size, cal.status.get("carrot", "?"), cal.status.get("corn", "?"), cal.status.get("wheat", "?"), cal.status.get("pumpkin", "?"),
+			cal.last_plant_day("carrot", 0), cal.last_plant_day("turnip", 0), cal.last_plant_day("wheat", 1), cal.last_plant_day("wheat", 2), cal.last_plant_day("corn", 0)])
+	else:
+		_log("8r calendar: no tab (modal=%s)" % [jp])
+	main.close_panels()
+	await _frames(3)
+	# Requests: one that can't be met (corn out of season / not enough days), one that can.
+	if Game.has_village():
+		var ids: Array = Game.VILLAGERS.keys()
+		var keep := []
+		for id in ids:
+			keep.append(Game.villager(id).request.duplicate())
+		var bad := {"item": "corn", "n": 3, "reward": 250, "due": Game.day + 2}
+		var good := {"item": "turnip", "n": 2, "reward": 90, "due": Game.day + 5}
+		Game.villager(ids[0]).request = bad
+		Game.villager(ids[1]).request = good
+		var keep_corn := Game.count("corn")
+		Game.inventory.erase("corn")
+		_log("8r requests: corn in %d days possible=%s (season %s); turnip in 5 days possible=%s; crop_of(corn)='%s'" % [2, Game.request_possible(bad, main.plot), Game.season(), Game.request_possible(good, main.plot), Game.crop_of("corn")])
+		main.open_village()
+		await _frames(8)
+		var vp = main.hud.modal
+		var btxt := ""
+		if vp and vp.get("buttons") != null and vp.buttons.has("deliver:" + str(ids[0])):
+			btxt = vp.buttons["deliver:" + str(ids[0])].text
+		await _shot("r2_village_cant_make_it")
+		_log("8r village panel: %s's button '%s'" % [ids[0], btxt])
+		main.close_panels()
+		await _frames(3)
+		for k in ids.size():
+			Game.villager(ids[k]).request = keep[k]
+		if keep_corn > 0:
+			Game.inventory["corn"] = keep_corn
+	# Hoe: clearing dead plants costs energy; an upgraded hoe clears a row / square.
+	var plot = main.plot
+	var row: Array[Vector2i] = []
+	for t in plot.tiles:
+		if plot.tiles[t].tilled and plot.tiles[t].crop == "" and not plot.in_greenhouse(t) and plot.tiles[t].get("spr", 0) == 0 \
+				and plot.has_tile(t + Vector2i(1, 0)) and plot.tiles[t + Vector2i(1, 0)].tilled and plot.tiles[t + Vector2i(1, 0)].crop == "" \
+				and plot.has_tile(t + Vector2i(2, 0)) and plot.tiles[t + Vector2i(2, 0)].tilled and plot.tiles[t + Vector2i(2, 0)].crop == "":
+			row = [t, t + Vector2i(1, 0), t + Vector2i(2, 0)]
+			break
+	if row.size() == 3:
+		for t in row:
+			plot.tiles[t].crop = "withered"
+			plot.tiles[t].age = 1
+			plot._refresh(t)
+		var e0 := Game.energy
+		var lvl := Game.tool_level("hoe")
+		var done: String = plot.use_item(row[0], "hoe")
+		var e1 := Game.energy
+		main._copper_row(row[0], "hoe", done, Vector2i(1, 0))
+		var left := row.filter(func(t): return plot.tiles[t].crop == "withered").size()
+		_log("8r hoe clear: level=%d action='%s' energy %d -> %d (tool energy %d); dead left in the row after the upgraded swing=%d" % [lvl, done, e0, e1, Game.tool_energy("hoe"), left])
+		for t in row:
+			plot.tiles[t].crop = ""
+			plot._refresh(t)
+	else:
+		_log("8r hoe clear: skipped (no row of 3 free tiles)")
 
 
 ## build-8q: late-planting card, harvesting early, warnings that stay on screen.

@@ -2111,6 +2111,13 @@ func sleep(passed_out: bool) -> void:
 	var births: Array = Game.animal_births(_birth_rng)
 	Game.start_next_day(Game.PASS_OUT_ENERGY if passed_out else 1.0)
 	Game.clock_running = false
+	# build-8r: requests nobody can meet any more (not enough time to grow it) are dropped.
+	if Game.has_village():
+		for vid in Game.VILLAGERS:
+			var vr: Dictionary = Game.villager(vid).request
+			if not vr.is_empty() and not Game.request_possible(vr, plot):
+				Game.villager(vid).request = {}
+				Game.toast.emit("%s found %s somewhere else. No hard feelings!" % [Game.VILLAGERS[vid].name, Game.item_name(str(vr.item)).to_lower()], "heart")
 	var posted: Array = Game.village_morning(_birth_rng)
 	var new_season := Game.day_of_season() == 1
 	var morning: Dictionary = plot.morning_update(new_season)
@@ -3344,7 +3351,8 @@ func _row_dir(t: Vector2i) -> Vector2i:
 
 ## A copper hoe, can or sickle (build-8n) also works the next tiles in a line (same action, no extra energy).
 func _copper_row(t: Vector2i, item: String, done: String, d: Vector2i) -> void:
-	if not item in ["hoe", "can", "sickle"] or Game.tool_level(item) == 0 or not done in ["till", "water", "harvest"] or d == Vector2i.ZERO:
+	# build-8r: an upgraded hoe also clears dead plants in a row (copper) or a 3 × 3 square (iron).
+	if not item in ["hoe", "can", "sickle"] or Game.tool_level(item) == 0 or not done in ["till", "water", "harvest", "clear"] or d == Vector2i.ZERO:
 		return
 	# If there's nothing to work ahead (the edge of the field), work the other way instead.
 	var ahead := 0
