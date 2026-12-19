@@ -1507,7 +1507,17 @@ static func truck_stop() -> Node3D:
 
 ## The raised soil bed around a field: w x h build tiles, sitting on the grass.
 ## big: a big field (build 7j) gets a weathered grey fence, so it reads apart from a garden.
-static func field_bed(w: int, h: int, big := false) -> Node3D:
+## build-8y: a claw hammer for the farmer's hand (wooden handle, iron head), grip at the origin.
+static func hammer() -> Node3D:
+	var root := Node3D.new()
+	_box(root, Vector3(0.05, 0.42, 0.05), Vector3(0, 0.12, 0), mat("a0714a"))
+	_box(root, Vector3(0.2, 0.08, 0.08), Vector3(0.03, 0.33, 0), mat("5b6168", 0.4))
+	return root
+
+
+## fence: build-8y, which sides get a fence [back, front, left, right]; empty = the default
+## (a garden fenced all round with a gap at the front, a big field open for the tractor).
+static func field_bed(w: int, h: int, big := false, fence: Array = []) -> Node3D:
 	var root := Node3D.new()
 	root.name = "FieldBed"
 	# Untilled earth, a bit greyer and lighter than tilled soil so your work stands out.
@@ -1530,16 +1540,19 @@ static func field_bed(w: int, h: int, big := false) -> Node3D:
 		mi.position = Vector3(rng.randf_range(0.1, w - 0.1), 0.09, rng.randf_range(0.1, h - 0.1))
 		root.add_child(mi)
 	# A low split-rail fence all round, with an opening in the middle of the front.
-	plot_fence(root, Vector3(-0.06, 0, -0.06), w + 0.12, h + 0.12, true, "857560" if big else "9a6a42")
+	var sides: Array = fence if fence.size() == 4 else ([false, false, false, false] if big else [true, true, true, true])
+	if true in sides:
+		plot_fence(root, Vector3(-0.06, 0, -0.06), w + 0.12, h + 0.12, not big, "857560" if big else "9a6a42", sides)
 	return root
 
 
 ## A low wooden fence round a w x h plot (from corner c): posts about a tile apart, two rails.
 ## gap: leave an opening in the middle of the front (+z) side.
-static func plot_fence(parent: Node3D, c: Vector3, w: float, h: float, gap: bool, hex := "9a6a42") -> void:
+static func plot_fence(parent: Node3D, c: Vector3, w: float, h: float, gap: bool, hex := "9a6a42", on: Array = [true, true, true, true]) -> void:
 	var post_m := mat(hex)
 	var rail_m := mat(Color(hex).lightened(0.12).to_html(false))
 	var posts: Array[Transform3D] = []
+	var post_at := {}
 	var rails: Array[Transform3D] = []
 	var sides := [[c, Vector3(1, 0, 0), w], [c + Vector3(0, 0, h), Vector3(1, 0, 0), w], [c, Vector3(0, 0, 1), h], [c + Vector3(w, 0, 0), Vector3(0, 0, 1), h]]
 	for k in sides.size():
@@ -1549,10 +1562,15 @@ static func plot_fence(parent: Node3D, c: Vector3, w: float, h: float, gap: bool
 		var n := maxi(1, int(round(length)))
 		var seg := length / n
 		var mid := n / 2
+		if not on[k]:
+			continue
 		for i in n + 1:
-			if k >= 2 and (i == 0 or i == n):
-				continue # corners already have a post
-			posts.append(Transform3D(Basis(), start + dir * (i * seg) + Vector3(0, 0.21, 0)))
+			var pp := start + dir * (i * seg) + Vector3(0, 0.21, 0)
+			var pk := Vector2i(roundi(pp.x * 100), roundi(pp.z * 100))
+			if post_at.has(pk):
+				continue # corners shared by two sides
+			post_at[pk] = true
+			posts.append(Transform3D(Basis(), pp))
 		for i in n:
 			if gap and k == 1 and n >= 2 and i == mid:
 				continue

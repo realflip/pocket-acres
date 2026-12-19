@@ -686,7 +686,13 @@ func _update_forecast() -> void:
 			var star := _icon("heart", 16)
 			star.position = Vector2(22, -4)
 			ic.add_child(star)
-		var l := _label("Festival" if fest else ["Tmrw", "Day %d" % Game.day_of_season(Game.day + 2), "Day %d" % Game.day_of_season(Game.day + 3)][k], 13, Color("c0392b") if fest else BROWN, fest)
+		# build-8y: market day (rent a stall) shows in the forecast too.
+		var mkt := Game.is_market_day(Game.day + 1 + k)
+		if mkt and not fest:
+			var mi := _icon("market", 18)
+			mi.position = Vector2(20, -4)
+			ic.add_child(mi)
+		var l := _label("Festival" if fest else ("Market" if mkt else ["Tmrw", "Day %d" % Game.day_of_season(Game.day + 2), "Day %d" % Game.day_of_season(Game.day + 3)][k]), 13, Color("c0392b") if fest else (UiKit.GREEN_DARK if mkt else BROWN), fest or mkt)
 		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cell.add_child(l)
 		_forecast_row.add_child(cell)
@@ -897,7 +903,7 @@ func _build_chores(root: Control) -> void:
 	p.position = Vector2(28, 166)
 	p.custom_minimum_size = Vector2(360, 0)
 	root.add_child(p)
-	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning. Click a chore and the camera shows you where it's done.", "Finish all three for +%d coins" % Game.CHORE_REWARD])
+	attach_tip(p, func(): return ["Today's chores", "Small goals for the day. New ones every morning. Each pays when it's done; all three pay a bonus. Click a chore and the farmer heads off to do it.", ""])
 	chores_box = VBoxContainer.new()
 	chores_box.add_theme_constant_override("separation", 2)
 	p.add_child(chores_box)
@@ -948,7 +954,17 @@ func _update_chores() -> void:
 		l.custom_minimum_size.x = 240
 		row.add_child(l)
 		row.add_child(_label("%d/%d" % [c.progress, c.target], 18, Color("a0714a")))
+		# build-8y: what it pays, always shown.
+		var rw := _label("+%d" % Game.chore_reward(c), 16, Color("9b8a78") if done else UiKit.GREEN_DARK)
+		rw.custom_minimum_size.x = 44
+		rw.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(rw)
 		chores_box.add_child(row)
+	var bonus := HBoxContainer.new()
+	bonus.add_theme_constant_override("separation", 8)
+	bonus.add_child(_icon("coin", 22))
+	bonus.add_child(_label("All three: bonus +%d" % Game.CHORE_REWARD + ("  ✓" if Game.chores_rewarded else ""), 16, UiKit.GREEN_DARK if Game.chores_rewarded else Color("a0714a")))
+	chores_box.add_child(bonus)
 
 
 func _update_basket() -> void:

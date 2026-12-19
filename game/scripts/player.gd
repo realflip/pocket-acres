@@ -170,9 +170,16 @@ func _make_hand() -> void:
 
 
 ## Show the selected tool in the hand (or nothing). Seeds of any kind show the seed sack.
+var force_tool := "": # build-8y: "hammer" while building (set by main)
+	set(v):
+		if v != force_tool:
+			force_tool = v
+			_refresh_held()
 func _refresh_held() -> void:
 	var item := Game.selected_item()
 	var id := "seeds" if item.begins_with("seed_") else (item if HELD_MODELS.has(item) or item == "rod" else "")
+	if force_tool != "":
+		id = force_tool
 	if _hand == null or _hand_wait > 0:
 		id = ""
 	var lvl := int(Game.tools_up.get(id, 0))
@@ -186,7 +193,10 @@ func _refresh_held() -> void:
 	_held_level = lvl
 	if id == "":
 		return
-	_held = FarmPieces.fishing_rod() if id == "rod" else FarmPieces.art_model(HELD_MODELS[id]) # build-8l: the rod is built in code
+	if id == "hammer":
+		_held = FarmPieces.hammer()
+	else:
+		_held = FarmPieces.fishing_rod() if id == "rod" else FarmPieces.art_model(HELD_MODELS[id]) # build-8l: the rod is built in code
 	if _held == null:
 		held_id = ""
 		return

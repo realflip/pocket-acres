@@ -749,6 +749,11 @@ func _process(delta: float) -> void:
 		return
 	if Engine.get_process_frames() % 45 == 0:
 		_update_wear()
+	# build-8y: a hammer in hand while building or upgrading.
+	var want_hammer: bool = _hammering or (build != null and build.active)
+	if player and want_hammer != _hammer_shown:
+		_hammer_shown = want_hammer
+		player.force_tool = "hammer" if want_hammer else ""
 	_check_piles(delta)
 	if build and build.active:
 		cursor.visible = false
@@ -1569,10 +1574,10 @@ func _thing_at(p: Vector3) -> Dictionary:
 		var dk: String = world.tile_key(Game.world_tile(p))
 		if str(Game.layout.get("decor", {}).get(dk, {}).get("kind", "")) == "bench":
 			return {"kind": "bench", "id": dk}
-		# The house itself (not its doorstep, which means "go to bed").
+		# build-8y: the house, door included: one window with everything (Go inside first).
 		var hs: Dictionary = Game.layout.get("house", {})
-		if Game.is_blank() and not hs.is_empty() and Game.world_tile(p) in world.house_tiles(hs) \
-				and _flat(p - house_door) >= DOOR_CLICK_RANGE:
+		if Game.is_blank() and not hs.is_empty() and (Game.world_tile(p) in world.house_tiles(hs) \
+				or _flat(p - house_door) < DOOR_CLICK_RANGE):
 			return {"kind": "house", "id": ""}
 	return {}
 
@@ -3521,6 +3526,9 @@ func open_house() -> void:
 	p.cook_requested.connect(func():
 		close_panels()
 		open_kitchen())
+	p.inside_requested.connect(func():
+		close_panels()
+		enter_house())
 	hud.open_modal(p)
 	player.input_enabled = false
 
@@ -3597,13 +3605,18 @@ func open_shed() -> void:
 
 
 ## A bit of hammering by a building (the farmer can't move meanwhile).
+var _hammering := false
+var _hammer_shown := false
 func _hammer_at(c: Vector3, times: int) -> void:
+	_hammering = true
+	player.force_tool = "hammer"
 	player.input_enabled = false
 	for k in times:
 		player.do_action(c, "hammer")
 		Sfx.play("till", -2.0, 0.3)
 		Vfx.dust(self, c + Vector3(randf_range(-0.5, 0.5), 0.4, randf_range(-0.5, 0.5)), 8, Color("c49a66"))
 		await get_tree().create_timer(0.45).timeout
+	_hammering = false
 	player.input_enabled = true
 
 

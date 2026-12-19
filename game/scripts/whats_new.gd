@@ -4,6 +4,13 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8y beta": [
+		"Chores pay one by one: each shows its reward in the chores card, and doing all three adds a bonus. Targets are a bit bigger now.",
+		"Your silo fills the hay feeders back up every night after the animals eat, so they're full in the morning while there's hay.",
+		"Big fields have no fence now, so the tractor can drive in. Build → Fields → Field fence: click near a side to fence just that side.",
+		"Click anywhere on your house (door too) for one window: Go inside, upgrade, rest, bed, kitchen.",
+		"Market day shows in the Next 3 days forecast. Your farmer holds a hammer while building.",
+	],
 	"v0.8x beta": [
 		"Front yard: the two rows of tiles in front of your house are kept for its yard, with a stone path, flower beds, bushes and two little trees. From the cottage on, a white picket fence goes round it. (A house that already has something built there shows no yard until you move it or clear the spot.)",
 	],

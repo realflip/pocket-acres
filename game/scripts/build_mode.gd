@@ -17,6 +17,7 @@ var TOOLS: Array = [
 	["upgrade", "upgrade", "Upgrade", "Click your house, shed, coop, barn or stable to open its window: Upgrade is the first button there."],
 	["field", "carrot", "Garden", "Drag on open ground to draw a vegetable garden (2×2 to %d tiles; up to %d gardens): turnips, carrots, potatoes, tomatoes, pumpkins, melons. Hand work only. Drag a corner to resize one, or its middle to move it (crops come along). Bulldoze: click a field to take it up." % [FIELD_MAX, FIELDS_MAX]],
 	["bigfield", "wheat", "Big field", "Drag out a big field for wheat, corn, rice and other field crops (%d to %d tiles, each side at least %d; up to %d). The tractor plants and harvests it; by hand it's slow and tiring. Buying land with its crop gives you one too. Drag a corner to resize, the middle to move." % [Game.BIG_FIELD_MIN, Game.BIG_FIELD_MAX, Game.BIG_FIELD_SIDE, Game.BIG_FIELDS_MAX]],
+	["fieldfence", "pen", "Field fence", "Click near a side of a big field to put a fence along it, or take it away again (free). Big fields start open so the tractor can drive in: fence only the sides you want."],
 	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). Click a tile along its fence to put the gate there (R: next side). Bulldoze: take up an empty pen." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
 	["coop", "coop", "Coop", "Chicken coop blueprint (needs a pen): place it inside the pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
 	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk, hay, lumber and stone in it (building sites use the lumber and stone in it for you). R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
@@ -49,7 +50,7 @@ var TOOLS: Array = [
 const GROUPS := [
 	["house", "Cabin", "cabin", ["house"]],
 	["roads", "Roads", "road", ["road", "path", "erase"]],
-	["field", "Field", "field", ["field", "bigfield"]],
+	["field", "Field", "field", ["field", "bigfield", "fieldfence"]],
 	["pen", "Pen", "pen", ["pen"]],
 	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "greenhouse", "stable", "well"]],
 	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
@@ -776,6 +777,8 @@ func _press(t: Vector2i) -> void:
 			_move_press(t)
 		"upgrade":
 			_upgrade_press(t)
+		"fieldfence":
+			_fence_press(t)
 		"field", "bigfield", "pen":
 			var cn := _corner_near()
 			_drag_corner = cn.y
@@ -2411,6 +2414,30 @@ func _pay(c: Dictionary) -> void:
 		Game.add_coins(-int(c.coins))
 	if not (c.get("items", {}) as Dictionary).is_empty():
 		Game.spend_cost(c.items)
+
+
+## build-8y: Field fence tool: toggle the fence on the big-field side nearest the click.
+func _fence_press(t: Vector2i) -> void:
+	var k: int = world.field_index_at(t)
+	if k < 0 or Game.field_kind(Game.fields()[k]) != "big":
+		_say("Click near a side of a big field.")
+		Sfx.play("error", -6.0)
+		return
+	var f: Dictionary = Game.fields()[k]
+	var d := [t.y - int(f.z), int(f.z) + int(f.h) - 1 - t.y, t.x - int(f.x), int(f.x) + int(f.w) - 1 - t.x]
+	var side := 0
+	for i in 4:
+		if d[i] < d[side]:
+			side = i
+	var fence: Array = (f.get("fence", []) as Array).duplicate()
+	if fence.size() != 4:
+		fence = [false, false, false, false]
+	fence[side] = not fence[side]
+	f["fence"] = fence
+	world.refresh_field()
+	main.layout_changed()
+	Sfx.play("till", -4.0)
+	_say("%s fence %s." % [["Back", "Front", "Left", "Right"][side], "up" if fence[side] else "taken down"])
 
 
 ## Upgrade tool: open the building's own window (Upgrade is its first button).

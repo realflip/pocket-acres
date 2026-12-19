@@ -1152,6 +1152,7 @@ func _run_build() -> void:
 	await _test_8v()
 	await _test_8w()
 	await _test_8x()
+	await _test_8y()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3359,6 +3360,68 @@ func _test_8x() -> void:
 	Game.inventory["lumber"] = l0
 	main._dbg_weather("sunny")
 	await _frames(3)
+
+
+## build-8y: chore rewards, silo refill, field fences, one house window, hammer.
+func _test_8y() -> void:
+	# Chores: each pays on its own, then the bonus.
+	var saved_ch: Array = Game.chores.duplicate(true)
+	var saved_rw := Game.chores_rewarded
+	var c0 := Game.coins
+	Game.chores = [{"kind": "till", "target": 2, "progress": 0}, {"kind": "water", "target": 1, "progress": 0}]
+	Game.chores_rewarded = false
+	Game.chore_event("till", 2)
+	var after_one := Game.coins - c0
+	Game.chore_event("water", 1)
+	_log("8y chores: first +%d (expect %d), both +%d (expect %d), bonus paid=%s" % [after_one, Game.chore_reward(Game.chores[0]), Game.coins - c0, Game.chore_reward(Game.chores[0]) + Game.chore_reward(Game.chores[1]) + Game.CHORE_REWARD, Game.chores_rewarded])
+	await _frames(4)
+	await _shot("y_chores")
+	Game.chores = saved_ch
+	Game.chores_rewarded = saved_rw
+	Game.coins = c0
+	# Hammer.
+	main.player.force_tool = "hammer"
+	await _frames(3)
+	_log("8y hammer: held=%s" % main.player.held_id)
+	main.player.force_tool = ""
+	await _frames(2)
+	# House: one window, with Go inside.
+	if Game.is_blank() and not Game.layout.get("house", {}).is_empty():
+		var th: Dictionary = main._thing_at(main.house_door)
+		_log("8y house click at door -> %s" % th.get("kind", "-"))
+		main.open_house()
+		await _frames(4)
+		_log("8y house window open=%s" % main.hud.is_modal_open())
+		await _shot("y_house_window")
+		main.close_panels()
+		await _frames(2)
+	# Big field fences.
+	var fl: Array = Game.fields()
+	for f in fl:
+		if Game.field_kind(f) == "big":
+			f["fence"] = [false, true, false, true]
+			main.world.refresh_field()
+			await _frames(4)
+			_focus(main.world.field_origin(f) + Vector3(f.w * 0.5, 0, f.h * 0.5), 9.0)
+			await _frames(20)
+			await _shot("y_bigfield_two_fences")
+			f.erase("fence")
+			main.world.refresh_field()
+			break
+	# A sample big-field bed with only two sides fenced, next to the farmer.
+	var bed := FarmPieces.field_bed(6, 4, true, [false, true, false, true])
+	main.world.add_child(bed)
+	bed.position = main.player.global_position + Vector3(1.5, 0, -2)
+	_focus(bed.position + Vector3(3, 0, 2), 8.0)
+	main.player.force_tool = "hammer"
+	await _frames(20)
+	_log("8y hammer: held=%s" % main.player.held_id)
+	await _shot("y_fence_sides_and_hammer")
+	main.player.force_tool = ""
+	bed.queue_free()
+	# Market day in the forecast.
+	var dm := Game.days_to_market()
+	_log("8y market in %d days (forecast shows it when 1-3)" % dm)
 
 
 ## build-8w: weather clothes on the farmer.

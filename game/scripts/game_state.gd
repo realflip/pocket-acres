@@ -451,19 +451,28 @@ const FARMHOUSE_ENERGY := 20
 const BARROW_TRAY := {"name": "Bigger wheelbarrow tray", "cap": 60, "price": 600, "desc": "A deeper steel tray: carry 60"}
 
 const CHORE_POOL := {
-	"till": {"text": "Till %d tiles", "icon": "hoe", "n": [4, 8]},
-	"plant": {"text": "Plant %d seeds", "icon": "seed_turnip", "n": [4, 8]},
-	"water": {"text": "Water %d crops", "icon": "can", "n": [4, 10]},
-	"harvest": {"text": "Harvest %d crops", "icon": "turnip", "n": [3, 8]},
-	"load": {"text": "Load %d items in the truck", "icon": "truck", "n": [4, 10]},
+	"till": {"text": "Till %d tiles", "icon": "hoe", "n": [8, 16]},
+	"plant": {"text": "Plant %d seeds", "icon": "seed_turnip", "n": [8, 16]},
+	"water": {"text": "Water %d crops", "icon": "can", "n": [10, 20]},
+	"harvest": {"text": "Harvest %d crops", "icon": "turnip", "n": [6, 14]},
+	"load": {"text": "Load %d items in the truck", "icon": "truck", "n": [10, 24]},
 	"market": {"text": "Visit the market", "icon": "market", "n": [1, 1]},
 	"feed": {"text": "Fill the hay feeder", "icon": "feeder", "n": [1, 1]},
 	"water_trough": {"text": "Refill the water trough", "icon": "water", "n": [1, 1]},
-	"eggs": {"text": "Collect %d eggs", "icon": "egg", "n": [2, 4]},
+	"eggs": {"text": "Collect %d eggs", "icon": "egg", "n": [3, 6]},
 	"milk": {"text": "Milk a cow", "icon": "milk", "n": [1, 1]},
-	"pet": {"text": "Pet %d animals", "icon": "heart", "n": [2, 4]},
+	"pet": {"text": "Pet %d animals", "icon": "heart", "n": [3, 6]},
 }
-const CHORE_REWARD := 50
+## build-8y (Marlon): every chore pays when it's done (shown on the card), and all three
+## together pay a bonus. Day 1 stays easy (the lowest targets).
+const CHORE_REWARD := 150 # the bonus for all three
+
+
+func chore_reward(c: Dictionary) -> int:
+	var r: Array = CHORE_POOL[c.kind].n
+	if int(r[1]) <= 1:
+		return 40
+	return 20 + int(c.target) * 4
 
 var day := 1
 var minutes := DAY_START
@@ -576,7 +585,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8x beta"
+const VERSION := "v0.8y beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -1143,6 +1152,16 @@ func animals_overnight() -> Dictionary:
 				report.hungry += 1
 			a.hearts = maxi(0, a.hearts - 2)
 		a.petted = false
+	# build-8y (Marlon): after they've eaten, the silo fills every feeder up again, so the
+	# feeders are full each morning while there's hay in the silo.
+	if not done_piece("silo").is_empty() and silo_hay > 0:
+		for k in pen_keys():
+			var st2 := pen(k)
+			var take2 := mini(herd(k).size() - int(st2.hay), silo_hay)
+			if take2 > 0:
+				st2.hay = int(st2.hay) + take2
+				silo_hay -= take2
+				report.silo += take2
 	return report
 
 
@@ -2847,13 +2866,17 @@ func chore_event(kind: String, n: int = 1) -> void:
 		if c.kind == kind and c.progress < c.target:
 			c.progress = mini(c.target, c.progress + n)
 			changed = true
+			if c.progress >= c.target and not c.get("paid", false):
+				c["paid"] = true
+				add_coins(chore_reward(c))
+				toast.emit("Chore done: %s  +%d" % [chore_text(c), chore_reward(c)], "coin")
 	if not changed:
 		return
 	chores_changed.emit()
 	if not chores_rewarded and chores.all(func(c): return c.progress >= c.target):
 		chores_rewarded = true
 		add_coins(CHORE_REWARD)
-		toast.emit("All chores done! +%d" % CHORE_REWARD, "coin")
+		toast.emit("All three chores done! Bonus +%d" % CHORE_REWARD, "coin")
 
 
 # ---------- save / load ----------
@@ -3099,7 +3122,7 @@ func load_game() -> Dictionary:
 	selected_slot = clampi(int(data.get("selected_slot", 0)), -1, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
-		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress)})
+		chores.append({"kind": c.kind, "target": int(c.target), "progress": int(c.progress), "paid": bool(c.get("paid", int(c.progress) >= int(c.target)))})
 	chores_rewarded = bool(data.get("chores_rewarded", false))
 	farm_mode = str(data.get("farm_mode", "starter"))
 	layout = _clean_layout(data.get("layout", {}))
@@ -3464,6 +3487,8 @@ static func _clean_layout(d) -> Dictionary:
 	for f in fl:
 		out.fields.append({"x": int(f.x), "z": int(f.z), "w": int(f.w), "h": int(f.h),
 			"kind": "big" if str(f.get("kind", "garden")) == "big" else "garden"})
+		if (f.get("fence", []) as Array).size() == 4:
+			out.fields[-1]["fence"] = (f.fence as Array).map(func(x): return bool(x))
 	# Pens: a list with ids (older saves had one "pen").
 	var pl: Array = d.get("pens", [])
 	if pl.is_empty() and not (d.get("pen", {}) as Dictionary).is_empty():

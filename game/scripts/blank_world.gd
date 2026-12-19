@@ -812,7 +812,7 @@ func refresh_field() -> void:
 	field_node.name = "Fields"
 	add_child(field_node)
 	for f in Game.fields():
-		var bed := FarmPieces.field_bed(f.w, f.h, Game.field_kind(f) == "big")
+		var bed := FarmPieces.field_bed(f.w, f.h, Game.field_kind(f) == "big", f.get("fence", []))
 		bed.position = field_origin(f) - Vector3(0, 0.1, 0)
 		field_node.add_child(bed)
 	queue_decor()

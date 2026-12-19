@@ -6,6 +6,7 @@ signal sleep_requested
 signal rest_requested
 signal work_requested
 signal cook_requested
+signal inside_requested # build-8y: one window for the whole cabin
 signal closed
 
 var buttons := {} # for autotest: "sleep", "rest", "upgrade" (= "work"), "kitchen", "close"
@@ -63,6 +64,10 @@ func _ready() -> void:
 	foot.add_child(work_btn)
 	buttons["work"] = work_btn
 	buttons["upgrade"] = work_btn
+	var inside := UiKit.button("Go inside", "green", 22, "home")
+	inside.pressed.connect(func(): inside_requested.emit())
+	foot.add_child(inside)
+	buttons["inside"] = inside
 	var rest := UiKit.button("Rest", "tan", 22, "bench")
 	rest.disabled = rest_why != ""
 	rest.pressed.connect(func(): rest_requested.emit())
