@@ -21,6 +21,8 @@ var miniature := true
 ## Graphics: "auto" (full effects on PC, light on phones), "high" or "low".
 const GRAPHICS := ["auto", "high", "low"]
 var graphics := "auto"
+## build-8l: the last version whose "What's new" card was shown.
+var seen_version := ""
 
 
 ## Full lighting effects (ambient occlusion, bounce light, soft shadows, haze)? They need the
@@ -59,6 +61,7 @@ func _load() -> void:
 	crop_bars = bool(c.get_value("game", "crop_bars", crop_bars))
 	miniature = bool(c.get_value("display", "miniature", miniature))
 	graphics = str(c.get_value("display", "graphics", graphics))
+	seen_version = str(c.get_value("game", "seen_version", seen_version))
 	if not graphics in GRAPHICS:
 		graphics = "auto"
 
@@ -75,6 +78,7 @@ func save() -> void:
 	c.set_value("game", "crop_bars", crop_bars)
 	c.set_value("display", "miniature", miniature)
 	c.set_value("display", "graphics", graphics)
+	c.set_value("game", "seen_version", seen_version)
 	c.save(PATH)
 
 

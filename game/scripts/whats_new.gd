@@ -1,0 +1,34 @@
+class_name WhatsNew
+## build-8l: the "What's new" card. Shown once on the title screen the first time a new version
+## runs (Settings.seen_version). Add an entry at the top for every build testers get:
+## plain words, what a player would notice.
+
+const NOTES := {
+	"v0.8l beta": [
+		"Fishing! Buy a rod at the hardware store, cast into the lane pond or your duck pond, wait for the bobber to dip, then keep the fish in the green bar to land it. Different fish by season, time of day and weather, and a few rare ones.",
+		"Plant trees: saplings from the hardware store grow over a few days into trees you can chop for lumber.",
+		"Foraging: wild finds pop up around the edges of your land each morning (berries, mushrooms, flowers...), different every season.",
+		"Oats and barley now work as animal feed in the hay feeder.",
+		"This card: it shows what changed each time you get a new version.",
+	],
+	"v0.8k beta": [
+		"Harvesting needs the sickle.",
+		"Named saves: Load game on the title screen, Save as in the pause menu. New game never overwrites a farm.",
+		"Name your farm: it's painted on the gate sign, the lane signpost and your truck doors (Rename in the pause menu).",
+		"A pet house for your dog or cat (Build mode, Decor).",
+		"Every garden crop looks different while it grows. One field bubble per crop, and bubbles fit their text.",
+		"What you can't carry when clearing land drops in a pile to pick up later. Planting costs a little energy.",
+	],
+}
+
+
+## The notes to show now ([] if this version's card was already seen, or there are none).
+static func pending() -> Array:
+	if Settings.seen_version == Game.VERSION:
+		return []
+	return NOTES.get(Game.VERSION, [])
+
+
+static func mark_seen() -> void:
+	Settings.seen_version = Game.VERSION
+	Settings.save()

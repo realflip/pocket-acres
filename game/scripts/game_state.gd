@@ -65,6 +65,25 @@ const WEATHER_ODDS := {"spring": 0.25, "summer": 0.15, "autumn": 0.25, "winter":
 const WEATHER_NAMES := {"sunny": "Sunny", "cloudy": "Cloudy", "rain": "Rain", "storm": "Storm", "snow": "Snow"}
 
 const ITEMS := {
+	# build-8l: fishing, foraging, planting trees.
+	"rod": {"name": "Fishing rod", "desc": "Pick it, then click the lane pond or your duck pond to cast. When the bobber dips, click to hook; then hold to keep the fish in the green bar."},
+	"sapling": {"name": "Sapling", "buy": 60, "desc": "Plant it on open ground (pick it, click a spot). It grows into a tree in 6 days (not in winter); chop it for lumber."},
+	"sunfish": {"name": "Sunfish", "sell": 30, "desc": "A little pond fish, out spring to autumn."},
+	"perch": {"name": "Perch", "sell": 45, "desc": "Bites by day in the lane pond, even in winter."},
+	"carp": {"name": "Carp", "sell": 40, "desc": "A slow, steady pond fish."},
+	"bass": {"name": "Bass", "sell": 80, "desc": "Summer and autumn, mornings and evenings."},
+	"trout": {"name": "Trout", "sell": 95, "desc": "Quick and darting: spring and autumn mornings."},
+	"catfish": {"name": "Catfish", "sell": 110, "desc": "A heavy summer fish: evenings, nights and rainy days."},
+	"pike": {"name": "Pike", "sell": 140, "desc": "A cold-water hunter: autumn and winter, fast and strong."},
+	"golden_carp": {"name": "Golden carp", "sell": 400, "desc": "Rare! Only bites in the rain."},
+	"morel": {"name": "Morel", "sell": 50, "desc": "A spring mushroom found at the edge of your land."},
+	"dandelion": {"name": "Dandelion", "sell": 15, "desc": "Spring greens, found on your land."},
+	"blackberry": {"name": "Blackberries", "sell": 30, "desc": "Wild summer berries."},
+	"wildflower": {"name": "Wildflowers", "sell": 20, "desc": "A summer bunch."},
+	"chanterelle": {"name": "Chanterelle", "sell": 60, "desc": "A golden autumn mushroom."},
+	"hazelnut": {"name": "Hazelnuts", "sell": 35, "desc": "Autumn nuts."},
+	"holly": {"name": "Holly", "sell": 30, "desc": "Winter greenery with red berries."},
+	"pinecone": {"name": "Pinecone", "sell": 10, "desc": "A winter find."},
 	"hoe": {"name": "Hoe", "energy": 2, "desc": "Breaks up soil so you can plant seeds in it."},
 	"can": {"name": "Watering Can", "energy": 1, "desc": "Water crops every day. Watered crops grow overnight."},
 	"sickle": {"name": "Sickle", "energy": 0, "desc": "Harvests ripe crops. (To dig up plants you don't want, use the shovel.)"},
@@ -96,8 +115,8 @@ const ITEMS := {
 	"tomato": {"name": "Tomato", "sell": 35},
 	"melon": {"name": "Melon", "sell": 250, "desc": "A summer treat. Heavy: harvest and carry it with the wheelbarrow."},
 	"rice": {"name": "Rice", "sell": 55, "desc": "A big-field crop for summer and autumn."},
-	"barley": {"name": "Barley", "sell": 30, "desc": "A quick big-field grain for spring and summer."},
-	"oats": {"name": "Oats", "sell": 24, "desc": "The quickest big-field grain: spring and autumn."},
+	"barley": {"name": "Barley", "sell": 30, "desc": "A quick big-field grain for spring and summer. Animals eat it too (the hay feeder)."},
+	"oats": {"name": "Oats", "sell": 24, "desc": "The quickest big-field grain: spring and autumn. Animals love it (the hay feeder)."},
 	"soybeans": {"name": "Soybeans", "sell": 35, "desc": "A big-field crop that grows back after picking (summer, autumn)."},
 	"sunflower": {"name": "Sunflower", "sell": 80, "desc": "Tall summer flowers for a big field. Worth the wait."},
 	"canola": {"name": "Canola", "sell": 60, "desc": "Bright yellow spring flowers for a big field, sold for their oil seed."},
@@ -126,7 +145,7 @@ const ITEMS := {
 	"glass": {"name": "Glass", "buy": 40, "desc": "Panes for the greenhouse. Sold at the hardware store."},
 	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
 	"stone": {"name": "Stone", "buy": 15, "desc": "Building material. Break rocks with the pickaxe for it, or buy it at the hardware store."},
-	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Wheat works too."},
+	"hay": {"name": "Hay", "buy": 5, "desc": "Animal feed for the hay feeder: one per animal per day. Heavy, so it needs the wheelbarrow. Oats, barley and wheat work too."},
 }
 
 ## days = watered days to ripen. regrow = days to ripen again after harvest (0 = replant).
@@ -208,8 +227,33 @@ const CLEARING := {
 	"rock": {"tool": "pickaxe", "hits": 3, "gives": {"stone": 3}, "verb": "Break", "name": "rock"},
 	"well": {"tool": "pickaxe", "hits": 5, "gives": {"stone": 4}, "verb": "Break up", "name": "old well"},
 	"weed": {"tool": "scythe", "hits": 1, "gives": {}, "verb": "Cut", "name": "weeds"},
+	# build-8l: a tree you planted, still growing (dig it up to get the sapling back), and wild finds
+	# (picked by hand: no tool).
+	"young_tree": {"tool": "shovel", "hits": 1, "gives": {"sapling": 1}, "verb": "Dig up", "name": "young tree"},
+	"forage": {"tool": "", "hits": 1, "gives": {}, "verb": "Pick", "name": "wild find"},
 }
 const WEEDS_MAX := 20
+## build-8l: fish. where = lane (the pond by the dock) and/or pond (your duck ponds); hours =
+## [from, to) on the 24 h clock (to < from wraps past midnight); weather "" = any, "wet" = rain or
+## storm only. speed/dart = how it moves in the catch meter (0..1); weight = how often it bites.
+const FISH := {
+	"sunfish": {"seasons": ["spring", "summer", "autumn"], "where": ["lane", "pond"], "hours": [6, 21], "weather": "", "speed": 0.3, "dart": 0.15, "weight": 10},
+	"carp": {"seasons": ["spring", "summer", "autumn", "winter"], "where": ["pond", "lane"], "hours": [6, 24], "weather": "", "speed": 0.35, "dart": 0.1, "weight": 7},
+	"perch": {"seasons": ["spring", "autumn", "winter"], "where": ["lane"], "hours": [7, 19], "weather": "", "speed": 0.45, "dart": 0.25, "weight": 8},
+	"bass": {"seasons": ["summer", "autumn"], "where": ["lane"], "hours": [6, 11], "weather": "", "speed": 0.6, "dart": 0.35, "weight": 5, "hours2": [17, 22]},
+	"trout": {"seasons": ["spring", "autumn"], "where": ["lane"], "hours": [6, 12], "weather": "", "speed": 0.75, "dart": 0.6, "weight": 4},
+	"catfish": {"seasons": ["summer"], "where": ["lane", "pond"], "hours": [18, 3], "weather": "", "speed": 0.5, "dart": 0.2, "weight": 5, "wet_any_time": true},
+	"pike": {"seasons": ["autumn", "winter"], "where": ["lane"], "hours": [8, 18], "weather": "", "speed": 0.85, "dart": 0.5, "weight": 3},
+	"golden_carp": {"seasons": ["spring", "summer", "autumn", "winter"], "where": ["lane", "pond"], "hours": [6, 22], "weather": "wet", "speed": 0.9, "dart": 0.7, "weight": 1},
+}
+const ROD_PRICE := 250
+const CAST_ENERGY := 2
+## Foraging: wild finds by season (a few appear each morning around your land; gone the next day).
+const FORAGE := {"spring": ["morel", "dandelion"], "summer": ["blackberry", "wildflower"], "autumn": ["chanterelle", "hazelnut"], "winter": ["holly", "pinecone"]}
+const FORAGE_ITEMS := ["morel", "dandelion", "blackberry", "wildflower", "chanterelle", "hazelnut", "holly", "pinecone"]
+const FORAGE_MAX := 4
+## Planted trees: a sapling grows into a full tree in this many days (it waits out winter).
+const TREE_GROW_DAYS := 6
 ## Tool upgrades from the hardware store, in order. Copper also works the next 2 tiles in a line
 ## ahead of you; iron works the whole 3 x 3 square around the tile. Extra tiles cost no energy,
 ## and an iron hoe swing costs 1 energy instead of 2.
@@ -235,7 +279,7 @@ const EXTRA_FIELD_SEEDS := ["seed_rice", "seed_barley", "seed_oats", "seed_soy",
 const FIELD_ITEMS := ["rice", "barley", "oats", "soybeans", "sunflower", "canola"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola", "egg", "milk",
 	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg", "fibre"]
-const FEED := ["hay", "wheat"] # what the hay feeder accepts, in order of preference
+const FEED := ["hay", "oats", "barley", "wheat"] # what the hay feeder accepts, in order of preference (build-8l: oats and barley)
 const HEAVY := ["pumpkin", "melon", "hay"] # by hand: one at a time (and walking tires you faster)
 const HAND_HEAVY := 1 # heavy things you can carry by hand at once
 const HEAVY_WALK := 5.0 # by hand, every this many units walked with a heavy thing costs 1 energy
@@ -466,6 +510,8 @@ var season_days := DAYS_PER_SEASON
 var tools_up := {} # tool -> upgrade level (1 = copper, 2 = iron)
 var barrow_tray := false
 var big_bed := false
+var has_rod := false # build-8l
+var fish_caught := {} # build-8l: fish id -> how many you've caught (journal later)
 var can_water := 20
 var kitchen := false
 ## Shipping log: everything you've sold at the market, what it earned, milestones reached.
@@ -495,7 +541,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8k beta"
+const VERSION := "v0.8l beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 var next_farm_name := "" # typed on the title screen for the next new game
@@ -711,7 +757,7 @@ func animal_births(rng: RandomNumberGenerator) -> Array:
 	return births
 
 
-## Fill a pen's hay feeder from what you're carrying (hay first, then wheat). Returns units added.
+## Fill a pen's hay feeder from what you're carrying (hay first, then oats, barley, wheat). Returns units added.
 func fill_feeder(key := "") -> int:
 	if key == "":
 		key = pen_keys()[0] if not pen_keys().is_empty() else "0"
@@ -1266,6 +1312,56 @@ func take_pile(id: String) -> Dictionary:
 	if not got.is_empty():
 		piles_changed.emit()
 	return got
+
+
+# ---------- build-8l: fishing ----------
+func buy_rod() -> bool:
+	if has_rod or coins < ROD_PRICE:
+		return false
+	add_coins(-ROD_PRICE)
+	has_rod = true
+	hotbar_changed.emit(selected_slot)
+	return true
+
+
+func _fish_hour_ok(f: Dictionary, h: float, key := "hours") -> bool:
+	if not f.has(key):
+		return false
+	var a := float(f[key][0])
+	var b := float(f[key][1])
+	return (h >= a and h < b) if a < b else (h >= a or h < b)
+
+
+## Which fish could bite here and now: [[id, weight], ...].
+func fish_here(where: String) -> Array:
+	var out: Array = []
+	var h := hour()
+	for id in FISH:
+		var f: Dictionary = FISH[id]
+		if not season() in f.seasons or not where in f.where:
+			continue
+		if f.weather == "wet" and not is_wet():
+			continue
+		var t_ok: bool = _fish_hour_ok(f, h) or _fish_hour_ok(f, h, "hours2") or (f.get("wet_any_time", false) and is_wet())
+		if t_ok:
+			out.append([id, int(f.weight)])
+	return out
+
+
+## Pick a fish for a bite (weighted). "" when nothing bites here now.
+func roll_fish(where: String, rng: RandomNumberGenerator) -> String:
+	var opts := fish_here(where)
+	var total := 0
+	for o in opts:
+		total += int(o[1])
+	if total <= 0:
+		return ""
+	var r := rng.randi_range(1, total)
+	for o in opts:
+		r -= int(o[1])
+		if r <= 0:
+			return str(o[0])
+	return str(opts[-1][0])
 
 
 func use_energy(amount: int) -> bool:
@@ -2021,7 +2117,8 @@ func market_open_reason() -> String:
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
 	return TOOLS + hotbar_seed_slots() + PLACEABLES.filter(func(id): return count(id) > 0) \
-		+ MEALS.keys().filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else ["shovel"])
+		+ MEALS.keys().filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else ["shovel"]) \
+		+ (["rod"] if has_rod else []) + (["sapling"] if count("sapling") > 0 and is_blank() else [])
 
 
 func buy_kitchen() -> bool:
@@ -2258,7 +2355,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
-		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -2467,6 +2564,8 @@ func load_game() -> Dictionary:
 	tools_up = _int_dict(data.get("tools_up", {}))
 	barrow_tray = bool(data.get("barrow_tray", false))
 	big_bed = bool(data.get("big_bed", false))
+	has_rod = bool(data.get("has_rod", false))
+	fish_caught = _int_dict(data.get("fish_caught", {}))
 	can_water = int(data.get("can_water", can_capacity()))
 	kitchen = bool(data.get("kitchen", false))
 	shipped = _int_dict(data.get("shipped", {}))
@@ -2549,6 +2648,8 @@ func reset_all(mode: String = "starter") -> void:
 	tools_up = {}
 	barrow_tray = false
 	big_bed = false
+	has_rod = false
+	fish_caught = {}
 	can_water = CAN_CAP[0]
 	kitchen = false
 	shipped = {}
@@ -2752,7 +2853,10 @@ static func _clean_layout(d) -> Dictionary:
 			clean[f] = int(src[f]) if f != "rot" else float(src[f])
 		out[k] = clean
 	for p in d.get("props", []):
-		out.props.append({"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "v": int(p.get("v", 0))})
+		var cp := {"id": int(p.id), "kind": str(p.kind), "x": int(p.x), "z": int(p.z), "v": int(p.get("v", 0))}
+		if p.has("age"): # build-8l: a planted tree's days grown
+			cp["age"] = int(p.age)
+		out.props.append(cp)
 	for p in d.get("pieces", []):
 		if PIECES.has(str(p.kind)):
 			# Older saves: buildings placed before blueprints existed are finished.

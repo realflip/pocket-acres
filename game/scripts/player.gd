@@ -63,6 +63,13 @@ const CHIBI_TOOL_SCALE := 1.2
 var _hand: Node3D = null # marker at the right hand; follows the chibi's arm or the classic's wrist bone
 var _hand_wait := 0 # frames until the classic farmer is posed and the marker can be placed
 var _held: Node3D = null
+## build-8l: where the fishing line leaves the rod (world), or INF when the rod isn't in hand.
+func rod_tip() -> Vector3:
+	if held_id != "rod" or _held == null or not _held.is_visible_in_tree():
+		return Vector3.INF
+	return _held.to_global(Vector3(0, 0, FarmPieces.ROD_LEN))
+
+
 ## What's in the farmer's hand: a HELD_MODELS key, or "" (nothing, or something not shown).
 var held_id := ""
 var _held_level := 0
@@ -165,7 +172,7 @@ func _make_hand() -> void:
 ## Show the selected tool in the hand (or nothing). Seeds of any kind show the seed sack.
 func _refresh_held() -> void:
 	var item := Game.selected_item()
-	var id := "seeds" if item.begins_with("seed_") else (item if HELD_MODELS.has(item) else "")
+	var id := "seeds" if item.begins_with("seed_") else (item if HELD_MODELS.has(item) or item == "rod" else "")
 	if _hand == null or _hand_wait > 0:
 		id = ""
 	var lvl := int(Game.tools_up.get(id, 0))
@@ -179,7 +186,7 @@ func _refresh_held() -> void:
 	_held_level = lvl
 	if id == "":
 		return
-	_held = FarmPieces.art_model(HELD_MODELS[id])
+	_held = FarmPieces.fishing_rod() if id == "rod" else FarmPieces.art_model(HELD_MODELS[id]) # build-8l: the rod is built in code
 	if _held == null:
 		held_id = ""
 		return

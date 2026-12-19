@@ -1115,6 +1115,67 @@ static func stump(v: int) -> Node3D:
 
 
 ## A clump of tall grass and weeds (cut it with the scythe). No collision: you walk through it.
+## build-8l: a wild find on the ground (foraging), by item id. Small, bright and easy to spot.
+static func forage(item: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Forage"
+	var leaf := mat("4f8f36", 0.9)
+	match item:
+		"morel":
+			for k in 3:
+				var o := Vector3(cos(k * 2.1) * 0.08, 0, sin(k * 2.1) * 0.08)
+				_cyl(root, 0.025, 0.03, 0.06, o + Vector3(0, 0.03, 0), mat("efe2c0"))
+				var cap := _ball(root, 0.045, o + Vector3(0, 0.1, 0), mat("8a6a44", 0.95))
+				cap.scale = Vector3(0.85, 1.5, 0.85)
+		"chanterelle":
+			for k in 4:
+				var o := Vector3(cos(k * 1.7) * 0.09, 0, sin(k * 1.7) * 0.09)
+				_cyl(root, 0.06, 0.02, 0.08, o + Vector3(0, 0.05, 0), mat("f0b030", 0.8))
+		"dandelion", "wildflower":
+			var cols := ["f5d22a"] if item == "dandelion" else ["e86a9a", "f5f0e8", "9a7ad8", "f5d22a"]
+			for k in 6:
+				var a := k * 1.05
+				var o := Vector3(cos(a) * 0.1, 0, sin(a) * 0.1)
+				_cyl(root, 0.006, 0.006, 0.14, o + Vector3(0, 0.07, 0), leaf)
+				_ball(root, 0.03, o + Vector3(0, 0.15, 0), mat(cols[k % cols.size()], 0.8))
+			var l := _ball(root, 0.09, Vector3(0, 0.02, 0), leaf)
+			l.scale = Vector3(1.2, 0.3, 1.2)
+		"blackberry", "holly":
+			var bush := _ball(root, 0.16, Vector3(0, 0.12, 0), mat("3f7a2e" if item == "blackberry" else "2f6a2a", 0.9))
+			bush.scale = Vector3(1.0, 0.75, 1.0)
+			var berry := mat("3a1e3a" if item == "blackberry" else "d0302a", 0.5)
+			for k in 9:
+				var a := k * 0.7
+				_ball(root, 0.025, Vector3(cos(a) * 0.13, 0.12 + sin(k * 1.3) * 0.06, sin(a) * 0.13), berry)
+		"hazelnut":
+			for k in 5:
+				_ball(root, 0.035, Vector3(cos(k * 1.3) * 0.07, 0.03, sin(k * 1.3) * 0.07), mat("a8743c", 0.6))
+			var l := _ball(root, 0.1, Vector3(0, 0.015, 0), leaf)
+			l.scale = Vector3(1.3, 0.2, 1.3)
+		"pinecone":
+			for k in 2:
+				var c := _cyl(root, 0.0, 0.05, 0.12, Vector3(k * 0.09 - 0.045, 0.05, k * 0.05), mat("7a5236", 0.9))
+				c.rotation.z = 1.3
+		_:
+			_ball(root, 0.06, Vector3(0, 0.06, 0), leaf)
+	return root
+
+
+## build-8l: the fishing rod, built here like the other hand-held tools' convention: grip at the
+## origin, the rod along +Z (tip at ROD_LEN), a little reel near the grip.
+const ROD_LEN := 0.95
+static func fishing_rod() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Rod"
+	var r := _cyl(root, 0.006, 0.014, ROD_LEN, Vector3(0, 0, ROD_LEN * 0.5), mat("8a5a36", 0.6))
+	r.rotation.x = PI / 2.0
+	var g := _cyl(root, 0.018, 0.018, 0.16, Vector3(0, 0, 0.06), mat("3a2a22", 0.8))
+	g.rotation.x = PI / 2.0
+	var reel := _cyl(root, 0.03, 0.03, 0.02, Vector3(0, -0.035, 0.14), mat("c8c2b8", 0.3))
+	reel.rotation.z = PI / 2.0
+	return root
+
+
 static func weed(v: int) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Weed"

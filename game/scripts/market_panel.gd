@@ -238,7 +238,9 @@ func _refresh() -> void:
 		shop.append_array(rest)
 	shop.append("-hardware")
 	if Game.is_blank():
-		shop = shop + ["lumber", "stone", "glass"]
+		shop = shop + ["lumber", "stone", "glass", "sapling"]
+	if not Game.has_rod:
+		shop.append("*rod")
 	for t in Game.TOOL_UPGRADES:
 		if not Game.next_tool_upgrade(t).is_empty():
 			shop.append("+" + t)
@@ -293,6 +295,13 @@ func _refresh() -> void:
 			_offer_row("soup", kt.name, kt.desc, int(kt.price), "kitchen", func():
 				if Game.buy_kitchen():
 					Game.toast.emit("Your kitchen is in! Click your house to cook", "soup")
+					return true
+				return false)
+			continue
+		if id == "*rod":
+			_offer_row("rod", Game.ITEMS.rod.name, "Fish the lane pond and your duck ponds", Game.ROD_PRICE, "rod", func():
+				if Game.buy_rod():
+					Game.toast.emit("A fishing rod! Pick it on the hotbar and click the water", "rod")
 					return true
 				return false)
 			continue

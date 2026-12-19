@@ -108,6 +108,9 @@ var _job_walk_tile := Vector2i(-99, -99)
 var _job_cooldown := 0.0
 var _going_to_bed := false
 var _going_to_truck := false
+const FishingScript := preload("res://scripts/fishing.gd")
+var fishing: Node3D # build-8l
+var _plant_at := Vector2i(-999, -999) # build-8l: a sapling on its way into the ground
 var _on_trip := false
 ## Click-to-interact target for animals / trough / eggs / Hana: {"kind": .., "id": ..}
 var _interact := {}
@@ -152,6 +155,10 @@ func _ready() -> void:
 	truck = TruckScript.new()
 	truck.name = "Truck"
 	add_child(truck)
+	fishing = FishingScript.new()
+	fishing.name = "Fishing"
+	fishing.main = self
+	add_child(fishing)
 	Game.piles_changed.connect(_refresh_piles)
 	_refresh_piles.call_deferred()
 	truck.spot_ok = func(q: Vector3) -> bool: return not Game.is_blank() or world == null or world.walkable(q)
@@ -684,6 +691,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
 		return
+	# build-8l: while a line is in the water, clicks (and the use key) go to the fishing.
+	if fishing and fishing.busy() and fishing.state != "walk":
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+			fishing.on_press(event.pressed)
+			return
+		if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			fishing.cancel()
+			return
+		if event.is_action("use"):
+			fishing.on_press(event.is_pressed())
+			return
 	if event is InputEventMouseButton:
 		_mouse_pos = event.position
 		_update_mouse_ground()
@@ -729,6 +747,17 @@ func _unhandled_input(event: InputEvent) -> void:
 func _on_left_press(shift: bool) -> void:
 	camera.release()
 	if _mouse_ground == Vector3.INF:
+		return
+	# build-8l: the rod casts into water; a sapling goes into open ground.
+	if Game.selected_item() == "rod" and not player.ride:
+		var w: Dictionary = fishing.water_at(_mouse_ground)
+		if not w.is_empty():
+			cancel_jobs()
+			fishing.start(w)
+			return
+	if Game.selected_item() == "sapling" and world and not player.ride and _thing_at(_mouse_ground).is_empty() \
+			and not plot.has_tile(plot.world_to_tile_raw(_mouse_ground)):
+		_start_planting(Game.world_tile(_mouse_ground))
 		return
 	var raw: Vector2i = plot.world_to_tile_raw(_mouse_ground)
 	if shift:
@@ -916,6 +945,9 @@ func start_jobs(tiles: Array[Vector2i], item: String) -> void:
 
 
 func cancel_jobs() -> void:
+	if fishing and fishing.busy():
+		fishing.cancel(false)
+	_plant_at = Vector2i(-999, -999)
 	if job_queue.is_empty() and not _going_to_bed and not _going_to_truck and _interact.is_empty():
 		return
 	_interact = {}
@@ -928,6 +960,9 @@ func cancel_jobs() -> void:
 
 
 func _process_jobs(delta: float) -> void:
+	if _plant_at != Vector2i(-999, -999):
+		_process_planting()
+		return
 	if not _interact.is_empty():
 		_process_interact()
 		return
@@ -1392,6 +1427,12 @@ func _thing_prompt(t: Dictionary) -> String:
 			var pr := _prop_by_id(t.id)
 			if pr.is_empty():
 				return ""
+			if pr.kind == "forage":
+				return "Pick " + Game.item_name(Game.FORAGE_ITEMS[clampi(int(pr.v), 0, Game.FORAGE_ITEMS.size() - 1)]).to_lower()
+			if pr.kind == "young_tree":
+				var left := Game.TREE_GROW_DAYS - int(pr.get("age", 0))
+				if Game.selected_item() != "shovel":
+					return "Young tree: grown in %d day%s" % [left, "" if left == 1 else "s"]
 			var c: Dictionary = Game.CLEARING[pr.kind]
 			if pr.kind == "well" and Game.can_needs_water() and Game.selected_item() != c.tool:
 				return "Well  · fill the watering can (%d/%d)" % [Game.can_water, Game.can_capacity()]
@@ -1659,7 +1700,7 @@ func _do_interact(t: Dictionary) -> void:
 				elif Game.cargo_count("hay") > 0:
 					Game.toast.emit("Your hay is in the truck. Unload it into the wheelbarrow", "wheelbarrow")
 				else:
-					Game.toast.emit("No feed! Buy hay at the market, or use wheat", "hay")
+					Game.toast.emit("No feed! Buy hay at the market, or use oats, barley or wheat", "hay")
 		"eggs":
 			var pk: String = t.get("pen", "0")
 			var hd := herd_by_key(pk)
@@ -1929,6 +1970,10 @@ func sleep(passed_out: bool) -> void:
 		if arrived > 0:
 			_sync_animals()
 		world.grow_weeds(Game.day)
+		var grown: int = world.grow_trees()
+		if grown > 0:
+			Game.toast.emit("%d tree%s you planted %s grown: chop for lumber with the axe" % [grown, "" if grown == 1 else "s", "has" if grown == 1 else "have"], "axe")
+		world.spawn_forage(Game.day)
 		world.refresh_pieces() # machine signs: "Ready!"
 		main_season_adopt()
 		if new_season:
@@ -2164,6 +2209,9 @@ func _swing_at_prop(t: Dictionary) -> void:
 	var p := _prop_by_id(t.id)
 	if p.is_empty():
 		return
+	if p.kind == "forage":
+		_pick_forage(p)
+		return
 	var c: Dictionary = Game.CLEARING[p.kind]
 	var tool: String = c.tool
 	if p.kind == "well" and Game.selected_item() != tool:
@@ -2251,6 +2299,56 @@ func _swing_at_prop(t: Dictionary) -> void:
 				got.append("+1 Fibre")
 	if not got.is_empty():
 		Vfx.float_text(self, pos, "  ".join(got))
+	save_game()
+
+
+# ---------- build-8l: planting trees, wild finds ----------
+func _start_planting(t: Vector2i) -> void:
+	var why: String = world.sapling_problem(t)
+	if why != "":
+		Sfx.play("error", -6.0)
+		Game.toast.emit(why, "sapling")
+		return
+	cancel_jobs()
+	_plant_at = t
+	go_to(Game.tile_world(t.x, t.y), 0.7)
+
+
+func _process_planting() -> void:
+	var pos := Game.tile_world(_plant_at.x, _plant_at.y)
+	if _flat(player.global_position - pos) < 0.95:
+		player.stop_walking()
+		var t := _plant_at
+		_plant_at = Vector2i(-999, -999)
+		if world.sapling_problem(t) != "" or Game.count("sapling") <= 0:
+			return
+		player.do_action(pos, "seeds")
+		Game.remove_item("sapling")
+		world.plant_sapling(t)
+		Sfx.play("plant", -2.0)
+		Vfx.dust(self, pos, 8, Color("8a6a44"))
+		Game.toast.emit("Planted! It grows into a tree in %d days (not in winter)" % Game.TREE_GROW_DAYS, "sapling")
+		if Game.count("sapling") <= 0:
+			Game.select_slot(0)
+		Game.hotbar_changed.emit(Game.selected_slot)
+		save_game()
+	elif not player.is_auto_walking():
+		_plant_at = Vector2i(-999, -999)
+
+
+func _pick_forage(p: Dictionary) -> void:
+	var item: String = Game.FORAGE_ITEMS[clampi(int(p.v), 0, Game.FORAGE_ITEMS.size() - 1)]
+	var why := Game.can_carry(item, 1)
+	if why != "":
+		Sfx.play("error", -6.0)
+		Game.toast.emit(why, item)
+		return
+	var pos := Game.tile_world(p.x, p.z)
+	player.do_action(pos, "reach")
+	Game.add_item(item)
+	world.remove_prop(p.id)
+	Sfx.play("harvest", -4.0, 0.2)
+	Vfx.float_item(self, pos + Vector3(0, 0.3, 0), item, 1)
 	save_game()
 
 

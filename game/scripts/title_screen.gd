@@ -112,11 +112,41 @@ func _ready() -> void:
 	ver.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	add_child(ver)
 	buttons["version"] = ver
+	# build-8l: what changed in this version, once.
+	if not WhatsNew.pending().is_empty():
+		_show_whats_new.call_deferred()
 
 
 func _on_new() -> void:
 	# build-8k: a new farm goes in its own save slot, so nothing is lost: no "start over?" check.
 	_show_farm_choice()
+
+
+# ---------- build-8l: What's new ----------
+var whats_new_panel: Control = null
+
+
+func _show_whats_new() -> void:
+	var notes := WhatsNew.pending()
+	if notes.is_empty():
+		return
+	var parts := UiKit.modal("What's new in %s" % Game.VERSION, 760)
+	whats_new_panel = parts[0]
+	var body: VBoxContainer = parts[1]
+	add_child(whats_new_panel)
+	for n in notes:
+		var l := UiKit.label("\u2022  " + str(n), 20, UiKit.DARK, false)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.custom_minimum_size.x = 700
+		body.add_child(l)
+	var ok := UiKit.button("Let's play!", "green", 24)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ok.pressed.connect(func():
+		WhatsNew.mark_seen()
+		whats_new_panel.queue_free()
+		whats_new_panel = null)
+	body.add_child(ok)
+	buttons["whats_new_ok"] = ok
 
 
 # ---------- build-8k: Load game ----------

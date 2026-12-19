@@ -1139,6 +1139,7 @@ func _run_build() -> void:
 	await _test_inbox_8f(b)
 	await _test_inbox_8i(b)
 	await _test_8k()
+	await _test_8l()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3170,6 +3171,101 @@ func _yes() -> void:
 ## Move / Bulldoze / Upgrade.
 ## build-8f: Marlon's Dec 17 playtest stickies: seed groups + picker, the shovel digs up
 ## (the sickle only harvests), partial upgrades, hoe energy, field bubbles when near.
+## build-8l: fishing, planting trees, foraging, oats/barley feed, the What's new notes.
+func _test_8l() -> void:
+	var w = main.world
+	_log("8l feed: %s; what's new for %s: %d notes" % [Game.FEED, Game.VERSION, WhatsNew.NOTES.get(Game.VERSION, []).size()])
+	var inv_keep: Dictionary = Game.inventory.duplicate()
+	for id in Game.inventory.keys():
+		if Game.is_carried_item(id):
+			Game.inventory.erase(id)
+	# Fishing: buy the rod, cast into the lane pond, hook, land it with the meter.
+	Game.coins += 1000
+	var bought := Game.buy_rod()
+	Game.select_item("rod")
+	await _frames(10)
+	var f = main.fishing
+	var wat: Dictionary = f.water_at(w.pond_center)
+	_log("8l rod bought=%s in hand=%s hotbar has rod=%s; water at pond=%s; fish here now=%s" % [bought, main.player.held_id, "rod" in Game.hotbar(), wat.get("where", ""), Game.fish_here("lane")])
+	if not wat.is_empty():
+		main.player.global_position = w.pond_center + Vector3(2.4, 0, 0.6)
+		f.start(wat)
+		var g := 0
+		while f.state == "walk" and g < 900:
+			g += 1
+			await _frames(1)
+		_log("8l cast: state=%s fish=%s bobber=%s" % [f.state, f.fish, f._bobber != null])
+		_focus(w.pond_center, 3.4)
+		await _frames(30)
+		await _shot("m11_fishing_wait")
+		if f.state == "wait":
+			f._wait = 0.0
+			g = 0
+			while f.state == "wait" and g < 60:
+				g += 1
+				await _frames(1)
+			await _frames(5)
+			await _shot("m12_fishing_bite")
+			if f.state == "bite":
+				f.on_press(true)
+				f.on_press(false)
+			f.autoplay = true
+			await _frames(40)
+			await _shot("m13_fishing_meter")
+			g = 0
+			while f.state == "reel" and g < 1800:
+				g += 1
+				await _frames(1)
+			_log("8l reel done: caught=%s lost=%d count=%d caught log=%s" % [f.caught, f.lost, Game.count(f.caught) if f.caught != "" else 0, Game.fish_caught])
+		main.camera.target = main.player
+		f.cancel(false)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	var seasons_fish := {}
+	for sn in Game.SEASONS:
+		seasons_fish[sn] = Game.FISH.keys().filter(func(id): return sn in Game.FISH[id].seasons).size()
+	_log("8l fish kinds per season: %s; roll now: %s" % [seasons_fish, Game.roll_fish("lane", rng)])
+	# Planting a sapling: it grows into a tree to chop.
+	Game.add_item("sapling", 2)
+	var st := Vector2i(-1, -1)
+	for i in w.size:
+		for j in w.size:
+			if st.x < 0 and w.sapling_problem(Vector2i(i, j)) == "":
+				st = Vector2i(i, j)
+	if st.x >= 0:
+		var ok: bool = w.plant_sapling(st)
+		var p: Dictionary = w.prop_at(st)
+		var ages := []
+		for k in Game.TREE_GROW_DAYS:
+			if Game.season() == "winter":
+				break
+			w.grow_trees()
+			ages.append("%s/%s" % [p.kind, p.get("age", "-")])
+		_log("8l sapling at %s planted=%s grows: %s problem now='%s'" % [st, ok, ages, w.sapling_problem(st)])
+		_focus(Game.tile_world(st.x, st.y), 2.6)
+		await _frames(15)
+		await _shot("m14_planted_tree")
+		main.camera.target = main.player
+	# Foraging: a few wild finds near the edge of the land; pick one.
+	var n: int = w.spawn_forage(Game.day + 1)
+	var finds: Array = Game.layout.props.filter(func(q): return q.kind == "forage")
+	_log("8l forage: spawned %d (%s)" % [n, finds.map(func(q): return Game.FORAGE_ITEMS[q.v])])
+	if not finds.is_empty():
+		var q: Dictionary = finds[0]
+		var item: String = Game.FORAGE_ITEMS[q.v]
+		_focus(Game.tile_world(q.x, q.z), 2.4)
+		await _frames(15)
+		await _shot("m15_forage")
+		main.camera.target = main.player
+		var before := Game.count(item)
+		main.player.global_position = Game.tile_world(q.x, q.z) + Vector3(0.5, 0, 0)
+		main._pick_forage(q)
+		_log("8l picked %s: %d -> %d, prop gone=%s" % [item, before, Game.count(item), w.prop_at(Vector2i(q.x, q.z)).is_empty()])
+	Game.inventory = inv_keep
+	Game.inventory_changed.emit()
+	Game.select_slot(0)
+
+
 ## build-8k: the sickle to harvest, named save slots, version.
 func _test_8k() -> void:
 	var plot = main.plot

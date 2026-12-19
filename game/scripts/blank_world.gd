@@ -307,6 +307,12 @@ func _add_prop(p: Dictionary) -> void:
 		"well": n = FarmPieces.well()
 		"stump": n = FarmPieces.stump(p.v)
 		"weed": n = FarmPieces.weed(p.v)
+		"young_tree":
+			# build-8l: a planted tree, growing: a little sapling, then a young tree.
+			n = FarmPieces.tree(p.v)
+			var g := clampf(float(p.get("age", 0)) / float(Game.TREE_GROW_DAYS), 0.0, 1.0)
+			n.scale = Vector3.ONE * lerpf(0.28, 0.75, g)
+		"forage": n = FarmPieces.forage(Game.FORAGE_ITEMS[clampi(int(p.v), 0, Game.FORAGE_ITEMS.size() - 1)])
 		_: n = FarmPieces.rock(p.v)
 	n.position = Game.tile_world(p.x, p.z)
 	n.rotation.y = p.v * 1.7 if p.kind != "well" else 0.4
@@ -360,7 +366,7 @@ func purge_weeds() -> void:
 	var occ := occupancy()
 	var gone: Array = []
 	for p in Game.layout.get("props", []):
-		if p.kind == "weed" and occ.has(Vector2i(p.x, p.z)):
+		if (p.kind == "weed" or p.kind == "forage") and occ.has(Vector2i(p.x, p.z)):
 			gone.append(p.id)
 	for id in gone:
 		remove_prop(id)
@@ -398,6 +404,100 @@ func grow_weeds(day: int) -> void:
 	if added > 0:
 		queue_decor()
 		props_added.emit()
+
+
+# ---------- build-8l: planted trees and wild finds ----------
+func _next_prop_id() -> int:
+	var next_id := 0
+	for p in Game.layout.get("props", []):
+		next_id = maxi(next_id, int(p.id) + 1)
+	return next_id
+
+
+## Can a sapling go on tile t? "" if yes, else why not.
+func sapling_problem(t: Vector2i) -> String:
+	if not Game.owned(t):
+		return "Plant it on your own land"
+	var occ := occupancy()
+	if occ.has(t) or not prop_at(t).is_empty():
+		return "Plant it on open ground (not on a road, field or building)"
+	if t == Game.GATE or t == Game.world_tile(get_parent().house_door) or t == Game.world_tile(get_parent().truck.stand_pos):
+		return "Keep that spot clear: it's the way in"
+	return ""
+
+
+func plant_sapling(t: Vector2i) -> bool:
+	if sapling_problem(t) != "":
+		return false
+	var p := {"id": _next_prop_id(), "kind": "young_tree", "x": t.x, "z": t.y, "v": randi_range(0, 11), "age": 0}
+	Game.layout.props.append(p)
+	_add_prop(p)
+	_nav_dirty = true
+	queue_decor()
+	return true
+
+
+## Each morning: planted trees grow a day (not in winter); grown ones become trees to chop.
+func grow_trees() -> int:
+	var grown := 0
+	if Game.season() == "winter":
+		return 0
+	for p in Game.layout.get("props", []):
+		if p.kind != "young_tree":
+			continue
+		p["age"] = int(p.get("age", 0)) + 1
+		if int(p.age) >= Game.TREE_GROW_DAYS:
+			p.kind = "tree"
+			p.erase("age")
+			grown += 1
+		if _prop_nodes.has(p.id):
+			_prop_nodes[p.id].queue_free()
+			_prop_nodes.erase(p.id)
+		_add_prop(p)
+	return grown
+
+
+## Each morning: yesterday's wild finds are gone and a few new ones appear on open ground near
+## the edge of your land (this season's kinds).
+func spawn_forage(day: int) -> int:
+	var props: Array = Game.layout.get("props", [])
+	for p in props.filter(func(q): return q.kind == "forage"):
+		remove_prop(p.id)
+	var kinds: Array = Game.FORAGE.get(Game.season(), [])
+	if kinds.is_empty():
+		return 0
+	var rng := RandomNumberGenerator.new()
+	rng.seed = day * 9157 + 3
+	var occ := occupancy()
+	var worn := door_path(occ)
+	var taken := {}
+	for p in props:
+		taken[Vector2i(p.x, p.z)] = true
+	var want := rng.randi_range(2, Game.FORAGE_MAX)
+	var added := 0
+	for _t in 200:
+		if added >= want:
+			break
+		var t := Vector2i(rng.randi_range(0, size - 1), rng.randi_range(0, size - 1))
+		if not Game.owned(t) or occ.has(t) or taken.has(t) or worn.has(t) or t == Game.GATE:
+			continue
+		# Near the edge: a tile you don't own (or the map edge) within 2 tiles.
+		var edge := false
+		for dx in range(-2, 3):
+			for dz in range(-2, 3):
+				var q := t + Vector2i(dx, dz)
+				if q.x < 0 or q.y < 0 or q.x >= size or q.y >= size or not Game.owned(q):
+					edge = true
+		if not edge:
+			continue
+		var item: String = kinds[rng.randi_range(0, kinds.size() - 1)]
+		var p := {"id": _next_prop_id(), "kind": "forage", "x": t.x, "z": t.y, "v": Game.FORAGE_ITEMS.find(item)}
+		props.append(p)
+		taken[t] = true
+		_add_prop(p)
+		added += 1
+	_nav_dirty = true
+	return added
 
 
 ## One swing of the right tool. Returns true when the thing is done for (see finish_prop).
@@ -703,7 +803,7 @@ static func field_tiles(f: Dictionary) -> Array[Vector2i]:
 func occupancy(skip := "", with_props := true) -> Dictionary:
 	var occ := {}
 	for p in Game.layout.get("props", []):
-		if with_props and Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed": # weeds don't stop you building
+		if with_props and Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed" and p.kind != "forage": # weeds and wild finds don't stop you building
 			occ[Vector2i(p.x, p.z)] = p.kind
 	var roads: Dictionary = Game.layout.get("roads", {})
 	for key in roads:
@@ -1711,7 +1811,7 @@ func _build_nav() -> void:
 		var off: Vector3 = Vector3(0, 0, [0.0, -0.1, -0.2][clampi(lv - 1, 0, 2)]).rotated(Vector3.UP, hs.rot)
 		_solid_box(Game.tile_world(hs.x, hs.z) + off, [Vector2(1.3, 1.1), Vector2(1.38, 1.08), Vector2(1.42, 1.06)][clampi(lv - 1, 0, 2)] + _PAD2, hs.rot)
 	for p in Game.layout.get("props", []):
-		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed":
+		if Game.owned(Vector2i(p.x, p.z)) and p.kind != "weed" and p.kind != "forage": # (build-8l: you walk onto wild finds)
 			_solid_box(Game.tile_world(p.x, p.z), (Vector2(0.25, 0.25) if p.kind != "well" else Vector2(0.4, 0.4)) + _PAD2, 0.0)
 	var dec: Dictionary = Game.layout.get("decor", {})
 	for key in dec:
