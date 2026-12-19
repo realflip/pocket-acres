@@ -538,7 +538,7 @@ func _on_pause_key() -> void:
 
 
 func open_settings() -> void:
-	if title_layer or _sleeping or _on_trip or hud.is_modal_open():
+	if title_layer or _sleeping or (_on_trip and interior == null) or hud.is_modal_open():
 		return
 	cancel_jobs()
 	_clock_before_pause = Game.clock_running
@@ -878,6 +878,8 @@ func _on_select_release() -> void:
 
 
 func use_pressed() -> void:
+	if _on_trip: # build-8u: inside the house or away at the market
+		return
 	var here: Vector3 = player.global_position
 	if player.ride:
 		hop_off()
@@ -920,7 +922,7 @@ func use_pressed() -> void:
 		open_truck()
 		return
 	if _near_door():
-		ask_bed()
+		enter_house() # build-8u: the door takes you inside (the bed is in there)
 		return
 	if not plot.has_tile(_target):
 		return
@@ -1001,7 +1003,7 @@ func _process_jobs(delta: float) -> void:
 		if _near_door():
 			_going_to_bed = false
 			player.stop_walking()
-			ask_bed()
+			enter_house()
 		elif not player.is_auto_walking():
 			_going_to_bed = false
 		return
@@ -1216,11 +1218,11 @@ func _update_target() -> void:
 		return
 	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - house_door) < DOOR_CLICK_RANGE:
 		cursor.visible = false
-		hud.set_prompt("Go to bed", click_word())
+		hud.set_prompt("Go inside", click_word())
 		return
 	if _near_door():
 		cursor.visible = false
-		hud.set_prompt("Go to bed", "E")
+		hud.set_prompt("Go inside", "E")
 		return
 	if plot.has_tile(_target):
 		var act: String = plot.action_for(_target, item)
@@ -2063,6 +2065,47 @@ func _open_market_panel(earned := 0) -> void:
 	m.home_requested.connect(drive_home)
 	m.stall_requested.connect(open_market_day)
 	hud.open_modal(m)
+
+
+# ---------- build-8u: inside the house ----------
+const HouseInteriorScript := preload("res://scripts/house_interior.gd")
+var interior: Node3D = null
+
+
+func enter_house() -> void:
+	if interior or _on_trip or _sleeping or hud.is_modal_open():
+		return
+	cancel_jobs()
+	_on_trip = true
+	player.input_enabled = false
+	Sfx.play("door", -4.0)
+	await hud.fade_to(1.0, "", 0.35)
+	player.visible = false
+	interior = HouseInteriorScript.new()
+	interior.main = self
+	add_child(interior)
+	interior.left_house.connect(_left_house)
+	interior.begin()
+	await hud.fade_to(0.0, "", 0.35)
+
+
+func _left_house(action: String) -> void:
+	var inn := interior
+	Sfx.play("door", -4.0)
+	await hud.fade_to(1.0, "", 0.3)
+	if is_instance_valid(inn):
+		inn.queue_free()
+	interior = null
+	player.global_position = house_door + Vector3(0, 0.05, 0)
+	player.visible = true
+	player.input_enabled = true
+	camera.target = player
+	camera._focus = player.global_position
+	_on_trip = false
+	if action == "sleep":
+		sleep(false)
+	else:
+		hud.fade_to(0.0, "", 0.3)
 
 
 # ---------- build-8t: market day ----------

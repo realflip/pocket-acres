@@ -28,3 +28,4 @@ Run `blender -b --factory-startup --python tools/make_art.py -- [names] [--previ
 
 ## Credits
 3D assets: Kenney (Nature Kit; Watercraft Kit rowboat; Train Kit trains and track; Car Kit road traffic; all CC0) and Quaternius (Ultimate Modular characters, Animals, LowPoly Farm Buildings; all CC0), retextured with our own textures (`tools/make_textures.py`). Everything else (chibis, houses, trees, tractor, wheelbarrow, mailbox (`tools/make_art.py`), truck, UI skin, crops in the fields, the pond dock, sounds, including the train whistle) is made for this project, except the button click / hover / switch sounds from Kenney's UI Pack (CC0). See `game/assets/licenses/`.
+- Kenney Furniture Kit (CC0): furniture inside the house, `game/assets/furniture/`

@@ -576,7 +576,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8t beta"
+const VERSION := "v0.8u beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -2143,6 +2143,8 @@ const MARKET_LEVELS := [
 ]
 const MARKET_DEFAULT := {"rep": 20.0, "level": 0, "demand": {}, "request": {}, "visits": 0, "done_day": 0}
 var market := MARKET_DEFAULT.duplicate(true)
+## build-8u: inside the house: {"placed": [{id, x, z, r}], "stock": {id: n}}.
+var interior := {"placed": [], "stock": {}}
 
 
 func is_market_day(d: int = -1) -> bool:
@@ -2794,7 +2796,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
-		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "interior": interior, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout,
 		"plot": plot_data,
@@ -3086,6 +3088,13 @@ func load_game() -> Dictionary:
 	for k in market.demand:
 		dm[str(k)] = int(market.demand[k])
 	market.demand = dm
+	# build-8u: furniture you placed inside / stored.
+	var inn: Dictionary = data.get("interior", {})
+	interior = {"placed": [], "stock": {}}
+	for e in inn.get("placed", []):
+		interior.placed.append({"id": str(e.id), "x": float(e.x), "z": float(e.z), "r": int(e.r)})
+	for k in inn.get("stock", {}):
+		interior.stock[str(k)] = int(inn.stock[k])
 	diary = []
 	var dy = data.get("diary", [])
 	if typeof(dy) == TYPE_ARRAY:
@@ -3150,6 +3159,7 @@ func peek_save_day() -> int:
 func reset_all(mode: String = "starter") -> void:
 	farm_mode = mode
 	market = MARKET_DEFAULT.duplicate(true)
+	interior = {"placed": [], "stock": {}}
 	farm_name = slot_name
 	layout = new_layout() if mode == "blank" else {}
 	day = 1

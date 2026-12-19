@@ -1147,6 +1147,7 @@ func _run_build() -> void:
 	await _test_8r()
 	await _test_8s()
 	await _test_8t()
+	await _test_8u()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3315,6 +3316,68 @@ func _test_8o() -> void:
 	await _shot("o4_pause_sign")
 	main.close_panels()
 	await _frames(3)
+
+
+## build-8u: inside the house (use things, decorate, wardrobe, leave).
+func _test_8u() -> void:
+	var keep_in: Dictionary = Game.interior.duplicate(true)
+	var keep_look: Dictionary = Game.look.duplicate()
+	var c0 := Game.coins
+	main.enter_house()
+	for i in 60:
+		await _frames(1)
+		if main.interior and main.interior.me:
+			break
+	var inn = main.interior
+	if inn == null:
+		_log("8u inside: did not open")
+		return
+	await _frames(30)
+	await _shot("u1_inside")
+	_log("8u inside: house level %d width %.0f uses=%s on_trip=%s player hidden=%s camera on me=%s" % [Game.house_level(), inn.width, inn.uses.keys(), main._on_trip, not main.player.visible, main.camera.target == inn.me])
+	# Radio by click: walk there, then it toggles.
+	var bus := AudioServer.get_bus_index("Music")
+	var m0 := AudioServer.is_bus_mute(bus) if bus >= 0 else false
+	inn.click_floor(inn.uses["radio"])
+	for i in 240:
+		await _frames(1)
+		if inn._goal == Vector3.INF:
+			break
+	await _frames(5)
+	var m1 := AudioServer.is_bus_mute(bus) if bus >= 0 else false
+	if bus >= 0:
+		AudioServer.set_bus_mute(bus, m0)
+	_log("8u radio: walked %.2f from it, music muted %s -> %s" % [Vector2(inn.me.position.x - inn.uses.radio.x, inn.me.position.z - inn.uses.radio.z).length(), m0, m1])
+	# Decorate: buy a plant, place it, pick it up, store it; buy a rug and leave it down.
+	inn.decorating = true
+	var bought: bool = inn.buy("plant")
+	var placed: bool = inn.place_at(Vector3(1.0, 0, 0.6))
+	inn.buy("rug")
+	inn.place_at(Vector3(-0.5, 0, 0.8))
+	await _frames(20)
+	await _shot("u2_decorated")
+	var picked: bool = inn.pick_up_at(Vector3(1.0, 0, 0.6))
+	inn.store_held()
+	_log("8u decorate: bought=%s placed=%s picked=%s interior=%s coins -%d" % [bought, placed, picked, Game.interior, c0 - Game.coins])
+	inn.decorating = false
+	# Wardrobe.
+	inn.use("wardrobe")
+	await _frames(6)
+	var ok_w: bool = inn.buttons.has("outfit:b")
+	if ok_w:
+		inn.buttons["outfit:b"].pressed.emit()
+	await _frames(10)
+	_log("8u wardrobe: buttons=%s outfit now '%s'" % [ok_w, Game.look.get("outfit", "")])
+	Game.set_look(str(keep_look.get("outfit", "a")), str(keep_look.get("gender", "m")))
+	inn.leave("")
+	for i in 60:
+		await _frames(1)
+		if main.interior == null and not main._on_trip:
+			break
+	await _frames(20)
+	_log("8u outside again: on_trip=%s player visible=%s camera on player=%s" % [main._on_trip, main.player.visible, main.camera.target == main.player])
+	Game.interior = keep_in
+	Game.coins = c0
 
 
 ## build-8t: market day stall (rules, then a short sped-up market with the default picks).

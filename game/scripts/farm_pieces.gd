@@ -410,6 +410,7 @@ static func cottage_house() -> Node3D:
 		_body(root, Vector3(2.6, 1.8, 2.0), Vector3(0, 0.9, -0.1))
 		barrel(root, Vector3(1.1, 0, -1.3), 0.16)
 		crate(root, Vector3(-1.05, 0.12, -1.3), 0.24, 0.3)
+		picket_fence(root)
 		return root
 	var wall := mat("f1e2c2")
 	var roof_m := mat("6d4c3d")
@@ -460,11 +461,39 @@ static func cottage_house() -> Node3D:
 	# Barrels and a woodpile out back.
 	barrel(root, Vector3(1.1, 0, -1.3), 0.16)
 	crate(root, Vector3(-1.05, 0.12, -1.3), 0.24, 0.3)
+	picket_fence(root) # build-8u (Marlon): a white picket fence round the front yard
 	return root
 
 
 ## A farmhouse: two storeys, white clapboard, a long front porch with a railing, rows of
 ## windows, a red roof and two chimneys.
+## build-8u: a white picket fence round the front yard of the cottage and farmhouse, inside the
+## house's own 3 × 3 plot (so walking paths don't change), with an open gate at the door.
+static func picket_fence(root: Node3D) -> void:
+	var white := mat("f6f2ea", 0.7)
+	var front := 1.47
+	var back := 1.0
+	var side := 1.46
+	var gate := 0.55 # half the gate's width
+	var runs := [[Vector3(-side, 0, front), Vector3(-gate, 0, front)], [Vector3(gate, 0, front), Vector3(side, 0, front)],
+		[Vector3(-side, 0, back), Vector3(-side, 0, front)], [Vector3(side, 0, back), Vector3(side, 0, front)]]
+	for r in runs:
+		var a: Vector3 = r[0]
+		var b: Vector3 = r[1]
+		var n := maxi(1, int(a.distance_to(b) / 0.13))
+		for k in n + 1:
+			var p := a.lerp(b, float(k) / n)
+			_box(root, Vector3(0.04, 0.3, 0.025), p + Vector3(0, 0.15, 0), white)
+			_box(root, Vector3(0.028, 0.028, 0.026), p + Vector3(0, 0.31, 0), white)
+		for y in [0.1, 0.22]:
+			var rail := _box(root, Vector3(a.distance_to(b) + 0.04, 0.03, 0.02), (a + b) * 0.5 + Vector3(0, y, -0.02 if a.z == b.z else 0.0), white)
+			if a.x == b.x:
+				rail.rotation.y = PI / 2.0
+	# Gate posts.
+	for gx in [-gate, gate]:
+		_box(root, Vector3(0.06, 0.38, 0.06), Vector3(gx, 0.19, front), white)
+
+
 static func farmhouse() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Farmhouse"
@@ -473,6 +502,7 @@ static func farmhouse() -> Node3D:
 		root.add_child(art)
 		_body(root, Vector3(2.7, 2.6, 1.95), Vector3(0, 1.3, -0.2))
 		barrel(root, Vector3(1.15, 0, -1.3), 0.16)
+		picket_fence(root)
 		return root
 	var wall := mat("f4efe6")
 	var roof_m := mat("a2483a")
@@ -528,6 +558,7 @@ static func farmhouse() -> Node3D:
 		_window(root, Vector3(-1.28, wy, -0.2), 0.38, 0.5, trim, null, false, -PI / 2.0)
 	_body(root, Vector3(2.7, 2.6, 1.95), Vector3(0, 1.3, -0.2))
 	barrel(root, Vector3(1.15, 0, -1.3), 0.16)
+	picket_fence(root) # build-8u (Marlon): a white picket fence round the front yard
 	return root
 
 

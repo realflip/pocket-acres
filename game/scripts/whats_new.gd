@@ -4,6 +4,12 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8u beta": [
+		"Go inside your house: click the door. The cabin is one cosy room; the cottage and farmhouse have a bedroom, kitchen and living room.",
+		"Inside: the bed (sleep), wardrobe (change outfit), stove (cook), sofa (rest) and radio (music on/off). The doormat or Go outside takes you back out.",
+		"Decorate: buy furniture (plants, lamps, rugs, bookcases, an armchair, an old TV...) and place, turn, move or store it.",
+		"The cottage and farmhouse have a white picket fence round the front yard.",
+	],
 	"v0.8t beta": [
 		"Market day! Every 7th day you can rent a stall on the village square (from the market trip). Pick what to put out from your truck, set your own prices, and watch the shoppers. Hot items sell even when pricey; fair prices build your reputation (more shoppers, cheaper rent).",
 		"Stall upgrades: a striped awning, a bigger table and a sign with your farm's name. Neighbours sometimes ask you to bring something next market day, and pay extra for it.",
