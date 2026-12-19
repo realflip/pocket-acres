@@ -576,7 +576,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8u beta"
+const VERSION := "v0.8w beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -1446,12 +1446,87 @@ func pet_love() -> int:
 	return int(pet.get("love", 0))
 
 
-## A pat: the first one each day adds a heart. Returns the hearts now.
+## build-8v: friendship points: 3 make a heart. A pat, a game of fetch and a full bowl each give
+## 2 once a day (all three: 2 hearts a day). Old saves start from their hearts × 3.
+const PET_PTS := 3
+const PET_TRICKS := [["sit", 2, "Sit"], ["roll", 4, "Roll over"], ["spin", 6, "Spin"], ["paw", 8, "High five"], ["dead", 10, "Play dead"]]
+const PET_COLLARS := {"red": "d6452f", "blue": "3d6fd1", "green": "3f9a4a", "gold": "e0b030"}
+const COLLAR_PRICE := 150
+const TAG_PRICE := 100
+const FETCH_ENERGY := 2
+
+
+func pet_pts() -> int:
+	return int(pet.get("pts", pet_love() * PET_PTS))
+
+
+func _pet_add(n: int) -> void:
+	var p := mini(PET_LOVE_MAX * PET_PTS, pet_pts() + n)
+	pet["pts"] = p
+	pet["love"] = mini(PET_LOVE_MAX, p / PET_PTS)
+
+
+## A pat: the first one each day adds friendship. Returns the hearts now.
 func pet_pat() -> int:
 	if int(pet.get("pat_day", -1)) != day:
 		pet["pat_day"] = day
-		pet["love"] = mini(PET_LOVE_MAX, pet_love() + 1)
+		_pet_add(2)
 	return pet_love()
+
+
+func pet_can_fetch() -> bool:
+	return str(pet.get("kind", "")) != "" and int(pet.get("fetch_day", -1)) != day and energy >= FETCH_ENERGY
+
+
+func pet_fetch() -> bool:
+	if not pet_can_fetch():
+		return false
+	use_energy(FETCH_ENERGY)
+	pet["fetch_day"] = day
+	_pet_add(2)
+	return true
+
+
+## What can go in the bowl: fish, eggs, milk or any crop you carry. The first one you have.
+func pet_food() -> String:
+	for id in FISH.keys() + ["egg", "milk"] + CROP_ITEMS:
+		if count(id) > 0:
+			return id
+	return ""
+
+
+func pet_bowl_full() -> bool:
+	return int(pet.get("bowl_day", -1)) == day
+
+
+func pet_feed() -> String:
+	var f := pet_food()
+	if f == "" or pet_bowl_full():
+		return ""
+	remove_item(f)
+	pet["bowl_day"] = day
+	_pet_add(2)
+	return f
+
+
+func pet_tricks() -> Array:
+	return PET_TRICKS.filter(func(t): return pet_love() >= int(t[1]))
+
+
+func buy_collar(c: String) -> bool:
+	if not PET_COLLARS.has(c) or coins < COLLAR_PRICE or str(pet.get("collar", "")) == c:
+		return false
+	add_coins(-COLLAR_PRICE)
+	pet["collar"] = c
+	return true
+
+
+func buy_tag() -> bool:
+	if bool(pet.get("tag", false)) or coins < TAG_PRICE or str(pet.get("collar", "")) == "":
+		return false
+	add_coins(-TAG_PRICE)
+	pet["tag"] = true
+	return true
 
 
 ## Once a day, from 2 hearts, the pet may dig something up. Returns {"id", "n"} or {} (none today).
@@ -3009,9 +3084,14 @@ func load_game() -> Dictionary:
 	var pt: Dictionary = data.get("pet", {"kind": "dog", "name": PET_NAMES.dog})
 	pet = {"kind": str(pt.get("kind", "dog")), "name": str(pt.get("name", PET_NAMES.get(str(pt.get("kind", "dog")), "")))}
 	# build-8o: friendship (0-10 hearts), the last day you patted it and the last day it dug something up.
-	for k in ["love", "pat_day", "dug_day"]:
+	for k in ["love", "pat_day", "dug_day", "pts", "fetch_day", "bowl_day"]:
 		if pt.has(k):
 			pet[k] = int(pt[k])
+	# build-8v: collar colour and name tag.
+	if pt.has("collar"):
+		pet["collar"] = str(pt.collar)
+	if pt.has("tag"):
+		pet["tag"] = bool(pt.tag)
 	tractor = data.get("tractor", {})
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))

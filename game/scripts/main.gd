@@ -640,6 +640,8 @@ func _process(delta: float) -> void:
 		return
 	if _sleeping or _on_trip:
 		return
+	if Engine.get_process_frames() % 45 == 0:
+		_update_wear()
 	_check_piles(delta)
 	if build and build.active:
 		cursor.visible = false
@@ -1780,10 +1782,7 @@ func _do_interact(t: Dictionary) -> void:
 	match t.kind:
 		"pet":
 			if pet:
-				player.do_action(pet.position, "reach")
-				pet.pat()
-				Sfx.play("pet", -3.0)
-				Game.toast.emit("%s %s" % [str(Game.pet.get("name", "")), "wags happily" if Game.pet.get("kind") == "dog" else "purrs"], "heart")
+				open_pet_card()
 			return
 		"hana":
 			open_dialogue()
@@ -2065,6 +2064,141 @@ func _open_market_panel(earned := 0) -> void:
 	m.home_requested.connect(drive_home)
 	m.stall_requested.connect(open_market_day)
 	hud.open_modal(m)
+
+
+# ---------- build-8w: weather clothes ----------
+## Rain or a storm: slicker and sou'wester. Winter or snow: sweater, scarf, bobble hat.
+func wear_for_weather() -> String:
+	if Game.weather in ["rain", "storm"]:
+		return "rain"
+	if Game.season() == "winter" or Game.weather == "snow":
+		return "cold"
+	return ""
+
+
+func _update_wear() -> void:
+	if player and player.chibi and player.chibi.has_method("set_wear"):
+		player.chibi.set_wear(wear_for_weather())
+
+
+# ---------- build-8v: the pet card ----------
+var pet_card: Control = null
+var pet_buttons := {}
+
+
+func pat_pet() -> void:
+	player.do_action(pet.position, "reach")
+	pet.pat()
+	Sfx.play("pet", -3.0)
+	Game.toast.emit("%s %s" % [str(Game.pet.get("name", "")), "wags happily" if Game.pet.get("kind") == "dog" else "purrs"], "heart")
+
+
+func open_pet_card() -> void:
+	if pet == null or hud.is_modal_open():
+		return
+	var nm := str(Game.pet.get("name", "Your pet"))
+	var dog: bool = Game.pet.get("kind") == "dog"
+	var parts := UiKit.modal(nm, 700)
+	pet_card = parts[0]
+	var body: VBoxContainer = parts[1]
+	pet_buttons.clear()
+	var love := Game.pet_love()
+	var nxt := ""
+	for t in Game.PET_TRICKS:
+		if love < int(t[1]):
+			nxt = "  ·  Learns \"%s\" at %d hearts" % [t[2], int(t[1])]
+			break
+	body.add_child(UiKit.label("%s%s  (%d/%d)%s" % ["♥".repeat(love), "♡".repeat(Game.PET_LOVE_MAX - love), Game.pet_pts() % Game.PET_PTS, Game.PET_PTS, nxt], 20, Color("e0607a")))
+	var l := UiKit.label("A pat, a game of %s and a full bowl each make %s happier once a day." % ["fetch" if dog else "chase-the-string", nm], 17, UiKit.MUTED, false)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size.x = 640
+	body.add_child(l)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	body.add_child(row)
+	var pb := UiKit.button("Pat", "green", 20)
+	pb.pressed.connect(func():
+		close_panels()
+		pat_pet())
+	row.add_child(pb)
+	pet_buttons["pat"] = pb
+	var fb := UiKit.button(("Play fetch" if dog else "Play with string") + " (%d energy)" % Game.FETCH_ENERGY if Game.pet_can_fetch() else "Played today", "green", 20)
+	fb.disabled = not Game.pet_can_fetch()
+	fb.pressed.connect(func():
+		close_panels()
+		if Game.pet_fetch():
+			var fwd: Vector3 = player.facing_point(2.6)
+			player.do_action(fwd, "reach")
+			pet.fetch(Vector3(fwd.x, 0, fwd.z)))
+	row.add_child(fb)
+	pet_buttons["fetch"] = fb
+	var food := Game.pet_food()
+	var bb := UiKit.button("Bowl is full" if Game.pet_bowl_full() else ("Fill the bowl (1 %s)" % Game.item_name(food).to_lower() if food != "" else "Nothing for the bowl"), "green", 20)
+	bb.disabled = Game.pet_bowl_full() or food == ""
+	bb.tooltip_text = "Fish, eggs, milk or any crop from your basket"
+	bb.pressed.connect(func():
+		close_panels()
+		var f := Game.pet_feed()
+		if f != "":
+			Sfx.play("pickup", -4.0)
+			pet.refresh_bowl()
+			Game.toast.emit("You filled %s's bowl with %s" % [nm, Game.item_name(f).to_lower()], "heart"))
+	row.add_child(bb)
+	pet_buttons["bowl"] = bb
+	# Tricks.
+	var tr := HBoxContainer.new()
+	tr.alignment = BoxContainer.ALIGNMENT_CENTER
+	tr.add_theme_constant_override("separation", 8)
+	body.add_child(tr)
+	tr.add_child(UiKit.label("Tricks:", 18, UiKit.DARK))
+	for t in Game.PET_TRICKS:
+		var ok := love >= int(t[1])
+		var b := UiKit.button(str(t[2]) if ok else "%s (%d♥)" % [t[2], int(t[1])], "tan", 16)
+		b.disabled = not ok
+		var tid: String = t[0]
+		b.pressed.connect(func():
+			close_panels()
+			pet.do_trick(tid)
+			Sfx.play("pet", -4.0))
+		tr.add_child(b)
+		pet_buttons["trick:" + tid] = b
+	# Collar and name tag.
+	var cr := HBoxContainer.new()
+	cr.alignment = BoxContainer.ALIGNMENT_CENTER
+	cr.add_theme_constant_override("separation", 8)
+	body.add_child(cr)
+	cr.add_child(UiKit.label("Collar (%d):" % Game.COLLAR_PRICE, 18, UiKit.DARK))
+	for c in Game.PET_COLLARS:
+		var on: bool = str(Game.pet.get("collar", "")) == c
+		var b := UiKit.button(str(c).capitalize() + (" ✓" if on else ""), "gold" if on else "tan", 16)
+		b.disabled = on or Game.coins < Game.COLLAR_PRICE
+		var cc: String = c
+		b.pressed.connect(func():
+			if Game.buy_collar(cc):
+				Sfx.play("coin", -4.0)
+				pet.refresh_collar()
+				close_panels()
+				open_pet_card())
+		cr.add_child(b)
+		pet_buttons["collar:" + c] = b
+	var tb := UiKit.button("Name tag ✓" if Game.pet.get("tag", false) else "Name tag (%d)" % Game.TAG_PRICE, "tan", 16)
+	tb.disabled = bool(Game.pet.get("tag", false)) or str(Game.pet.get("collar", "")) == "" or Game.coins < Game.TAG_PRICE
+	tb.tooltip_text = "Needs a collar first"
+	tb.pressed.connect(func():
+		if Game.buy_tag():
+			Sfx.play("coin", -4.0)
+			pet.refresh_collar()
+			close_panels()
+			open_pet_card())
+	cr.add_child(tb)
+	pet_buttons["tag"] = tb
+	var close := UiKit.button("Close", "tan", 20)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(close_panels)
+	body.add_child(close)
+	hud.open_modal(pet_card)
+	player.input_enabled = false
 
 
 # ---------- build-8u: inside the house ----------

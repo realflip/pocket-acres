@@ -4,6 +4,14 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8w beta": [
+		"Weather clothes: your farmer pulls on a yellow slicker and sou'wester in the rain, and a sweater, scarf and bobble hat in winter and snow.",
+	],
+	"v0.8v beta": [
+		"Click your pet for its card: pat it, play fetch (or string, for a cat), fill its bowl, ask for tricks, buy a collar and a name tag.",
+		"Tricks unlock with friendship: Sit (2 hearts), Roll over (4), Spin (6), High five (8), Play dead (10).",
+		"A pat, a game and a full bowl each add friendship once a day; 3 points make a heart.",
+	],
 	"v0.8u beta": [
 		"Go inside your house: click the door. The cabin is one cosy room; the cottage and farmhouse have a bedroom, kitchen and living room.",
 		"Inside: the bed (sleep), wardrobe (change outfit), stove (cook), sofa (rest) and radio (music on/off). The doormat or Go outside takes you back out.",

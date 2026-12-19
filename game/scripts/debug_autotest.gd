@@ -278,6 +278,7 @@ func _run_art() -> void:
 	await _test_pond_art()
 	_test_ui_sounds_8b()
 	await _test_train_traffic_art()
+	await _test_8w()
 	await _test_8d_art(p)
 	Game.set_look("a", "m")
 	await _frames(4)
@@ -1148,6 +1149,8 @@ func _run_build() -> void:
 	await _test_8s()
 	await _test_8t()
 	await _test_8u()
+	await _test_8v()
+	await _test_8w()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3316,6 +3319,95 @@ func _test_8o() -> void:
 	await _shot("o4_pause_sign")
 	main.close_panels()
 	await _frames(3)
+
+
+## build-8w: weather clothes on the farmer.
+func _test_8w() -> void:
+	var wx := Game.weather
+	var ch = main.player.chibi
+	if ch == null:
+		_log("8w: no chibi")
+		return
+	var rows := []
+	for w in ["rain", "snow", "sunny"]:
+		Game.weather = w
+		main._update_wear()
+		await _frames(4)
+		rows.append("%s -> '%s' (%d pieces) head box %s torso box %s scale %s head scale %s" % [w, ch.wear, ch._wear_nodes.size(), ch._local_box(ch._head, ch._hat_parts), ch._local_box(ch._body, [ch._head, ch._arm_l, ch._arm_r, ch._leg_l, ch._leg_r]), ch.scale, ch._head.scale])
+		if w != "sunny":
+			_focus(main.player.global_position + Vector3(0, 0.5, 0), 2.2)
+			await _frames(15)
+			await _shot("w_%s_clothes" % w)
+	Game.weather = wx
+	main._update_wear()
+	_log("8w weather clothes: %s; now '%s'" % [rows, ch.wear])
+
+
+## build-8v: the pet card: pat, fetch, bowl, tricks, collar + tag.
+func _test_8v() -> void:
+	if main.pet == null:
+		_log("8v pet: no pet on this farm")
+		return
+	var keep: Dictionary = Game.pet.duplicate(true)
+	var c0 := Game.coins
+	Game.pet["pts"] = 12
+	Game.pet["love"] = 4
+	Game.pet.erase("fetch_day")
+	Game.pet.erase("bowl_day")
+	Game.pet.erase("ate_day")
+	Game.pet.erase("collar")
+	Game.pet.erase("tag")
+	Game.energy = maxi(Game.energy, 40)
+	Game.add_item("carrot", 1)
+	main.pet.position = main.player.global_position + Vector3(0.8, 0, 0.3)
+	main.open_pet_card()
+	await _frames(8)
+	await _shot("v1_pet_card")
+	var tricks_on := []
+	for t in Game.PET_TRICKS:
+		if not main.pet_buttons["trick:" + t[0]].disabled:
+			tricks_on.append(t[0])
+	_log("8v card: buttons=%d tricks unlocked=%s fetch on=%s bowl '%s'" % [main.pet_buttons.size(), tricks_on, not main.pet_buttons.fetch.disabled, main.pet_buttons.bowl.text])
+	# Fetch.
+	var p0 := Game.pet_pts()
+	main.pet_buttons.fetch.pressed.emit()
+	var went := false
+	for i in 600:
+		await _frames(1)
+		if main.pet.fetch_state == "back":
+			went = true
+		if went and main.pet.fetch_state == "":
+			break
+	_log("8v fetch: went out=%s done=%s pts %d -> %d" % [went, main.pet.fetch_state == "", p0, Game.pet_pts()])
+	# Bowl.
+	main.open_pet_card()
+	await _frames(4)
+	main.pet_buttons.bowl.pressed.emit()
+	var ate := false
+	for i in 600:
+		await _frames(1)
+		if int(Game.pet.get("ate_day", -1)) == Game.day:
+			ate = true
+			break
+	_log("8v bowl: full=%s ate=%s pts now %d hearts %d" % [Game.pet_bowl_full(), ate, Game.pet_pts(), Game.pet_love()])
+	# Trick, collar and tag.
+	main.pet.do_trick("roll")
+	await _frames(40)
+	await _shot("v2_trick_roll")
+	main.open_pet_card()
+	await _frames(4)
+	main.pet_buttons["collar:red"].pressed.emit()
+	await _frames(4)
+	main.pet_buttons["tag"].pressed.emit()
+	await _frames(6)
+	main.close_panels()
+	_focus(main.pet.position + Vector3(0, 0.3, 0), 2.0)
+	await _frames(20)
+	await _shot("v3_collar_tag")
+	_log("8v collar: '%s' tag=%s coins -%d" % [Game.pet.get("collar", ""), Game.pet.get("tag", false), c0 - Game.coins])
+	Game.pet = keep
+	main.pet.refresh_collar()
+	Game.coins = c0
 
 
 ## build-8u: inside the house (use things, decorate, wardrobe, leave).

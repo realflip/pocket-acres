@@ -108,6 +108,141 @@ func _fit_hat() -> void:
 	hat.rotation.x = HAT_FIT[outfit][1]
 
 
+# ---------- build-8w: weather clothes (Marlon picked it with the farmer's personality) ----------
+## "" (the outfit as is), "rain" (yellow slicker and sou'wester) or "cold" (knit sweater, scarf
+## and a bobble hat). Drawn over the outfit; the outfit's own hat hides while one is on.
+var wear := ""
+var _wear_nodes: Array[Node3D] = []
+var _hat_parts: Array[Node3D] = []
+
+
+func set_wear(kind: String) -> void:
+	if kind == wear or _body == null or _head == null:
+		return
+	wear = kind
+	for n in _wear_nodes:
+		if is_instance_valid(n):
+			n.queue_free()
+	_wear_nodes.clear()
+	if _hat_parts.is_empty():
+		for mi in _head.find_children("*", "MeshInstance3D", true, false):
+			var nm := String(mi.name).to_lower()
+			if "brim" in nm or "crown" in nm or "kasa" in nm or "seam" in nm or "hat" in nm or "band" in nm:
+				_hat_parts.append(mi)
+	for h in _hat_parts:
+		h.visible = kind == ""
+	if kind == "":
+		return
+	var torso := _local_box(_body, [_head, _arm_l, _arm_r, _leg_l, _leg_r])
+	var head := _local_box(_head, _hat_parts)
+	var coat_c := Color("f2c230") if kind == "rain" else Color("b8473a")
+	var hat_c := Color("f2c230") if kind == "rain" else Color("3d6fd1")
+	# The coat: a rounded shell a little bigger than the torso.
+	var coat := MeshInstance3D.new()
+	var cm := CylinderMesh.new() # a slicker / sweater: narrower at the shoulders
+	cm.top_radius = torso.size.x * 0.4
+	cm.bottom_radius = torso.size.x * 0.53
+	cm.height = torso.size.y * 0.92
+	cm.radial_segments = 20
+	coat.mesh = cm
+	coat.material_override = _wear_mat(coat_c, 0.45 if kind == "rain" else 0.9)
+	coat.position = torso.get_center() + Vector3(0, -torso.size.y * 0.02, 0)
+	coat.scale = Vector3(1.0, 1.0, torso.size.z / maxf(0.001, torso.size.x) * 1.05)
+	_body.add_child(coat)
+	_wear_nodes.append(coat)
+	# Sleeves on the arms.
+	for arm in [_arm_l, _arm_r]:
+		if arm == null:
+			continue
+		var ab := _local_box(arm, [])
+		var sl := MeshInstance3D.new()
+		var sm := CapsuleMesh.new()
+		sm.radius = maxf(ab.size.x, ab.size.z) * 0.6
+		sm.height = maxf(ab.size.y * 0.75, sm.radius * 2.0 + 0.01)
+		sl.mesh = sm
+		sl.material_override = coat.material_override
+		sl.position = ab.get_center() + Vector3(0, ab.size.y * 0.12, 0)
+		arm.add_child(sl)
+		_wear_nodes.append(sl)
+	# The hat: a dome on top of the head (+ a wide back brim for rain, a bobble for cold).
+	var r := minf(head.size.x, head.size.z) * 0.44
+	var top := head.position.y + head.size.y
+	var dome := MeshInstance3D.new()
+	var dm := SphereMesh.new()
+	dm.radius = r
+	dm.height = r * 2.0
+	dome.mesh = dm
+	dome.material_override = _wear_mat(hat_c, 0.5)
+	# A flattened cap over the top of the head.
+	dome.scale = Vector3(1.05, 0.62, 1.05)
+	dome.position = Vector3(head.get_center().x, top - r * 0.5, head.get_center().z)
+	_head.add_child(dome)
+	_wear_nodes.append(dome)
+	if kind == "rain":
+		var brim := MeshInstance3D.new()
+		var bm := CylinderMesh.new()
+		bm.top_radius = r * 1.35
+		bm.bottom_radius = r * 1.45
+		bm.height = r * 0.08
+		brim.mesh = bm
+		brim.material_override = dome.material_override
+		brim.position = dome.position + Vector3(0, -r * 0.12, -r * 0.12)
+		brim.rotation.x = 0.18
+		_head.add_child(brim)
+		_wear_nodes.append(brim)
+	else:
+		var bob := MeshInstance3D.new()
+		var sb := SphereMesh.new()
+		sb.radius = r * 0.28
+		sb.height = r * 0.56
+		bob.mesh = sb
+		bob.material_override = _wear_mat(Color("f6f2ea"), 0.9)
+		bob.position = dome.position + Vector3(0, r * 0.5, 0)
+		_head.add_child(bob)
+		_wear_nodes.append(bob)
+		# Scarf: a ring round the neck.
+		var sc := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = cm.top_radius * 0.7
+		tm.outer_radius = cm.top_radius * 1.15
+		sc.mesh = tm
+		sc.material_override = _wear_mat(Color("f6f2ea"), 0.9)
+		sc.position = Vector3(torso.get_center().x, torso.position.y + torso.size.y * 0.95, torso.get_center().z)
+		sc.scale = Vector3(1.0, 0.55, 1.0)
+		_body.add_child(sc)
+		_wear_nodes.append(sc)
+
+
+func _wear_mat(c: Color, rough: float) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = c
+	m.roughness = rough
+	return m
+
+
+## The meshes under pivot (not under any skipped node) as one box in pivot space.
+func _local_box(pivot: Node3D, skip: Array) -> AABB:
+	var out := AABB()
+	var first := true
+	for mi in pivot.find_children("*", "MeshInstance3D", true, false):
+		var inside_skip := false
+		var xf := Transform3D()
+		var n: Node = mi
+		while n != null and n != pivot:
+			if n in skip:
+				inside_skip = true
+				break
+			if n is Node3D:
+				xf = (n as Node3D).transform * xf
+			n = n.get_parent()
+		if inside_skip or mi in _wear_nodes or not (mi as MeshInstance3D).is_visible_in_tree():
+			continue
+		var b: AABB = xf * (mi as MeshInstance3D).get_aabb()
+		out = b if first else out.merge(b)
+		first = false
+	return out if not first else AABB(Vector3(-0.1, 0, -0.1), Vector3(0.2, 0.3, 0.2))
+
+
 ## A node's transform in the head pivot's space (works before we're in the scene tree).
 func _in_head(n: Node3D) -> Transform3D:
 	var t := Transform3D()

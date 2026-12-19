@@ -24,6 +24,16 @@ var _dig_at := 99.0 # the hour (today) it means to dig
 var _dig_day := -1
 var _away := false # you were in town
 var _greet_t := 0.0
+## build-8v: tricks, fetch, the bowl, the collar.
+var trick := "" # the trick being shown
+var _trick_t := 0.0
+var fetch_state := "" # "", out, back
+var _fetch_at := Vector3.ZERO
+var _stick: Node3D
+var _collar: Node3D
+var _bowl: Node3D
+var _bowl_food: Node3D
+var _eat_t := 0.0
 
 
 func setup(m: Node3D, k: String) -> void:
@@ -110,6 +120,96 @@ func _build() -> void:
 	_bubble.texture = load("res://ui/icons/moon.png")
 	_bubble.visible = false
 	add_child(_bubble)
+	refresh_collar()
+
+
+## build-8v: a collar round the neck (and a gold name tag), as bought.
+func refresh_collar() -> void:
+	if _collar:
+		_collar.queue_free()
+		_collar = null
+	var c := str(Game.pet.get("collar", ""))
+	if c == "" or not Game.PET_COLLARS.has(c):
+		return
+	_collar = Node3D.new()
+	_collar.position = Vector3(0, 0.24, 0.12)
+	_body.add_child(_collar)
+	var ring := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.065
+	tm.outer_radius = 0.085
+	ring.mesh = tm
+	ring.material_override = _mat(Color(Game.PET_COLLARS[c]))
+	ring.rotation.x = PI / 2.0 - 0.5
+	_collar.add_child(ring)
+	if bool(Game.pet.get("tag", false)):
+		_ball(_collar, 0.022, Vector3(0, -0.06, 0.06), _mat(Color("e8c040")), Vector3(1.0, 1.0, 0.4))
+
+
+func _exit_tree() -> void:
+	for n in [_bowl, _stick]:
+		if n and is_instance_valid(n):
+			n.queue_free()
+
+
+func do_trick(id: String) -> void:
+	trick = id
+	_trick_t = 2.2
+	_state = "idle"
+	_heart_t = 1.0
+
+
+## Run out to p for the stick, then bring it back to the farmer.
+func fetch(p: Vector3) -> void:
+	fetch_state = "out"
+	_fetch_at = p
+	if _stick == null:
+		_stick = MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.012
+		cm.bottom_radius = 0.012
+		cm.height = 0.26
+		(_stick as MeshInstance3D).mesh = cm
+		(_stick as MeshInstance3D).material_override = _mat(Color("8a5a36"))
+		_stick.rotation.z = PI / 2.0
+		get_parent().add_child(_stick)
+	_stick.position = p + Vector3(0, 0.03, 0)
+	_stick.visible = true
+
+
+## The bowl by its bed (pet house, or the porch). Full today = food in it until it eats.
+func refresh_bowl() -> void:
+	if _bowl == null:
+		_bowl = Node3D.new()
+		_bowl.name = "PetBowl"
+		get_parent().add_child(_bowl)
+		var b := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.1
+		cm.bottom_radius = 0.075
+		cm.height = 0.06
+		b.mesh = cm
+		b.material_override = _mat(Color("c0392b") if kind == "dog" else Color("3d6fd1"))
+		b.position.y = 0.03
+		_bowl.add_child(b)
+		_bowl_food = _ball(_bowl, 0.07, Vector3(0, 0.065, 0), _mat(Color("b07a3c")), Vector3(1.0, 0.35, 1.0))
+	var at := _porch() + Vector3(0.35, 0, 0.15)
+	if not at.is_finite(): # no house yet (first setup)
+		_bowl.visible = false
+		return
+	_bowl.visible = true
+	_bowl.position = at
+	_bowl_food.visible = Game.pet_bowl_full() and _eat_t <= 0.0 and int(Game.pet.get("ate_day", -1)) != Game.day
+
+
+func bowl_pos() -> Vector3:
+	refresh_bowl()
+	return _bowl.position
+
+
+func eat() -> void:
+	_eat_t = 3.0
+	Game.pet["ate_day"] = Game.day
 
 
 func _porch() -> Vector3:
@@ -199,6 +299,17 @@ func pat() -> void:
 
 func _process(delta: float) -> void:
 	_t += delta
+	if (_bowl == null or Engine.get_process_frames() % 30 == 0) and is_inside_tree() and main:
+		refresh_bowl()
+	# build-8v: a trick: stand still and show it.
+	if _trick_t > 0.0:
+		_trick_t -= delta
+		_show_trick(delta)
+		if _trick_t <= 0.0:
+			trick = ""
+			_body.rotation = Vector3.ZERO
+			_body.position.y = 0.0
+		return
 	var target := position
 	var trip: bool = main.get("_on_trip") == true
 	if trip:
@@ -233,6 +344,34 @@ func _process(delta: float) -> void:
 		if _state == "follow":
 			var side := Vector3(position.x - pp.x, 0, position.z - pp.z).normalized()
 			target = pp + side * near
+		# build-8v: fetch: out to the stick, then back with it.
+		if fetch_state == "out":
+			_state = "follow"
+			target = _fetch_at
+			if Vector2(_fetch_at.x - position.x, _fetch_at.z - position.z).length() < 0.15:
+				fetch_state = "back"
+		elif fetch_state == "back":
+			_state = "follow"
+			target = pp + Vector3(position.x - pp.x, 0, position.z - pp.z).normalized() * 0.45
+			if _stick:
+				_stick.position = position + Basis(Vector3.UP, rotation.y) * Vector3(0, 0.3, 0.26)
+			if d < 0.6:
+				fetch_state = ""
+				_state = "idle"
+				_heart_t = 1.2
+				_float_icon("heart")
+				if _stick:
+					_stick.visible = false
+		# build-8v: a full bowl: trot over and eat.
+		elif _bowl and Game.pet_bowl_full() and int(Game.pet.get("ate_day", -1)) != Game.day and _eat_t <= 0.0:
+			_state = "follow"
+			target = _bowl.position + Vector3(-0.22, 0, 0)
+			if Vector2(target.x - position.x, target.z - position.z).length() < 0.12:
+				eat()
+		if _eat_t > 0.0:
+			_eat_t -= delta
+			_state = "idle"
+			target = position
 		# Staying put at midday on a dry day: it lies down in the sun.
 		var pv: Vector3 = main.player.velocity if "velocity" in main.player else Vector3.ZERO
 		_still_t = _still_t + delta if pv.length() < 0.05 and _state == "idle" else 0.0
@@ -282,3 +421,27 @@ func _process(delta: float) -> void:
 	_bubble.visible = asleep and not sun_nap
 	if _heart_t > 0.0:
 		_heart_t -= delta
+	if _eat_t > 0.0:
+		_body.rotation.x = 0.3
+		_head.rotation.x = 0.8 + sin(_t * 12.0) * 0.1
+
+
+func _show_trick(delta: float) -> void:
+	var k := 1.0 - _trick_t / 2.2
+	_tail.rotation.z = sin(_t * 14.0) * 0.7
+	match trick:
+		"sit":
+			_body.rotation.x = -0.45
+			_head.rotation.x = -0.2
+		"roll":
+			_body.rotation.z = k * TAU
+			_body.position.y = 0.06 * sin(k * PI)
+		"spin":
+			rotation.y += delta * 9.0
+		"paw":
+			_body.rotation.x = -0.5
+			if _legs.size() > 3:
+				_legs[3].rotation.x = -1.4 + sin(_t * 10.0) * 0.2
+		"dead":
+			_body.rotation.z = minf(1.0, k * 3.0) * PI / 2.0
+			_body.position.y = -0.05
