@@ -8,9 +8,9 @@ extends Node3D
 ## weather (Game.FISH); each one moves its own way (speed, dart).
 
 const BITE_WINDOW := 1.1 # seconds to hook it once the bobber dips
-const ZONE_H := 0.27 # the green zone's height (share of the bar)
+const ZONE_H := 0.3 # the green zone's height (share of the bar)
 const FILL := 0.36 # meter gained per second with the fish in the zone
-const DRAIN := 0.28 # ... lost per second without it
+const DRAIN := 0.24 # ... lost per second without it
 const BAR := Vector2(70, 380) # the bar on screen (px)
 
 var main: Node3D
@@ -88,6 +88,26 @@ func start(w: Dictionary) -> void:
 	if d.length() < 0.01:
 		d = Vector3(0, 0, 1)
 	d = d.normalized()
+	# build-8m: stand on a bit of bank you can walk to (the lane pond is out past your hedge).
+	var world = main.world
+	if world and world.has_method("reaches"):
+		var cands: Array = []
+		for k in 16:
+			var ang := TAU * k / 16.0
+			var dd := Vector3(cos(ang), 0, sin(ang))
+			cands.append(dd)
+		cands.sort_custom(func(x, y): return (c + Vector3(x.x * w.rx, 0, x.z * w.rz)).distance_to(here) < (c + Vector3(y.x * w.rx, 0, y.z * w.rz)).distance_to(here))
+		var found := false
+		for dd in cands:
+			var spot: Vector3 = c + Vector3(dd.x * w.rx, 0, dd.z * w.rz) + dd * 0.32
+			spot.y = 0.0
+			if world.reaches(here, spot):
+				d = dd
+				found = true
+				break
+		if not found:
+			Game.toast.emit("Can't find a way to the water from here", "rod")
+			return
 	var edge := c + Vector3(d.x * w.rx, 0, d.z * w.rz)
 	_shore = edge + d * 0.32
 	_shore.y = 0.0
@@ -282,10 +302,11 @@ func _draw_line() -> void:
 
 # ---------- the catch meter ----------
 func _reel(delta: float) -> void:
+	delta = minf(delta, 0.05) # a long frame (a hitch, a screenshot) mustn't fling the bar or empty the meter
 	var f: Dictionary = Game.FISH.get(fish, {"speed": 0.4, "dart": 0.2})
 	# The fish: drifts toward a goal; now and then darts to a new one (quicker fish dart more).
-	var spd := 0.25 + 0.9 * float(f.speed)
-	if _rng.randf() < delta * (0.6 + float(f.dart) * 1.6) or absf(_fish_goal - fish_y) < 0.03:
+	var spd := 0.2 + 0.7 * float(f.speed)
+	if _rng.randf() < delta * (0.5 + float(f.dart) * 1.2) or absf(_fish_goal - fish_y) < 0.03:
 		var jump := _rng.randf_range(0.15, 0.35 + 0.5 * float(f.dart))
 		_fish_goal = clampf(fish_y + jump * (1.0 if _rng.randf() < 0.5 else -1.0), 0.04, 0.96)
 	var want := clampf((_fish_goal - fish_y) * 6.0, -spd, spd)
@@ -294,7 +315,7 @@ func _reel(delta: float) -> void:
 	# The zone: rises while you hold, sinks when you let go.
 	var hold := _holding or Input.is_action_pressed("use") or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	if autoplay:
-		hold = fish_y > zone_y + ZONE_H * 0.5
+		hold = fish_y - (zone_y + ZONE_H * 0.5) > _zone_v * 0.35 # aims where the zone is heading
 	_zone_v += (2.6 if hold else -2.3) * delta
 	_zone_v = clampf(_zone_v, -1.3, 1.3)
 	zone_y += _zone_v * delta

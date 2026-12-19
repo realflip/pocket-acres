@@ -157,9 +157,10 @@ func _build_ground() -> void:
 		var w := StaticBody3D.new()
 		var wc := CollisionShape3D.new()
 		var wb := BoxShape3D.new()
-		wb.size = Vector3(size + 2, 2.0, 0.4) if i < 2 else Vector3(0.4, 2.0, size + 2)
+		# build-8m: at the outer rim of the countryside (you can walk out to the lane pond now).
+		wb.size = Vector3(size + RING * 2, 2.0, 0.4) if i < 2 else Vector3(0.4, 2.0, size + RING * 2)
 		wc.shape = wb
-		var h := size * 0.5 + 0.2
+		var h := size * 0.5 + RING - 0.2
 		wc.position = [Vector3(0, 1, -h), Vector3(0, 1, h), Vector3(-h, 1, 0), Vector3(h, 1, 0)][i]
 		w.add_child(wc)
 		_ground.add_child(w)
@@ -1306,6 +1307,7 @@ func _build_countryside() -> void:
 			tr.position = p + Vector3(rng.randf_range(-0.3, 0.3), 0, rng.randf_range(-0.3, 0.3))
 			tr.rotation.y = rng.randf() * TAU
 			cs.add_child(tr)
+			ring_trees.append(tr.position)
 
 
 ## Shallow paddy water: a muddy, slightly shiny blue-green.
@@ -1776,12 +1778,24 @@ func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
 
 
 # ---------- walking grid (pathfinding for the farmer) ----------
+## build-8m: the walking grid also covers the countryside ring around your land (RING tiles each
+## side), so the farmer can walk out of the gate and round to the lane pond to fish. The hedgerow
+## round your land walls it off except at the lane; the pond, the railway, the ring's trees and the
+## village houses are solid.
+func nav_cells() -> int:
+	return (size + RING * 2) * NAV
+
+
+func _tile_cells(i: int, j: int) -> Rect2i:
+	return Rect2i((i + RING) * NAV, (j + RING) * NAV, NAV, NAV)
+
+
 func _build_nav() -> void:
 	_nav = AStarGrid2D.new()
-	var n := size * NAV
+	var n := nav_cells()
 	_nav.region = Rect2i(0, 0, n, n)
 	_nav.cell_size = Vector2(1.0 / NAV, 1.0 / NAV)
-	_nav.offset = Vector2(-size * 0.5, -size * 0.5) + _nav.cell_size * 0.5
+	_nav.offset = Vector2(-size * 0.5 - RING, -size * 0.5 - RING) + _nav.cell_size * 0.5
 	_nav.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 	_nav.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 	_nav.update()
@@ -1790,7 +1804,7 @@ func _build_nav() -> void:
 			# Land you don't own is off limits, but the public lane outside your gate isn't:
 			# the mailbox and notice board stand on it.
 			if not Game.owned(Vector2i(i, j)) and not Game.on_lane(Vector2i(i, j)):
-				_nav.fill_solid_region(Rect2i(i * NAV, j * NAV, NAV, NAV), true)
+				_nav.fill_solid_region(_tile_cells(i, j), true)
 	# Pad the edge of land you don't own by the farmer's width too, as buildings are: without it
 	# a building next to the edge left a sliver one walking cell wide that the farmer can't
 	# fit through (build-7k: stuck by the silo on the way to the greenhouse site).
@@ -1832,6 +1846,7 @@ func _build_nav() -> void:
 			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)) + _PAD2, p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1] + _PAD2, b[2])
+	_ring_solids()
 	for q in Game.pens():
 		var parts := pen_parts(q)
 		for sg in pen_fence_segments(parts):
@@ -1841,6 +1856,47 @@ func _build_nav() -> void:
 		_solid_box(parts.trough, Vector2(0.58, 0.2), 0.0)
 		_solid_box(parts.feeder, Vector2(0.2, 0.5), 0.0)
 	_nav_dirty = false
+
+
+## build-8m: what blocks walking out in the countryside ring.
+var ring_trees: Array[Vector3] = [] # set by _build_countryside
+func _ring_solids() -> void:
+	var hh := size * 0.5 + 0.6 # the hedgerow line (see the decor)
+	var lane_x := Game.tile_world(Game.LANE_X, 0).x
+	var span := size * 0.5 + 1.2
+	# The hedgerow on all four sides, open where the lane leaves (south).
+	for side in 4:
+		var c: Vector3 = [Vector3(0, 0, -hh), Vector3(0, 0, hh), Vector3(-hh, 0, 0), Vector3(hh, 0, 0)][side]
+		var half := Vector2(span, 0.42) if side < 2 else Vector2(0.42, span)
+		if side == 1:
+			# Two pieces either side of the lane gap.
+			var lo := -span
+			var hi := span
+			var gl := lane_x - 0.75
+			var gr := lane_x + 0.75
+			_solid_box(Vector3((lo + gl) * 0.5, 0, hh), Vector2((gl - lo) * 0.5, 0.42), 0.0)
+			_solid_box(Vector3((gr + hi) * 0.5, 0, hh), Vector2((hi - gr) * 0.5, 0.42), 0.0)
+		else:
+			_solid_box(c, half, 0.0)
+	# The pond's water (the bank stays walkable), the railway, trees and village houses.
+	if pond_center != Vector3.INF:
+		var a := _cell(pond_center - Vector3(1.8, 0, 1.4))
+		var b := _cell(pond_center + Vector3(1.8, 0, 1.4))
+		for i in range(a.x, b.x + 1):
+			for j in range(a.y, b.y + 1):
+				var q := Vector2i(i, j)
+				if _nav.is_in_boundsv(q):
+					var w := _cell_world(q)
+					var dx := (w.x - pond_center.x) / 1.55
+					var dz := (w.z - pond_center.z) / 1.08
+					if dx * dx + dz * dz <= 1.0:
+						_nav.set_point_solid(q, true)
+	if track_z != 0.0:
+		_solid_box(Vector3(0, 0, track_z), Vector2(size * 0.5 + RING, 0.5), 0.0)
+	for t in ring_trees:
+		_solid_box(t, Vector2(0.22, 0.22) + _PAD2, 0.0)
+	for v in village_houses:
+		_solid_box(v, Vector2(0.9, 0.9), 0.0)
 
 
 ## Is this spot inside one of the nav_blockers (the parked truck), with a little margin?
@@ -1889,11 +1945,11 @@ func reaches(a: Vector3, b: Vector3) -> bool:
 
 
 func _cell(p: Vector3) -> Vector2i:
-	return Vector2i(floori((p.x + size * 0.5) * NAV), floori((p.z + size * 0.5) * NAV))
+	return Vector2i(floori((p.x + size * 0.5 + RING) * NAV), floori((p.z + size * 0.5 + RING) * NAV))
 
 
 func _cell_world(c: Vector2i) -> Vector3:
-	return Vector3(-size * 0.5 + (c.x + 0.5) / NAV, 0, -size * 0.5 + (c.y + 0.5) / NAV)
+	return Vector3(-size * 0.5 - RING + (c.x + 0.5) / NAV, 0, -size * 0.5 - RING + (c.y + 0.5) / NAV)
 
 
 func _free_cell_near(c: Vector2i) -> Vector2i:
@@ -1923,7 +1979,7 @@ func find_path(a: Vector3, b: Vector3) -> Array[Vector3]:
 	var out: Array[Vector3] = []
 	if _nav == null or _nav_dirty:
 		_build_nav()
-	var lim := size * NAV - 1
+	var lim := nav_cells() - 1
 	var ca := _free_cell_near(_cell(a).clamp(Vector2i.ZERO, Vector2i(lim, lim)))
 	var cb_raw := _cell(b).clamp(Vector2i.ZERO, Vector2i(lim, lim))
 	var cb := _free_cell_near(cb_raw)

@@ -541,7 +541,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8l beta"
+const VERSION := "v0.8m beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 var next_farm_name := "" # typed on the title screen for the next new game
@@ -2284,7 +2284,7 @@ func slot_count(i: int) -> int:
 	var id: String = hotbar()[i]
 	if id == "can" and can_needs_water():
 		return can_water # how much water is left
-	return -1 if is_tool(id) else count(id)
+	return -1 if is_tool(id) or id == "rod" else count(id) # (build-8m: the rod has no count)
 
 
 # ---------- chores ----------

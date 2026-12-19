@@ -518,7 +518,8 @@ func apply_layout() -> int:
 		if Game.owned(c) and not occ.has(c):
 			hana.talk_spot = Game.tile_world(c.x, c.y) + Vector3(0, 0, 0.25)
 			break
-	var half := Game.LAND_SIZE * 0.5 - 1.0
+	# build-8m: the camera follows you out into the countryside (to the lane pond) too.
+	var half := Game.LAND_SIZE * 0.5 + 3.0
 	camera.bounds = Rect2(-half, -half, half * 2.0, half * 2.0)
 	return lost
 

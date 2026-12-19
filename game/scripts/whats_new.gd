@@ -4,6 +4,11 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8m beta": [
+		"Fishing at the lane pond: you can now walk out of your gate and round to the pond by the railway. Pick the rod and click its water.",
+		"The fishing rod's hotbar slot no longer shows a 0.",
+		"Also new since v0.8k: fishing (the catch meter), planting trees, foraging, oats and barley as feed.",
+	],
 	"v0.8l beta": [
 		"Fishing! Buy a rod at the hardware store, cast into the lane pond or your duck pond, wait for the bobber to dip, then keep the fish in the green bar to land it. Different fish by season, time of day and weather, and a few rare ones.",
 		"Plant trees: saplings from the hardware store grow over a few days into trees you can chop for lumber.",

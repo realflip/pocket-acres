@@ -3067,7 +3067,7 @@ func _nav_map() -> void:
 	var w = main.world
 	w.find_path(main.player.global_position, main.player.global_position)
 	var nav: AStarGrid2D = w._nav
-	var n: int = w.size * w.NAV
+	var n: int = w.nav_cells()
 	var start: Vector2i = w._free_cell_near(w._cell(main.player.global_position))
 	var seen := {start: true}
 	var q: Array[Vector2i] = [start]
@@ -3090,7 +3090,7 @@ func _nav_map() -> void:
 			var reach := 0
 			for a in w.NAV:
 				for b2 in w.NAV:
-					var c := Vector2i(i * w.NAV + a, j * w.NAV + b2)
+					var c := Vector2i((i + w.RING) * w.NAV + a, (j + w.RING) * w.NAV + b2)
 					if not nav.is_point_solid(c):
 						free += 1
 						if seen.has(c):
@@ -3186,16 +3186,19 @@ func _test_8l() -> void:
 	await _frames(10)
 	var f = main.fishing
 	var wat: Dictionary = f.water_at(w.pond_center)
-	_log("8l rod bought=%s in hand=%s hotbar has rod=%s; water at pond=%s; fish here now=%s" % [bought, main.player.held_id, "rod" in Game.hotbar(), wat.get("where", ""), Game.fish_here("lane")])
+	_log("8m rod slot count=%d; 8l rod bought=%s in hand=%s hotbar has rod=%s; water at pond=%s; fish here now=%s" % [Game.slot_count(Game.hotbar().find("rod")), bought, main.player.held_id, "rod" in Game.hotbar(), wat.get("where", ""), Game.fish_here("lane")])
 	if not wat.is_empty():
-		main.player.global_position = w.pond_center + Vector3(2.4, 0, 0.6)
+		# build-8m: walk there for real, from the house, out of the gate and round the hedge.
+		main.player.global_position = main.house_door + Vector3(0, 0.05, 0.6)
+		var route: Array = w.find_path(main.player.global_position, w.pond_center + Vector3(0, 0, 1.5))
 		f.start(wat)
 		var g := 0
-		while f.state == "walk" and g < 900:
+		while f.state == "walk" and g < 3600:
 			g += 1
 			await _frames(1)
+		_log("8m walk to the lane pond: %d waypoints, frames=%d, farmer at %s (pond %s)" % [route.size(), g, main.player.global_position, w.pond_center])
 		_log("8l cast: state=%s fish=%s bobber=%s" % [f.state, f.fish, f._bobber != null])
-		_focus(w.pond_center, 3.4)
+		_focus((w.pond_center + main.player.global_position) * 0.5, 3.4)
 		await _frames(30)
 		await _shot("m11_fishing_wait")
 		if f.state == "wait":
@@ -3204,11 +3207,11 @@ func _test_8l() -> void:
 			while f.state == "wait" and g < 60:
 				g += 1
 				await _frames(1)
-			await _frames(5)
-			await _shot("m12_fishing_bite")
-			if f.state == "bite":
+			var bit: bool = f.state == "bite"
+			if bit:
 				f.on_press(true)
 				f.on_press(false)
+			_log("8m bite seen=%s, hooked -> state=%s" % [bit, f.state])
 			f.autoplay = true
 			await _frames(40)
 			await _shot("m13_fishing_meter")
