@@ -576,7 +576,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8w beta"
+const VERSION := "v0.8x beta"
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).

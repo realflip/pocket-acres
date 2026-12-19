@@ -5,6 +5,7 @@ extends Node3D
 const HOUSE_SIZE := 3 # build tiles
 ## Countryside around your land (looks only): this many tiles on each side.
 const RING := 5
+var yard_drawn := false # build-8x: for tests
 ## The country road along the south edge of the board: its tile row (your lane meets it here).
 var ROAD_ROW: int = Game.LAND_SIZE + 2
 
@@ -639,6 +640,10 @@ func refresh_house() -> void:
 		FarmPieces.apply_paint(house_node, ["siding", Game.WALL_HEX.cottage, Game.WALL_HEX.farmhouse][clampi(int(h.get("level", 1)) - 1, 0, 2)], Game.PAINTS[hp][1])
 	if int(h.get("up", -1)) >= 0:
 		_house_scaffold(house_node, int(h.up))
+	var yd := yard_depth(h)
+	yard_drawn = yd > 0
+	if yard_drawn:
+		FarmPieces.front_yard(house_node, int(h.get("level", 1)), yd)
 	house_node.position = Game.tile_world(h.x, h.z)
 	house_node.rotation.y = h.rot
 	add_child(house_node)
@@ -670,6 +675,43 @@ static func house_tiles(h: Dictionary) -> Array[Vector2i]:
 		for dz in range(-1, 2):
 			out.append(Vector2i(h.x + dx, h.z + dz))
 	return out
+
+
+## build-8x (Marlon): the front yard: 2 rows of 3 tiles in front of the house, reserved so the
+## yard (and later upgrades) always has room.
+const YARD_DEPTH := 2
+static func yard_tiles(h: Dictionary) -> Array[Vector2i]:
+	var out: Array[Vector2i] = []
+	if h.is_empty():
+		return out
+	var r: float = h.get("rot", 0.0)
+	var f := Vector2i(roundi(sin(r)), roundi(cos(r)))
+	var side := Vector2i(f.y, -f.x)
+	for k in range(2, 2 + YARD_DEPTH):
+		for sd in [-1, 0, 1]:
+			out.append(Vector2i(h.x, h.z) + f * k + side * sd)
+	return out
+
+
+## How many yard rows can be drawn (0-2): rows whose 3 tiles are yours and free, from the
+## house outward (the first cabin's second row is often land you haven't bought yet).
+func yard_depth(h: Dictionary) -> int:
+	if h.is_empty():
+		return 0
+	var occ := occupancy("yard_check", false)
+	var tiles := yard_tiles(h)
+	var d := 0
+	for row in YARD_DEPTH:
+		for k in 3:
+			var t: Vector2i = tiles[row * 3 + k]
+			if not Game.owned(t) or (occ.has(t) and occ[t] != "yard"):
+				return d
+		d += 1
+	return d
+
+
+func yard_ok(h: Dictionary) -> bool:
+	return yard_depth(h) == YARD_DEPTH
 
 
 static func house_front(h: Dictionary) -> Vector3:
@@ -835,6 +877,12 @@ func occupancy(skip := "", with_props := true) -> Dictionary:
 			occ[t] = p.kind
 	for key in Game.layout.get("decor", {}):
 		occ[key_tile(key)] = "decor"
+	# build-8x: the front yard (2 rows of 3 tiles in front of the house), kept free. Only tiles
+	# nothing else uses (an old save may have built there: the yard just isn't drawn then).
+	if skip != "house":
+		for t in yard_tiles(Game.layout.get("house", {})):
+			if not occ.has(t):
+				occ[t] = "yard"
 	return occ
 
 

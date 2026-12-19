@@ -9,6 +9,7 @@ signal save_as_requested(name: String) # build-8k: save into a new named slot
 signal quit_no_save
 signal replay_tutorial
 signal debug_next_season
+signal debug_tools # build-8x
 
 var in_game := true
 var buttons := {}
@@ -206,6 +207,11 @@ func _ready() -> void:
 		dbg.pressed.connect(func(): debug_next_season.emit())
 		row.add_child(dbg)
 		buttons["debug_season"] = dbg
+		# build-8x: testing tools (coins, materials, time, weather...).
+		var dt := UiKit.button("Testing tools (F8)", "gold", 18)
+		dt.pressed.connect(func(): debug_tools.emit())
+		row.add_child(dt)
+		buttons["debug_tools"] = dt
 	# build-8p: the farm name is renamed on the hanging sign above the window (tap the name);
 	# the old Farm name / Rename row is gone.
 	# build-8k: for testers only: opens the folder with the saves and the error log

@@ -410,7 +410,6 @@ static func cottage_house() -> Node3D:
 		_body(root, Vector3(2.6, 1.8, 2.0), Vector3(0, 0.9, -0.1))
 		barrel(root, Vector3(1.1, 0, -1.3), 0.16)
 		crate(root, Vector3(-1.05, 0.12, -1.3), 0.24, 0.3)
-		picket_fence(root)
 		return root
 	var wall := mat("f1e2c2")
 	var roof_m := mat("6d4c3d")
@@ -461,20 +460,65 @@ static func cottage_house() -> Node3D:
 	# Barrels and a woodpile out back.
 	barrel(root, Vector3(1.1, 0, -1.3), 0.16)
 	crate(root, Vector3(-1.05, 0.12, -1.3), 0.24, 0.3)
-	picket_fence(root) # build-8u (Marlon): a white picket fence round the front yard
 	return root
 
 
 ## A farmhouse: two storeys, white clapboard, a long front porch with a railing, rows of
 ## windows, a red roof and two chimneys.
+
+## build-8x (Marlon): the front yard, the 2 tiles in front of the house (local z 1.5 to 3.5):
+## a stepping-stone path to the gate, flower beds along the sides, round bushes, two small
+## trees, and from the cottage on a white picket fence round it (the farmhouse adds a birdbath).
+static func front_yard(root: Node3D, level: int, depth := 2) -> void:
+	var L := float(clampi(depth, 1, 2)) # rows of tiles: 1 (half a yard) or 2
+	var yard := Node3D.new()
+	yard.name = "FrontYard"
+	root.add_child(yard)
+	var stone := mat("bdb3a4", 0.95)
+	for k in int(3 * L):
+		var st := _cyl(yard, 0.16, 0.17, 0.03, Vector3(0.06 * (1 if k % 2 == 0 else -1), 0.015, 1.72 + k * 0.33), stone)
+		st.rotation.y = k * 0.7
+	var wood := mat("8a5a36")
+	var soil := mat("6b4a2e")
+	var blooms := ["e86a8a", "f2c94c", "f6f1e7", "b57edc", "f08a4b"]
+	for sx in [-1, 1]:
+		var bx: float = sx * 0.98
+		var bz := 1.5 + L * 0.5 + (0.05 if L > 1.0 else 0.1)
+		var blen := 0.6 * L
+		_box(yard, Vector3(0.5, 0.12, blen), Vector3(bx, 0.06, bz), wood)
+		_box(yard, Vector3(0.42, 0.125, blen - 0.08), Vector3(bx, 0.065, bz), soil)
+		for k in int(4 * L):
+			var fx: float = bx + (0.1 if k % 2 == 0 else -0.1)
+			var fz := bz - blen * 0.5 + 0.08 + k * 0.14
+			_ball(yard, 0.05, Vector3(fx, 0.17, fz), mat("5aa83c", 0.9, "leafsGreen"))
+			_ball(yard, 0.035, Vector3(fx, 0.22, fz), mat(blooms[(k + (0 if sx < 0 else 2)) % blooms.size()], 0.7))
+		var bush := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 0.2
+		sm.height = 0.32
+		sm.material = mat("4f9a3a", 0.9, "leafsGreen")
+		bush.mesh = sm
+		bush.position = Vector3(sx * 1.15, 0.15, 1.75)
+		yard.add_child(bush)
+		var t := tree(7 if sx < 0 else 3)
+		t.scale = Vector3.ONE * 0.38
+		t.position = Vector3(sx * 1.12, 0, 1.5 + L - 0.28)
+		if L < 2.0:
+			t.scale = Vector3.ONE * 0.3
+		yard.add_child(t)
+	if level >= 3:
+		var bb := 1.5 + L - 0.5
+		_cyl(yard, 0.06, 0.08, 0.32, Vector3(-0.5, 0.16, bb), stone)
+		_cyl(yard, 0.17, 0.12, 0.06, Vector3(-0.5, 0.35, bb), stone)
+		_cyl(yard, 0.14, 0.14, 0.01, Vector3(-0.5, 0.385, bb), mat("8fc6dc", 0.2))
+	if level >= 2:
+		picket_fence(yard, 1.45 + L, 1.05, 1.46, 0.45)
+
+
 ## build-8u: a white picket fence round the front yard of the cottage and farmhouse, inside the
 ## house's own 3 × 3 plot (so walking paths don't change), with an open gate at the door.
-static func picket_fence(root: Node3D) -> void:
+static func picket_fence(root: Node3D, front := 1.47, back := 1.0, side := 1.46, gate := 0.55) -> void:
 	var white := mat("f6f2ea", 0.7)
-	var front := 1.47
-	var back := 1.0
-	var side := 1.46
-	var gate := 0.55 # half the gate's width
 	var runs := [[Vector3(-side, 0, front), Vector3(-gate, 0, front)], [Vector3(gate, 0, front), Vector3(side, 0, front)],
 		[Vector3(-side, 0, back), Vector3(-side, 0, front)], [Vector3(side, 0, back), Vector3(side, 0, front)]]
 	for r in runs:
@@ -502,7 +546,6 @@ static func farmhouse() -> Node3D:
 		root.add_child(art)
 		_body(root, Vector3(2.7, 2.6, 1.95), Vector3(0, 1.3, -0.2))
 		barrel(root, Vector3(1.15, 0, -1.3), 0.16)
-		picket_fence(root)
 		return root
 	var wall := mat("f4efe6")
 	var roof_m := mat("a2483a")
@@ -558,7 +601,6 @@ static func farmhouse() -> Node3D:
 		_window(root, Vector3(-1.28, wy, -0.2), 0.38, 0.5, trim, null, false, -PI / 2.0)
 	_body(root, Vector3(2.7, 2.6, 1.95), Vector3(0, 1.3, -0.2))
 	barrel(root, Vector3(1.15, 0, -1.3), 0.16)
-	picket_fence(root) # build-8u (Marlon): a white picket fence round the front yard
 	return root
 
 

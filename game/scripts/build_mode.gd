@@ -977,6 +977,11 @@ func _house_problem(t: Vector2i) -> String:
 	var dt := Game.world_tile(door)
 	if not Game.owned(dt) or occ.get(dt, "road") in ["field", "tree", "rock", "well", "stump", "pen", "coop", "barn"]:
 		return "Leave room in front of the door."
+	# build-8x: nothing built on the front yard (2 rows of 3 in front; paths are fine). It may
+	# reach land you don't own yet (the first cabin): the yard shows once it's all yours.
+	for c in world.yard_tiles(h):
+		if occ.has(c) and not str(occ[c]) in ["road", "path", "yard"]:
+			return "Leave room for the front yard (%s in the way)." % occ[c]
 	return ""
 
 

@@ -1151,6 +1151,7 @@ func _run_build() -> void:
 	await _test_8u()
 	await _test_8v()
 	await _test_8w()
+	await _test_8x()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3318,6 +3319,45 @@ func _test_8o() -> void:
 	await _frames(6)
 	await _shot("o4_pause_sign")
 	main.close_panels()
+	await _frames(3)
+
+
+## build-8x: the front yard and the testing tools.
+func _test_8x() -> void:
+	var w = main.world
+	var h: Dictionary = Game.layout.get("house", {})
+	if w and not h.is_empty():
+		var occ: Dictionary = w.occupancy()
+		var yt: Array = w.yard_tiles(h)
+		_log("8x yard: depth=%d tiles=%s ok=%s drawn=%s occupancy=%s node=%s" % [w.yard_depth(h), yt, w.yard_ok(h), w.yard_drawn, yt.map(func(t): return occ.get(t, "-") + ("" if Game.owned(t) else "(not owned)")), w.house_node.find_child("FrontYard", true, false) != null])
+		var lvl0 := int(h.get("level", 1))
+		for lv in [1, 3]:
+			h["level"] = lv
+			w.refresh_house()
+			await _frames(6)
+			_focus(Game.tile_world(h.x, h.z) + w.house_front(h) * 2.0, 5.0)
+			await _frames(20)
+			await _shot("x_yard_level%d" % lv)
+		h["level"] = lvl0
+		w.refresh_house()
+	# Testing tools.
+	var c0 := Game.coins
+	var l0 := Game.count("lumber")
+	main.open_debug_tools()
+	await _frames(6)
+	await _shot("x_testing_tools")
+	var n: int = main.debug_buttons.size()
+	if main.debug_buttons.has("Money:+10,000"):
+		main.debug_buttons["Money:+10,000"].pressed.emit()
+	if main.debug_buttons.has("Materials:+50 of each"):
+		main.debug_buttons["Materials:+50 of each"].pressed.emit()
+	if main.debug_buttons.has("Weather:Rain"):
+		main.debug_buttons["Weather:Rain"].pressed.emit()
+	_log("8x testing tools: %d buttons, coins +%d, lumber +%d, weather '%s'" % [n, Game.coins - c0, Game.count("lumber") - l0, Game.weather])
+	main.close_panels()
+	Game.coins = c0
+	Game.inventory["lumber"] = l0
+	main._dbg_weather("sunny")
 	await _frames(3)
 
 

@@ -4,6 +4,9 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8x beta": [
+		"Front yard: the two rows of tiles in front of your house are kept for its yard, with a stone path, flower beds, bushes and two little trees. From the cottage on, a white picket fence goes round it. (A house that already has something built there shows no yard until you move it or clear the spot.)",
+	],
 	"v0.8w beta": [
 		"Weather clothes: your farmer pulls on a yellow slicker and sou'wester in the rain, and a sweater, scarf and bobble hat in winter and snow.",
 	],

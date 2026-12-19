@@ -324,6 +324,110 @@ func debug_next_season() -> void:
 	sleep(false)
 
 
+# ---------- build-8x: testing tools (debug builds only, F8 or the pause menu) ----------
+## Marlon: coins, materials, seeds, produce, energy, time, weather, upgrades and friendship on
+## demand, to playtest any part of the game without earning it first.
+var debug_buttons := {}
+
+
+func open_debug_tools() -> void:
+	if not OS.is_debug_build() or _sleeping or _on_trip or hud.is_modal_open() or title_layer:
+		return
+	var parts := UiKit.modal("Testing tools", 980)
+	var root: Control = parts[0]
+	var body: VBoxContainer = parts[1]
+	debug_buttons.clear()
+	var note := UiKit.label("Debug builds only. Each button applies right away.", 16, UiKit.MUTED)
+	body.add_child(note)
+	var rows := [
+		["Money", [["+1,000", func(): Game.add_coins(1000)], ["+10,000", func(): Game.add_coins(10000)], ["+100,000", func(): Game.add_coins(100000)]]],
+		["Materials", [["+50 of each", func(): _dbg_items(Game.MATERIALS, 50)], ["+200 of each", func(): _dbg_items(Game.MATERIALS, 200)]]],
+		["Seeds", [["+20 of every seed", func(): _dbg_items(Game.SEEDS, 20)]]],
+		["Produce", [["+10 crops (basket)", func(): _dbg_items(Game.CROP_ITEMS, 10)], ["+10 crops (truck)", func(): _dbg_truck(Game.CROP_ITEMS, 10)],
+			["+5 eggs, milk, flour, cheese", func(): _dbg_items(["egg", "milk", "flour", "cheese"].filter(func(i): return Game.ITEMS.has(i)), 5)],
+			["+3 of each fish", func(): _dbg_items(Game.FISH.keys(), 3)]]],
+		["Energy / time", [["Full energy", func():
+			Game.energy = Game.max_energy()
+			Game.energy_changed.emit(Game.energy, Game.max_energy())], ["+2 hours", func(): Game.advance_minutes(120)],
+			["Next day", func():
+				close_panels()
+				sleep(false)], ["Next season", func():
+				close_panels()
+				debug_next_season()], ["Next market day", func():
+				close_panels()
+				var k := Game.days_to_market()
+				if k == 0:
+					k = Game.MARKET_EVERY
+				Game.day += k - 1
+				sleep(false)]]],
+		["Weather", [["Sunny", func(): _dbg_weather("sunny")], ["Rain", func(): _dbg_weather("rain")], ["Storm", func(): _dbg_weather("storm")], ["Snow", func(): _dbg_weather("snow")]]],
+		["Upgrades", [["All tools iron", func():
+			for t in Game.TOOL_UPGRADES:
+				Game.tools_up[t] = Game.TOOL_UPGRADES[t].size()
+			Game.hotbar_changed.emit(Game.selected_slot)], ["House +1 level", func(): _dbg_house()],
+			["Best market stall", func(): Game.market.level = Game.MARKET_LEVELS.size() - 1], ["Market reputation 100", func(): Game.market.rep = 100.0]]],
+		["Friends", [["Pet 10 hearts", func():
+			Game.pet["pts"] = Game.PET_LOVE_MAX * Game.PET_PTS
+			Game.pet["love"] = Game.PET_LOVE_MAX], ["Neighbours 10 hearts", func():
+			for id in Game.VILLAGERS:
+				Game.villager(id).pts = 10 * Game.HEART_PTS]]],
+	]
+	for r in rows:
+		var h := HFlowContainer.new()
+		h.add_theme_constant_override("h_separation", 8)
+		h.add_theme_constant_override("v_separation", 6)
+		h.custom_minimum_size.x = 920
+		body.add_child(h)
+		var l := UiKit.label(str(r[0]) + ":", 18, UiKit.DARK)
+		l.custom_minimum_size.x = 130
+		h.add_child(l)
+		for b in r[1]:
+			var btn := UiKit.button(str(b[0]), "tan", 16)
+			var f: Callable = b[1]
+			var nm: String = b[0]
+			btn.pressed.connect(func():
+				f.call()
+				Sfx.play("select", -6.0)
+				Game.toast.emit("Testing: " + nm, "check")
+				save_game())
+			h.add_child(btn)
+			debug_buttons[str(r[0]) + ":" + nm] = btn
+	var close := UiKit.button("Close", "green", 20)
+	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	close.pressed.connect(close_panels)
+	body.add_child(close)
+	hud.open_modal(root)
+	player.input_enabled = false
+
+
+func _dbg_items(ids: Array, n: int) -> void:
+	for id in ids:
+		if Game.ITEMS.has(id):
+			Game.add_item(id, n)
+	Game.hotbar_changed.emit(Game.selected_slot)
+
+
+func _dbg_truck(ids: Array, n: int) -> void:
+	for id in ids:
+		if Game.ITEMS.has(id):
+			Game.cargo[id] = Game.cargo_count(id) + n
+	Game.cargo_changed.emit()
+
+
+func _dbg_weather(w: String) -> void:
+	Game.weather = w
+	Game.weather_changed.emit(w)
+	_update_wear()
+
+
+func _dbg_house() -> void:
+	if Game.layout.get("house", {}).is_empty() or world == null:
+		return
+	Game.layout.house["level"] = mini(3, int(Game.layout.house.get("level", 1)) + 1)
+	Game.layout.house.erase("up")
+	world.refresh_house()
+
+
 ## F10: cycle today's weather.
 func debug_next_weather() -> void:
 	var order := ["sunny", "cloudy", "rain", "storm", "snow"]
@@ -549,6 +653,9 @@ func open_settings() -> void:
 	p.debug_next_season.connect(func():
 		close_settings()
 		debug_next_season())
+	p.debug_tools.connect(func():
+		close_settings()
+		open_debug_tools())
 	p.quit_to_title.connect(func():
 		save_game(true)
 		get_tree().reload_current_scene())
@@ -689,6 +796,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if OS.is_debug_build() and event is InputEventKey and event.pressed and not event.echo and not title_layer:
 		if event.keycode == KEY_F9:
 			debug_next_season()
+			return
+		if event.keycode == KEY_F8:
+			open_debug_tools()
 			return
 		if event.keycode == KEY_F10:
 			debug_next_weather()
