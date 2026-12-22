@@ -4,6 +4,15 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.8z beta": [
+		"Harvesting an area leaves your sprinklers standing. To take one up, click it by itself with the sickle.",
+		"The Journal scrolls, so its Close button is always on screen.",
+		"Pens: you can extend a pen with its barn inside it. A pen at the edge of your land has one fence, not two, and its gate opens onto your farm.",
+		"Tractor: it tells you when the hopper is full, the tank is empty or the wrong tool is hitched. A field that's partly ripe says how many are ready, over the ripe part.",
+		"Gardens are up to 6 × 6 crop tiles, so four quality sprinklers water all of it. Bigger gardens you already have stay.",
+		"Leave a tree stump in the ground and a new tree grows from it.",
+		"Your farmer carries a basket when you're holding crops and no tool. The trailer shows its load.",
+	],
 	"v0.8y beta": [
 		"Chores pay one by one: each shows its reward in the chores card, and doing all three adds a bonus. Targets are a bit bigger now.",
 		"Your silo fills the hay feeders back up every night after the animals eat, so they're full in the morning while there's hay.",

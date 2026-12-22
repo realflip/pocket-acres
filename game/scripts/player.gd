@@ -180,9 +180,14 @@ func _refresh_held() -> void:
 	var id := "seeds" if item.begins_with("seed_") else (item if HELD_MODELS.has(item) or item == "rod" else "")
 	if force_tool != "":
 		id = force_tool
+	# build-8z (Marlon): no tool in hand, but you're carrying things: a basket with them in it.
+	var held_load: Array = []
+	if id == "" and Game.carried_count() > 0:
+		id = "basket"
+		held_load = _basket_load()
 	if _hand == null or _hand_wait > 0:
 		id = ""
-	var lvl := int(Game.tools_up.get(id, 0))
+	var lvl := int(Game.tools_up.get(id, 0)) if id != "basket" else hash(held_load)
 	if id == held_id and lvl == _held_level and (_held != null) == (id != ""):
 		return
 	if _held:
@@ -195,6 +200,8 @@ func _refresh_held() -> void:
 		return
 	if id == "hammer":
 		_held = FarmPieces.hammer()
+	elif id == "basket":
+		_held = FarmPieces.basket(held_load)
 	else:
 		_held = FarmPieces.fishing_rod() if id == "rod" else FarmPieces.art_model(HELD_MODELS[id]) # build-8l: the rod is built in code
 	if _held == null:
@@ -213,6 +220,26 @@ func _refresh_held() -> void:
 					mi.set_surface_override_material(si, FarmPieces.mat(HELD_METAL[lvl], 0.4))
 	_hand.add_child(_held)
 	_held.visible = _hands_free()
+
+
+## Colours of what's in the basket: up to 7 pieces, shared out over the kinds you carry.
+const TruckScript := preload("res://scripts/truck.gd")
+func _basket_load() -> Array:
+	var ids := Game.inventory.keys().filter(func(i): return Game.is_carried_item(str(i)) and Game.count(str(i)) > 0)
+	var left := {}
+	for i in ids:
+		left[i] = Game.count(str(i))
+	var out: Array = []
+	while out.size() < 7:
+		var any := false
+		for i in ids:
+			if int(left[i]) > 0 and out.size() < 7:
+				left[i] = int(left[i]) - 1
+				out.append(TruckScript.PRODUCE_COLORS.get(i, Color("ead9b8")))
+				any = true
+		if not any:
+			break
+	return out
 
 
 ## The tool is tucked away while you drive or push the barrow. (build-7o: not for heavy loads

@@ -86,16 +86,17 @@ func _ready() -> void:
 	col.add_child(quit)
 	buttons["quit"] = quit
 
-	var credits := UiKit.label("3D assets: Kenney & Quaternius (CC0)  ·  Font: Fredoka (OFL)  ·  Music & sounds: made for Pocket Acres", 16, Color("fff7e8"), false)
+	var credits := UiKit.label("3D assets: Kenney & Quaternius (CC0)  ·  Font: Fredoka (OFL)  ·  Music & sounds: made for Pocket Acres\nDesigned and directed by a solo developer. Code, art and sound made with AI assistance (Claude).", 16, Color("fff7e8"), false)
 	credits.add_theme_color_override("font_outline_color", UiKit.BROWN)
 	credits.add_theme_constant_override("outline_size", 6)
 	credits.anchor_left = 0.5
 	credits.anchor_right = 0.5
 	credits.anchor_top = 1.0
 	credits.anchor_bottom = 1.0
+	credits.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	credits.offset_left = -300
 	credits.offset_right = 300
-	credits.offset_top = -44
+	credits.offset_top = -68
 	credits.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(credits)
 	var ver := UiKit.label(Game.VERSION, 18, Color("fff7e8"), false)

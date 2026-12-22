@@ -246,6 +246,26 @@ static func modal(title: String, width: int) -> Array:
 	return [root, body]
 
 
+## build-8z: content that scrolls when it's taller than the window allows. reserve = the height
+## the rest of the panel needs (title, tabs, buttons, frame). Fits itself again when either changes.
+static func scroll_fit(content: Control, reserve: float) -> ScrollContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(content)
+	var fit := func():
+		if sc.is_inside_tree():
+			sc.custom_minimum_size.y = minf(content.get_combined_minimum_size().y, maxf(160.0, sc.get_viewport_rect().size.y - reserve))
+	content.minimum_size_changed.connect(fit)
+	sc.tree_entered.connect(func():
+		sc.get_viewport().size_changed.connect(fit)
+		fit.call_deferred())
+	sc.tree_exiting.connect(func():
+		if sc.get_viewport().size_changed.is_connected(fit):
+			sc.get_viewport().size_changed.disconnect(fit))
+	return sc
+
+
 ## A wooden sign with the window's title on it.
 static func title_sign(title: String, size: int = 30) -> PanelContainer:
 	var sign := PanelContainer.new()

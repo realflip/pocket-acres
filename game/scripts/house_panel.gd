@@ -66,6 +66,7 @@ func _ready() -> void:
 	buttons["upgrade"] = work_btn
 	var inside := UiKit.button("Go inside", "green", 22, "home")
 	inside.pressed.connect(func(): inside_requested.emit())
+	inside.visible = Game.dlc # build-8z: the interior is part of the DLC
 	foot.add_child(inside)
 	buttons["inside"] = inside
 	var rest := UiKit.button("Rest", "tan", 22, "bench")

@@ -5,7 +5,6 @@ extends Node
 
 signal finished
 
-const FIELD_MAX := Game.GARDEN_MAX # build tiles (= 64 crop tiles) in one garden
 const FIELDS_MAX := Game.GARDENS_MAX
 const CLEAR_ENERGY := 4
 var TOOLS: Array = [
@@ -15,7 +14,7 @@ var TOOLS: Array = [
 	["erase", "bulldoze", "Bulldoze", "Bulldoze roads, paths and decorations (click or drag; decorations give half back). Click a field, pen or building to take it down: it asks first. A building gives back half its materials."],
 	["move", "move", "Move", "Click a building, pen or field, then drag it (or click where it goes). A coop, barn or stable brings its whole pen along. Moving a building costs a quarter of its materials, a pen a quarter of its price; fields are free. It asks first. (To shift a coop inside its own pen, use the Coop tool: that's free.)"],
 	["upgrade", "upgrade", "Upgrade", "Click your house, shed, coop, barn or stable to open its window: Upgrade is the first button there."],
-	["field", "carrot", "Garden", "Drag on open ground to draw a vegetable garden (2×2 to %d tiles; up to %d gardens): turnips, carrots, potatoes, tomatoes, pumpkins, melons. Hand work only. Drag a corner to resize one, or its middle to move it (crops come along). Bulldoze: click a field to take it up." % [FIELD_MAX, FIELDS_MAX]],
+	["field", "carrot", "Garden", "Drag on open ground to draw a vegetable garden (2 × 2 up to 3 × 3 squares, which is 6 × 6 crop tiles: four quality sprinklers water all of it; up to %d gardens): turnips, carrots, potatoes, tomatoes, pumpkins, melons. Hand work only. Drag a corner to resize one, or its middle to move it (crops come along). Bulldoze: click a field to take it up." % FIELDS_MAX],
 	["bigfield", "wheat", "Big field", "Drag out a big field for wheat, corn, rice and other field crops (%d to %d tiles, each side at least %d; up to %d). The tractor plants and harvests it; by hand it's slow and tiring. Buying land with its crop gives you one too. Drag a corner to resize, the middle to move." % [Game.BIG_FIELD_MIN, Game.BIG_FIELD_MAX, Game.BIG_FIELD_SIDE, Game.BIG_FIELDS_MAX]],
 	["fieldfence", "pen", "Field fence", "Click near a side of a big field to put a fence along it, or take it away again (free). Big fields start open so the tractor can drive in: fence only the sides you want."],
 	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). Click a tile along its fence to put the gate there (R: next side). Bulldoze: take up an empty pen." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
@@ -1517,10 +1516,13 @@ func _field_problem(r: Rect2i) -> String:
 	else:
 		if r.size.x < 2 or r.size.y < 2:
 			return "A garden needs to be at least 2 × 2."
-		if r.size.x * r.size.y > FIELD_MAX:
-			return "A garden can be up to %d tiles. For wheat, corn and other field crops, draw a big field (Field → Big field)." % FIELD_MAX
+		# (A bigger garden from an older save can still be moved, or made smaller.)
+		var gs: int = Game.garden_side
+		var was := _field_rect().size
+		if (r.size.x > gs and r.size.x > was.x) or (r.size.y > gs and r.size.y > was.y) or ((r.size.x > gs or r.size.y > gs) and r.get_area() > was.x * was.y):
+			return "A garden can be up to %d × %d (%d × %d crop tiles). For wheat, corn and other field crops, draw a big field (Field → Big field)." % [gs, gs, gs * 2, gs * 2]
 		if _zone_idx < 0 and _count_fields("garden") >= FIELDS_MAX:
-			return "That's %d gardens: the most you can have for now. Make one bigger instead." % FIELDS_MAX
+			return "That's %d gardens: the most you can have for now. Bulldoze one to draw it somewhere else." % FIELDS_MAX
 	var occ: Dictionary = world.occupancy("field:%d" % _zone_idx, false)
 	var reserved := _truck_spot_tiles()
 	var stuck := _stuck_prop(_rect_tiles(r))
@@ -1550,7 +1552,7 @@ func _show_field_preview(r: Rect2i) -> void:
 	_say("" if ok else _field_problem(r))
 	if ok:
 		var cl := _clear_tiles(_rect_tiles(r), false)
-		var cap: int = Game.PEN_MAX if _zone_kind() == "pen" else (Game.BIG_FIELD_MAX if _field_kind() == "big" else FIELD_MAX)
+		var cap: int = Game.PEN_MAX if _zone_kind() == "pen" else (Game.BIG_FIELD_MAX if _field_kind() == "big" else Game.garden_side * Game.garden_side)
 		_say("%d × %d  (%d of %d tiles)" % [r.size.x, r.size.y, r.size.x * r.size.y, cap] + ("   " + cl if cl != "" else ""))
 
 
@@ -1748,7 +1750,7 @@ func _pen_problem(r: Rect2i) -> String:
 			var t := r.position + Vector2i(i, j)
 			if not Game.owned(t):
 				return "That's not your land (yet)."
-			if occ.has(t) and not (mine.has(t) and occ[t] == "coop"):
+			if occ.has(t) and not mine.has(t): # (build-8z: its own barn or stable too, not only a coop)
 				return "Something's in the way (%s)." % occ[t]
 	var stuck := _stuck_prop(_rect_tiles(r))
 	if stuck != "":

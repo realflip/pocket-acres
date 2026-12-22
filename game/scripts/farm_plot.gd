@@ -716,7 +716,7 @@ func crop_summary(k: int) -> Dictionary:
 		var c: String = d.crop
 		if not per.has(c):
 			per[c] = {"ripe": 0, "grow": 0, "thirsty": 0, "dead": 0, "age": 0, "days": Game.crop_days(c) if c != "withered" else 0,
-				"center": Vector3.ZERO, "n": 0, "why": {}}
+				"center": Vector3.ZERO, "ripe_at": Vector3.ZERO, "n": 0, "why": {}}
 		var e: Dictionary = per[c]
 		e.center += tile_center(t)
 		e.n += 1
@@ -726,6 +726,7 @@ func crop_summary(k: int) -> Dictionary:
 			e.why[w] = int(e.why.get(w, 0)) + 1
 		elif is_ripe(t):
 			e.ripe += 1
+			e.ripe_at += tile_center(t)
 		else:
 			e.grow += 1
 			e.age = maxi(int(e.age), int(d.age))
@@ -733,6 +734,9 @@ func crop_summary(k: int) -> Dictionary:
 				e.thirsty += 1
 	for c in per:
 		per[c].center /= float(per[c].n)
+		# build-8z: part of the crop is ripe: the bubble stands over that part, not the middle.
+		if int(per[c].ripe) > 0:
+			per[c].center = per[c].ripe_at / float(per[c].ripe)
 	return per
 
 
@@ -791,11 +795,11 @@ func _rebuild_bubbles() -> void:
 				icon = Game.CROPS[c].item
 				var nm := Game.item_name(icon)
 				if e.ripe > 0:
-					short = "Ready"
+					short = "Ready" if e.grow == 0 else "%d ready" % e.ripe
 					tone = "ready"
 					lines.append("%d %s ready to harvest" % [e.ripe, nm.to_lower()])
 				if e.grow > 0:
-					lines.append("%s: day %d of %d" % [nm, e.age, e.days])
+					lines.append(("%s: day %d of %d" % [nm, e.age, e.days]) if e.ripe == 0 else "%d more still growing (day %d of %d)" % [e.grow, e.age, e.days])
 					if e.thirsty > 0:
 						lines.append("%d need%s water today" % [e.thirsty, "s" if e.thirsty == 1 else ""])
 					if short == "":

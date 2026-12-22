@@ -353,31 +353,35 @@ func open_debug_tools() -> void:
 				close_panels()
 				sleep(false)], ["Next season", func():
 				close_panels()
-				debug_next_season()], ["Next market day", func():
+				debug_next_season()]] + ([["Next market day", func():
 				close_panels()
 				var k := Game.days_to_market()
 				if k == 0:
 					k = Game.MARKET_EVERY
 				Game.day += k - 1
-				sleep(false)]]],
+				sleep(false)]] if Game.dlc else [])],
 		["Weather", [["Sunny", func(): _dbg_weather("sunny")], ["Rain", func(): _dbg_weather("rain")], ["Storm", func(): _dbg_weather("storm")], ["Snow", func(): _dbg_weather("snow")]]],
 		["Upgrades", [["All tools iron", func():
 			for t in Game.TOOL_UPGRADES:
 				Game.tools_up[t] = Game.TOOL_UPGRADES[t].size()
-			Game.hotbar_changed.emit(Game.selected_slot)], ["House +1 level", func(): _dbg_house()],
-			["Best market stall", func(): Game.market.level = Game.MARKET_LEVELS.size() - 1], ["Market reputation 100", func(): Game.market.rep = 100.0]]],
+			Game.hotbar_changed.emit(Game.selected_slot)], ["House +1 level", func(): _dbg_house()]]
+			+ ([["Best market stall", func(): Game.market.level = Game.MARKET_LEVELS.size() - 1], ["Market reputation 100", func(): Game.market.rep = 100.0]] if Game.dlc else [])],
 		["Friends", [["Pet 10 hearts", func():
 			Game.pet["pts"] = Game.PET_LOVE_MAX * Game.PET_PTS
 			Game.pet["love"] = Game.PET_LOVE_MAX], ["Neighbours 10 hearts", func():
 			for id in Game.VILLAGERS:
 				Game.villager(id).pts = 10 * Game.HEART_PTS]]],
 	]
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 12)
+	body.add_child(UiKit.scroll_fit(list, 330))
+	_dbg_picker(list)
 	for r in rows:
 		var h := HFlowContainer.new()
 		h.add_theme_constant_override("h_separation", 8)
 		h.add_theme_constant_override("v_separation", 6)
 		h.custom_minimum_size.x = 920
-		body.add_child(h)
+		list.add_child(h)
 		var l := UiKit.label(str(r[0]) + ":", 18, UiKit.DARK)
 		l.custom_minimum_size.x = 130
 		h.add_child(l)
@@ -398,6 +402,43 @@ func open_debug_tools() -> void:
 	body.add_child(close)
 	hud.open_modal(root)
 	player.input_enabled = false
+
+
+## build-8z (Marlon): pick exactly what to add: choose an amount, then click the things you want.
+const DBG_PICK := ["lumber", "stone", "glass", "fuel", "hay", "sapling", "sprinkler", "sprinkler_q"]
+var dbg_amount := 10
+func _dbg_picker(list: VBoxContainer) -> void:
+	var h := HFlowContainer.new()
+	h.add_theme_constant_override("h_separation", 8)
+	h.add_theme_constant_override("v_separation", 6)
+	h.custom_minimum_size.x = 920
+	list.add_child(h)
+	var l := UiKit.label("Pick items:", 18, UiKit.DARK)
+	l.custom_minimum_size.x = 130
+	h.add_child(l)
+	var amounts := {}
+	var paint := func():
+		for a in amounts:
+			(amounts[a] as Button).modulate = Color.WHITE if a == dbg_amount else Color(1, 1, 1, 0.55)
+	for a in [1, 10, 50, 200]:
+		var b := UiKit.button("×%d" % a, "gold", 16)
+		b.pressed.connect(func():
+			dbg_amount = a
+			paint.call())
+		h.add_child(b)
+		amounts[a] = b
+		debug_buttons["amount:%d" % a] = b
+	paint.call()
+	for id in DBG_PICK:
+		if not Game.ITEMS.has(id):
+			continue
+		var b := UiKit.button(Game.item_name(id), "tan", 16, id)
+		b.pressed.connect(func():
+			_dbg_items([id], dbg_amount)
+			Game.toast.emit("Testing: +%d %s (you have %d)" % [dbg_amount, Game.item_name(id), Game.count(id)], id)
+			save_game())
+		h.add_child(b)
+		debug_buttons["add:" + id] = b
 
 
 func _dbg_items(ids: Array, n: int) -> void:
@@ -961,12 +1002,19 @@ func click_word() -> String:
 	return "Tap" if touch and touch.enabled else "Click"
 
 
+## build-8z (Marlon): what a drag selection does on tile t. A harvest drag leaves the sprinklers
+## standing; to take one up, click it by itself with the sickle.
+func _sel_action(t: Vector2i, item: String) -> String:
+	var act: String = plot.action_for(t, item)
+	return "" if act == "pickup" and _sel_a != _sel_b else act
+
+
 func _on_select_release() -> void:
 	_selecting = false
 	var item := Game.selected_item()
 	var tiles: Array[Vector2i] = []
 	for t in plot.tiles_in_rect(_sel_a, _sel_b):
-		if plot.action_for(t, item) != "":
+		if _sel_action(t, item) != "":
 			tiles.append(t)
 	if tiles.is_empty():
 		var why := ""
@@ -1278,7 +1326,7 @@ func _update_target() -> void:
 		var n := 0
 		var act := ""
 		for t in plot.tiles_in_rect(_sel_a, _sel_b):
-			var a: String = plot.action_for(t, item)
+			var a: String = _sel_action(t, item)
 			if a != "":
 				n += 1
 				act = a
@@ -1335,11 +1383,11 @@ func _update_target() -> void:
 		return
 	if _mouse_ground != Vector3.INF and _flat(_mouse_ground - house_door) < DOOR_CLICK_RANGE:
 		cursor.visible = false
-		hud.set_prompt("Go inside", click_word())
+		hud.set_prompt("Go inside" if Game.dlc else "Your house", click_word())
 		return
 	if _near_door():
 		cursor.visible = false
-		hud.set_prompt("Go inside", "E")
+		hud.set_prompt("Go inside" if Game.dlc else "Your house", "E")
 		return
 	if plot.has_tile(_target):
 		var act: String = plot.action_for(_target, item)
@@ -2324,6 +2372,9 @@ var interior: Node3D = null
 func enter_house() -> void:
 	if interior or _on_trip or _sleeping or hud.is_modal_open():
 		return
+	if not Game.dlc: # build-8z: the interior is part of the DLC; the door opens the house window
+		open_house()
+		return
 	cancel_jobs()
 	_on_trip = true
 	player.input_enabled = false
@@ -2803,7 +2854,7 @@ func _swing_at_prop(t: Dictionary) -> void:
 		"tree":
 			Sfx.play("hay", 0.0)
 			Vfx.leaves(self, pos + Vector3(0, 0.8, 0))
-			Game.toast.emit("Timber! Dig out the stump with the shovel (%s)" % _slot_key("shovel"), "shovel")
+			Game.toast.emit("Timber! Leave the stump and it grows back, or dig it out with the shovel (%s)" % _slot_key("shovel"), "shovel")
 		"rock", "well":
 			Vfx.dust(self, pos, 18, Color("a9a39a"))
 		"weed":
@@ -3406,13 +3457,25 @@ func hop_off() -> void:
 
 
 var _garden_note_at := -100000
+var _tractor_note_at := -100000
+var tractor_note := "" # the last one, for tests
+
+
+## A tractor message, at most one every 5 seconds.
+func _tractor_note(text: String, icon: String) -> void:
+	tractor_note = text
+	if Time.get_ticks_msec() - _tractor_note_at < 5000:
+		return
+	_tractor_note_at = Time.get_ticks_msec()
+	Sfx.play("error", -8.0)
+	Game.toast.emit(text, icon)
 
 
 ## While you drive: the attachment works the 3 crop tiles under its bar (behind the tractor).
 ## Big fields only (build 7j): gardens are hand work.
 func _tractor_work() -> void:
 	var att: String = Game.tractor.get("att", "")
-	if att == "" or int(Game.tractor.fuel) <= 0:
+	if att == "":
 		return
 	var th: float = player.model.rotation.y - PI / 2.0
 	var fwd := Vector3(cos(th), 0, -sin(th))
@@ -3432,6 +3495,18 @@ func _tractor_work() -> void:
 						break
 	if item == "":
 		return
+	# build-8z: say why it isn't working, instead of driving over the crop in silence.
+	var over: Array = [-1, 0, 1].map(func(k): return plot.world_to_tile(bar + side * (k * 0.5))).filter(func(t): return t.x >= 0 and plot.kind_at(t) == "big")
+	var ripe_under := over.any(func(t): return plot.is_ripe(t))
+	if int(Game.tractor.fuel) <= 0:
+		if not over.is_empty():
+			_tractor_note("Out of fuel! Hop off (E) and fill the tank with fuel cans", "fuel")
+		return
+	if ripe_under and att == "harvester" and Game.hopper_used() >= Game.HOPPER_CAP:
+		_tractor_note("The hopper is full (%d). Hop off (E), click the tractor and tip it into the truck" % Game.HOPPER_CAP, "harvester")
+		return
+	if ripe_under and att != "harvester":
+		_tractor_note("These are ripe: hitch the harvester (hop off, then click the tractor)", "harvester")
 	var worked := 0
 	for k in [-1, 0, 1]:
 		var t: Vector2i = plot.world_to_tile(bar + side * (k * 0.5))

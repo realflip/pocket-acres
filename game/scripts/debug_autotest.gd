@@ -76,6 +76,7 @@ func _run() -> void:
 	Game.tutorial_step = -1
 	Game.feeder = 0 # this run tests filling the feeder
 	await _frames(60)
+	await _shot("s00_title")
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
 	main.camera.zoom = 7.0
@@ -193,6 +194,11 @@ func _run() -> void:
 	Game.water = 0
 	Game.load_game()
 	_log("save/load identical: %s" % (b == JSON.stringify(Game.to_dict(main.plot.to_dict()))))
+	var j0: Dictionary = JSON.parse_string(b)
+	var j1: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
+	for k in j0:
+		if JSON.stringify(j0[k]) != JSON.stringify(j1.get(k)):
+			_log("  differs at %s: %s  vs  %s" % [k, JSON.stringify(j0[k]).left(300), JSON.stringify(j1.get(k)).left(300)])
 
 	var f := FileAccess.open(out_dir.path_join("log.txt"), FileAccess.WRITE)
 	f.store_string("\n".join(log_lines))
@@ -272,6 +278,21 @@ func _run_art() -> void:
 		await _shot("a_farmer_%s" % o)
 		_log("farmer %s hat pivot=%s" % [o, p.chibi.find_child("HatPivot", true, false) != null])
 	await _test_held_art(p)
+	# build-8z: the basket in the empty hand.
+	var keep_inv: Dictionary = Game.inventory.duplicate(true)
+	Game.add_item("carrot", 3)
+	Game.add_item("tomato", 3)
+	Game.put_away()
+	p._refresh_held()
+	for yaw in [0.5, -0.9]:
+		p.model.rotation.y = yaw
+		_focus(p.global_position + Vector3(0, 0.4, 0), 2.2)
+		await _frames(20)
+		await _shot("a_basket_%s" % ("front" if yaw > 0.0 else "side"))
+	_log("8z basket art: held=%s" % p.held_id)
+	Game.inventory = keep_inv
+	Game.select_slot(0)
+	p._refresh_held()
 	await _test_motions_art(p)
 	await _test_crops_art(p)
 	await _test_garden_art()
@@ -479,6 +500,7 @@ func _drag_world(a: Vector3, b: Vector3, steps: int = 10) -> void:
 
 
 func _run_build() -> void:
+	Game.garden_side = 4 # (these tests were laid out on a 4 x 4 garden; _test_8z checks the real limit)
 	await _frames(20)
 	main.title_layer.get_child(0).continue_pressed.emit()
 	await _frames(20)
@@ -1147,12 +1169,17 @@ func _run_build() -> void:
 	await _test_8q()
 	await _test_8r()
 	await _test_8s()
+	Game.dlc = true
 	await _test_8t()
+	Game.dlc = false
+	Game.dlc = true
 	await _test_8u()
+	Game.dlc = false
 	await _test_8v()
 	await _test_8w()
 	await _test_8x()
 	await _test_8y()
+	await _test_8z()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3363,6 +3390,228 @@ func _test_8x() -> void:
 
 
 ## build-8y: chore rewards, silo refill, field fences, one house window, hammer.
+## build-8z: Marlon's Dec 20 stickies, first batch.
+func _test_8z() -> void:
+	# Journal: Close on screen, with a long diary.
+	var keep_diary: Array = Game.diary.duplicate(true)
+	main.open_journal()
+	await _frames(20)
+	var jp = main.hud.modal
+	if jp:
+		var vh: float = jp.get_viewport_rect().size.y
+		var cr: Rect2 = jp.buttons.close.get_global_rect()
+		_log("8z journal: close bottom=%d of %d ok=%s scrolls=%s" % [cr.end.y, vh, cr.end.y <= vh, jp.scroll.get_v_scroll_bar().max_value > jp.scroll.size.y])
+		await _shot("z_journal")
+		jp.buttons.tab_calendar.pressed.emit()
+		await _frames(10)
+		_log("8z calendar: close ok=%s" % [jp.buttons.close.get_global_rect().end.y <= vh])
+		await _shot("z_journal_calendar")
+	main.close_panels()
+	Game.diary = keep_diary
+	await _frames(3)
+	# Testing tools: pick a material.
+	var s0 := Game.count("stone")
+	main.open_debug_tools()
+	await _frames(12)
+	if main.debug_buttons.has("add:stone"):
+		main.debug_buttons["amount:50"].pressed.emit()
+		main.debug_buttons["add:stone"].pressed.emit()
+	_log("8z testing tools: stone +%d (expect 50)" % (Game.count("stone") - s0))
+	await _shot("z_testing_tools")
+	main.close_panels()
+	Game.remove_item("stone", 50)
+	await _frames(3)
+	# DLC parts are hidden: the door opens the house window, no market days.
+	var was_dlc: bool = Game.dlc
+	Game.dlc = false
+	main.enter_house()
+	await _frames(12)
+	var hp = main.hud.modal
+	_log("8z hidden: interior=%s house window=%s inside shown=%s market day=%s next=%d" % [main.interior != null, hp != null, hp.buttons.inside.visible if hp and hp.buttons.has("inside") else "-", Game.is_market_day(7), Game.days_to_market()])
+	await _shot("z_house_window")
+	main.close_panels()
+	Game.dlc = was_dlc
+	# Basket in hand.
+	var inv: Dictionary = Game.inventory.duplicate(true)
+	Game.add_item("carrot", 3)
+	Game.add_item("tomato", 2)
+	Game.put_away()
+	main.player._refresh_held()
+	await _frames(20)
+	_log("8z basket: held='%s' item='%s'" % [main.player.held_id, Game.selected_item()])
+	_focus(main.player.global_position + Vector3(0, 0.4, 0), 2.6)
+	await _frames(25)
+	await _shot("z_basket")
+	Game.inventory = inv
+	Game.select_slot(0)
+	main.player._refresh_held()
+	# Trailer load.
+	var tk = main.truck
+	var keep_cargo: Dictionary = Game.cargo.duplicate()
+	var keep_cap: int = Game.truck_capacity
+	var keep_kind: String = Game.truck_kind
+	Game.truck_kind = "pickup"
+	Game.truck_capacity = int(Game.TRUCK_UPGRADES[-1].cap) + Game.rack_bonus()
+	tk._refresh_upgrades()
+	if Game.has_trailer():
+		Game.cargo = {"carrot": Game.truck_capacity}
+		Game.cargo_changed.emit()
+		await _frames(3)
+		_log("8z trailer: full: bed crates=%d trailer crates=%d" % [tk._crates.get_child_count(), tk._trailer_crates.get_child_count()])
+		_focus(tk.global_position, 5.0)
+		await _frames(25)
+		await _shot("z_trailer")
+		Game.cargo = {"carrot": 2}
+		Game.cargo_changed.emit()
+		_log("8z trailer: nearly empty: bed=%d trailer=%d" % [tk._crates.get_child_count(), tk._trailer_crates.get_child_count()])
+	else:
+		_log("8z trailer: this farm has none")
+	Game.truck_kind = keep_kind
+	Game.truck_capacity = keep_cap
+	tk._refresh_upgrades()
+	Game.cargo = keep_cargo
+	Game.cargo_changed.emit()
+	if not Game.is_blank() or main.build == null:
+		return
+	# A scratch layout: a big field, and a pen with a barn in it at the edge of the land.
+	var keep: Dictionary = Game.layout
+	var keep_plot: Dictionary = main.plot.to_dict()
+	var keep_tr: Dictionary = Game.tractor.duplicate(true)
+	var L: Dictionary = keep.duplicate(true)
+	L.fields = [{"x": 14, "z": 1, "w": 7, "h": 5, "kind": "big"}, {"x": 1, "z": 1, "w": 3, "h": 3, "kind": "garden"}]
+	L.props = [{"id": 1, "kind": "stump", "x": 6, "z": 2, "v": 3}]
+	L.decor = {}
+	L.pieces = [{"id": 900, "kind": "barn", "x": 0, "z": 18, "rot": PI / 2.0, "pen": 77, "built": 99}]
+	L.pens = [{"id": 77, "x": 0, "z": 18, "w": 5, "h": 4}]
+	L.owned = Game.parcels().map(func(p): return p.id)
+	Game.layout = L
+	main.world.refresh_field()
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	main.layout_changed()
+	await _frames(10)
+	var pp: Dictionary = main.world.pen_parts(L.pens[0])
+	_log("8z pen gate: in=%s out=%s out owned=%s under barn=%s" % [pp.gate_in, pp.gate_out, Game.owned(pp.gate_out), pp.gate_in in main.world.piece_tiles(L.pieces[0])])
+	_focus(Game.tile_world(2, 20), 7.0)
+	await _frames(25)
+	await _shot("z_pen_edge")
+	# Marlon's case: the barn covers the middle of both sides that face the farm.
+	var all_owned: Array = L.owned
+	L.owned = []
+	L.pens[0] = {"id": 77, "x": 7, "z": 13, "w": 5, "h": 4}
+	L.pieces[0].x = 9
+	L.pieces[0].z = 13
+	L.pieces[0].rot = -PI / 2.0
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	var pe: Dictionary = main.world.pen_parts(L.pens[0])
+	_log("8z pen gate, barn over the middles: in=%s out=%s out owned=%s" % [pe.gate_in, pe.gate_out, Game.owned(pe.gate_out)])
+	_focus(Game.tile_world(9, 14), 7.0)
+	await _frames(25)
+	await _shot("z_pen_corner")
+	L.owned = all_owned
+	L.pens[0] = {"id": 77, "x": 0, "z": 18, "w": 5, "h": 4}
+	L.pieces[0].x = 0
+	L.pieces[0].z = 18
+	L.pieces[0].rot = PI / 2.0
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	var b = main.build
+	var keep_tool: String = b.tool
+	var keep_z: int = b._zone_idx
+	b.tool = "pen"
+	b._zone_idx = 0
+	b._drag_corner = 2
+	var why: String = b._pen_problem(Rect2i(0, 18, 6, 5))
+	b._apply_pen(Rect2i(0, 18, 6, 5))
+	_log("8z extend a pen round its barn: '%s' pen now %s" % [why, Game.layout.pens[0]])
+	# Garden limit.
+	b.tool = "field"
+	b._zone_idx = -1
+	b._drag_corner = -1
+	var gs: int = Game.garden_side
+	Game.garden_side = 3
+	_log("8z garden 3x3: '%s'  4x3: '%s'" % [b._field_problem(Rect2i(16, 18, 3, 3)), b._field_problem(Rect2i(7, 5, 4, 3))])
+	Game.garden_side = gs
+	b.tool = keep_tool
+	b._zone_idx = keep_z
+	# Harvest drag round a sprinkler.
+	var gt: Array[Vector2i] = []
+	for c in 3:
+		for r in 3:
+			var t := Vector2i(2000 + c, r)
+			gt.append(t)
+			if main.plot.tiles.has(t):
+				var d: Dictionary = main.plot.tiles[t]
+				d.tilled = true
+				if c == 1 and r == 1:
+					d.spr = 2
+				else:
+					d.crop = "turnip"
+					d.age = 99
+				main.plot._refresh(t)
+	main._sel_a = Vector2i(2000, 0)
+	main._sel_b = Vector2i(2002, 2)
+	var acts := {}
+	for t in gt:
+		var a: String = main._sel_action(t, "sickle")
+		acts[a] = int(acts.get(a, 0)) + 1
+	main._sel_a = Vector2i(2001, 1)
+	main._sel_b = Vector2i(2001, 1)
+	_log("8z harvest drag over 8 crops + a sprinkler: %s; clicked alone: '%s'" % [acts, main._sel_action(Vector2i(2001, 1), "sickle")])
+	main._sel_a = Vector2i.ZERO
+	main._sel_b = Vector2i.ZERO
+	# Tractor: half the field ripe; bubble over that half; harvests; says when the hopper is full.
+	for t in main.plot.tiles:
+		if main.plot.field_of(t) == 0:
+			var d: Dictionary = main.plot.tiles[t]
+			d.tilled = true
+			d.crop = "wheat"
+			d.age = 99 if t.x < 5 else 1
+			main.plot._refresh(t)
+	await _frames(5)
+	var wb = main.plot.crop_bubbles.get("0:wheat")
+	_log("8z part-ripe bubble at x=%.2f, ripe half centre x=%.2f" % [wb.position.x if wb else -99.0, main.plot.tile_center(Vector2i(2, 0)).x])
+	if not Game.has_tractor():
+		Game.tractor = {"x": 0.0, "z": 0.0, "rot": 0.0, "fuel": 40, "att": "harvester", "atts": ["harvester"], "hopper": {}}
+	Game.tractor.att = "harvester"
+	Game.tractor.fuel = 40
+	Game.tractor.hopper = {}
+	var at: Vector3 = main.plot.tile_center(Vector2i(2, 4))
+	main.player.global_position = Vector3(at.x, 0.05, at.z) + Vector3(0.85, 0, 0)
+	main.player.model.rotation.y = PI / 2.0
+	main._tractor_work()
+	var h1 := Game.hopper_used()
+	Game.tractor.hopper = {"wheat": Game.HOPPER_CAP}
+	main.player.global_position += Vector3(0.5, 0, 0)
+	main.tractor_note = ""
+	main._tractor_note_at = -100000
+	main._tractor_work()
+	var n1: String = main.tractor_note
+	Game.tractor.hopper = {}
+	Game.tractor.att = "tiller"
+	main._tractor_work()
+	_log("8z tractor: hopper after a pass=%d; full: '%s'; tiller on ripe: '%s'" % [h1, n1, main.tractor_note])
+	_focus(main.plot.tile_center(Vector2i(6, 4)), 7.0)
+	await _frames(25)
+	await _shot("z_tractor_field")
+	# The stump sprouts.
+	var kinds := []
+	for k in Game.STUMP_SPROUT_DAYS:
+		main.world.grow_trees()
+		kinds.append(L.props[0].kind if not L.props.is_empty() else "gone")
+	_log("8z stump by day (%s): %s" % [Game.season(), kinds])
+	Game.tractor = keep_tr
+	Game.layout = keep
+	main.world.refresh_field()
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	main.layout_changed()
+	main.plot.from_dict(keep_plot)
+	main.world.refresh_fence()
+	await _frames(10)
+
+
 func _test_8y() -> void:
 	# Chores: each pays on its own, then the bonus.
 	var saved_ch: Array = Game.chores.duplicate(true)

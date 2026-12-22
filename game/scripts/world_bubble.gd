@@ -82,14 +82,18 @@ func _build() -> void:
 	_style(ic, 21)
 	ic.pixel_size = SIZE * 0.58 / 128.0
 	# Icon centre sits 65 px in from the left end of a pill (in the round end).
-	ic.position = Vector3((65.0 - _w * 0.5) * px if pill else 0.0, SIZE * 0.57, 0.0)
+	# (build-8z: shifted with `offset`, across the screen. A shift in position went along the ground,
+	# so the icon sat high in the bubble and the text low.)
+	ic.offset.x = (65.0 - _w * 0.5) * px / ic.pixel_size if pill else 0.0
+	ic.position = Vector3(0.0, SIZE * 0.57, 0.0)
 	add_child(ic)
 	if pill:
 		var lb := _label(text, SHORT_SIZE, Color("5a3a22"))
 		lb.name = "Short"
 		lb.outline_size = 0
 		# Centred in the space right of the icon (108 px from the left, 18 px from the right end).
-		lb.position = Vector3(((108.0 + _w - 18.0) * 0.5 - _w * 0.5) * px, SIZE * 0.57, 0.0)
+		lb.offset.x = ((108.0 + _w - 18.0) * 0.5 - _w * 0.5) * px / lb.pixel_size
+		lb.position = Vector3(0.0, SIZE * 0.57, 0.0)
 		lb.render_priority = 22
 		add_child(lb)
 	if detail != "":

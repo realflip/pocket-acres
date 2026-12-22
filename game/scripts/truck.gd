@@ -27,6 +27,7 @@ var park_pos := PARK_POS
 var stand_pos := STAND_POS
 var drive_path: Array[Vector3] = [PARK_POS, AWAY_POS]
 var _crates: Node3D
+var _trailer_crates: Node3D # build-8z: what's in the trailer
 var _crate_mesh: BoxMesh
 var _crate_mat: StandardMaterial3D
 var _top_mesh: SphereMesh
@@ -54,6 +55,9 @@ func _ready() -> void:
 
 	_crates = Node3D.new()
 	add_child(_crates)
+	_trailer_crates = Node3D.new()
+	_trailer_crates.name = "TrailerCrates"
+	add_child(_trailer_crates)
 	_crate_mesh = BoxMesh.new()
 	_crate_mesh.size = Vector3(0.24, 0.17, 0.22)
 	_crate_mat = StandardMaterial3D.new()
@@ -393,33 +397,39 @@ func set_layout(path: Array[Vector3], fallback_pos: Vector3, fallback_dir: Vecto
 func _refresh_crates() -> void:
 	if _level != "" and _level != "%s%d/%d" % [Game.truck_kind, Game.truck_level(), Game.truck_paint]:
 		_refresh_upgrades()
-	for c in _crates.get_children():
+	for c in _crates.get_children() + _trailer_crates.get_children():
+		c.get_parent().remove_child(c)
 		c.queue_free()
 	var used := Game.cargo_used()
 	if used <= 0:
 		return
 	# One crate per slice of capacity, coloured by what's inside (in cargo order).
-	var n := clampi(ceili(float(used) / Game.truck_capacity * CRATE_SLOTS), 1, CRATE_SLOTS)
+	# build-8z: with a trailer the load goes on past the bed into the trailer (as many again).
+	var slots := CRATE_SLOTS * (2 if Game.has_trailer() else 1)
+	var n := clampi(ceili(float(used) / Game.truck_capacity * slots), 1, slots)
 	var fill: Array[String] = []
 	for id in Game.cargo:
 		for i in Game.cargo[id]:
 			fill.append(id)
 	for i in n:
-		var layer := i / 9
+		var in_trailer := i >= CRATE_SLOTS
+		var layer := (i % CRATE_SLOTS) / 9
 		var k := i % 9
 		var crate := MeshInstance3D.new()
 		crate.mesh = _crate_mesh
 		crate.material_override = _crate_mat
 		# Bed centre in truck space is (-0.5, 0.545, 0); 3 x 3 grid per layer.
 		crate.position = Vector3(-0.78 + (k % 3) * 0.27, 0.635 + layer * 0.18, -0.25 + (k / 3) * 0.25)
+		if in_trailer: # its floor is lower, centred 1.95 behind the truck (see _refresh_upgrades)
+			crate.position = Vector3(-2.24 + (k % 3) * 0.29, 0.55 + layer * 0.18, -0.25 + (k / 3) * 0.25)
 		crate.rotation.y = randf_range(-0.08, 0.08)
-		_crates.add_child(crate)
+		(_trailer_crates if in_trailer else _crates).add_child(crate)
 		var id: String = fill[mini(fill.size() - 1, int(float(i) / n * fill.size()))]
 		var top := MeshInstance3D.new()
 		top.mesh = _top_mesh
 		top.material_override = _top_mat(id)
 		top.position = crate.position + Vector3(0, 0.09, 0)
-		_crates.add_child(top)
+		crate.get_parent().add_child(top)
 
 
 func _top_mat(id: String) -> StandardMaterial3D:

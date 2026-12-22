@@ -4,6 +4,7 @@ extends Control
 signal closed
 
 var buttons := {} # for autotest: "close"
+var scroll: ScrollContainer = null
 
 
 func _ready() -> void:
@@ -18,13 +19,17 @@ func _ready() -> void:
 	trow.alignment = BoxContainer.ALIGNMENT_CENTER
 	trow.add_theme_constant_override("separation", 10)
 	body.add_child(trow)
+	# build-8z: the pages scroll, so the tabs and Close always stay on screen.
+	var pages := VBoxContainer.new()
+	scroll = UiKit.scroll_fit(pages, 330)
+	body.add_child(scroll)
 	var jb := VBoxContainer.new()
 	jb.add_theme_constant_override("separation", 12)
-	body.add_child(jb)
+	pages.add_child(jb)
 	var cb := VBoxContainer.new()
 	cb.add_theme_constant_override("separation", 10)
 	cb.visible = false
-	body.add_child(cb)
+	pages.add_child(cb)
 	var tj := UiKit.button("Journal", "green", 20)
 	var tc := UiKit.button("Crop calendar", "tan", 20)
 	trow.add_child(tj)
@@ -37,6 +42,7 @@ func _ready() -> void:
 		cb.visible = cal
 		_paint(tj, not cal)
 		_paint(tc, cal)
+		scroll.scroll_vertical = 0
 	tj.pressed.connect(func(): show.call(false))
 	tc.pressed.connect(func(): show.call(true))
 	_build_calendar(cb)

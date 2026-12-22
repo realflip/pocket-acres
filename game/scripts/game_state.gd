@@ -87,7 +87,7 @@ const ITEMS := {
 	"hoe": {"name": "Hoe", "energy": 2, "desc": "Breaks up soil so you can plant seeds in it."},
 	"can": {"name": "Watering Can", "energy": 1, "desc": "Water crops every day. Watered crops grow overnight."},
 	"sickle": {"name": "Sickle", "energy": 0, "desc": "Harvests ripe crops. (To dig up plants you don't want, use the shovel.)"},
-	"axe": {"name": "Axe", "energy": 2, "desc": "Chops down trees for lumber (3 chops). Leaves a stump to dig out with the shovel."},
+	"axe": {"name": "Axe", "energy": 2, "desc": "Chops down trees for lumber (3 chops). Leaves a stump: dig it out with the shovel, or leave it and a new tree grows from it."},
 	"pickaxe": {"name": "Pickaxe", "energy": 2, "desc": "Breaks rocks for stone (3 hits), and the old well (5 hits)."},
 	"shovel": {"name": "Shovel", "energy": 1, "desc": "Digs out tree stumps (2 digs) for a little more lumber."},
 	"scythe": {"name": "Scythe", "energy": 1, "desc": "Cuts tall grass and weeds in one swing. Each cut gives hay (to the silo if it has room) or a bundle of fibre."},
@@ -313,7 +313,11 @@ const PENS_MAX := 6
 ## Two kinds of field (build 7j). A garden is small, worked by hand, and grows vegetables.
 ## A big field is at least the size of a land parcel and grows bulk crops (wheat, corn); the
 ## tractor works big fields only. By hand a big field is slow and tiring (see BIG_HAND_*).
-const GARDEN_MAX := 16 # build tiles (= 64 crop tiles)
+## build-8z (Marlon): a garden is at most 6 x 6 crop tiles (3 x 3 build tiles), so four quality
+## sprinklers cover it. Bigger gardens from older saves stay as they are. (The autotest raises it.)
+var garden_side := 3 # build tiles a side
+## build-8z: a stump you leave in the ground sprouts a young tree after this many days (not in winter).
+const STUMP_SPROUT_DAYS := 4
 const GARDENS_MAX := 6
 const BIG_FIELD_MIN := 28 # the smallest land parcel (4 x 7)
 const BIG_FIELD_MAX := 49 # the biggest land parcel (7 x 7)
@@ -585,7 +589,11 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8y beta"
+const VERSION := "v0.8z beta"
+## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
+## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
+## for their own tests.
+var dlc := false
 const LEGACY_SAVE := "user://pocket_acres_save.json"
 var slot_name := "" # the slot's display name ("" = not chosen yet)
 ## build-8p: which file the next load_game() reads ("" = the newer of the slot's save and its autosave).
@@ -2242,6 +2250,8 @@ var interior := {"placed": [], "stock": {}}
 
 
 func is_market_day(d: int = -1) -> bool:
+	if not dlc:
+		return false
 	var ds := day_of_season(d)
 	return ds % MARKET_EVERY == 0 or (season_days < MARKET_EVERY and ds == season_days)
 
@@ -2850,7 +2860,7 @@ func _new_chores() -> void:
 	for k in kinds:
 		var r: Array = CHORE_POOL[k].n
 		var target: int = r[0] if day == 1 else r[0] + (day * 3) % (r[1] - r[0] + 1)
-		chores.append({"kind": k, "target": target, "progress": 0})
+		chores.append({"kind": k, "target": target, "progress": 0, "paid": false})
 	chores_changed.emit()
 
 

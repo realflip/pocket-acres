@@ -449,6 +449,17 @@ func grow_trees() -> int:
 	if Game.season() == "winter":
 		return 0
 	for p in Game.layout.get("props", []):
+		# build-8z (Marlon): a stump you leave alone sprouts again after a few days.
+		if p.kind == "stump" and Game.owned(Vector2i(p.x, p.z)):
+			p["age"] = int(p.get("age", 0)) + 1
+			if int(p.age) >= Game.STUMP_SPROUT_DAYS:
+				p.kind = "young_tree"
+				p["age"] = 0
+				if _prop_nodes.has(p.id):
+					_prop_nodes[p.id].queue_free()
+					_prop_nodes.erase(p.id)
+				_add_prop(p)
+			continue
 		if p.kind != "young_tree":
 			continue
 		p["age"] = int(p.get("age", 0)) + 1
@@ -533,6 +544,7 @@ func finish_prop(p: Dictionary) -> void:
 			tw.tween_property(n, "scale", Vector3.ONE * 0.01, 0.25)
 			tw.tween_callback(n.queue_free)
 		p.kind = "stump"
+		p["age"] = 0
 		_add_prop(p)
 		_nav_dirty = true
 		return
@@ -897,6 +909,7 @@ func refresh_fence() -> void:
 	var posts := {}
 	var rails_x: Array[Vector3] = []
 	var rails_z: Array[Vector3] = []
+	var drawn := {} # posts we draw (fence_posts keeps them all, pens' too)
 	for i in size:
 		for j in size:
 			var t := Vector2i(i, j)
@@ -910,13 +923,19 @@ func refresh_fence() -> void:
 					continue # the gate opening
 				var mid := c + Vector3(d.x, 0, d.y) * 0.5
 				var along := Vector3(1, 0, 0) if d.y != 0 else Vector3(0, 0, 1)
-				(rails_x if d.y != 0 else rails_z).append(mid)
+				# build-8z: a pen on the edge of your land has its own white fence there; drawing
+				# both in the same place made a double, flickering fence.
+				var pen_here := pen_index_at(t) >= 0
+				if not pen_here:
+					(rails_x if d.y != 0 else rails_z).append(mid)
 				for e in [mid - along * 0.5, mid + along * 0.5]:
 					posts["%.2f,%.2f" % [e.x, e.z]] = e
+					if not pen_here:
+						drawn["%.2f,%.2f" % [e.x, e.z]] = e
 	var wood := FarmPieces.mat("a8754a")
 	var rail := FarmPieces.mat("c08a58")
 	fence_posts = posts.values()
-	_multi(_fence, _box_mesh(Vector3(0.1, 0.62, 0.1), wood), posts.values().map(func(p): return p + Vector3(0, 0.31, 0)))
+	_multi(_fence, _box_mesh(Vector3(0.1, 0.62, 0.1), wood), drawn.values().map(func(p): return p + Vector3(0, 0.31, 0)))
 	var rx: Array = []
 	var rz: Array = []
 	for m in rails_x:
@@ -1420,14 +1439,34 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 	var best: Array = sides[1]
 	var best_d := INF
 	var valid: Array = [] # side indices a gate could go on
+	# build-8z: only when no side has its middle free does the gate look further along the sides, so
+	# gates that were fine stay where they are.
+	var middles := sides.any(func(s): return gate_spot_ok(pen, s[1], s[0], occ, doors, under))
 	for si in sides.size():
 		var sd: Array = sides[si]
-		var inside: Vector2i = sd[1]
-		var outside: Vector2i = inside + sd[0]
-		if doors.any(func(dd): return dd[0] == inside) or under.has(inside) or not Game.owned(outside) or (occ.has(outside) and not occ[outside] in ["road", "path"]):
+		# build-8z: the middle of the side if it's free, else the nearest free tile along it. (A barn
+		# over the middles used to push the gate onto the edge of your land, facing the hedge.)
+		var line: Array = []
+		if sd[0].x == 0:
+			for k in r.size.x:
+				line.append(Vector2i(r.position.x + k, sd[1].y))
+		else:
+			for k in r.size.y:
+				line.append(Vector2i(sd[1].x, r.position.y + k))
+		var mid: Vector2i = sd[1]
+		line.sort_custom(func(a, b):
+			var da: int = absi(a.x - mid.x) + absi(a.y - mid.y)
+			var db: int = absi(b.x - mid.x) + absi(b.y - mid.y)
+			return da < db or (da == db and (a.x < b.x or a.y < b.y)))
+		var spot := Vector2i(-99, -99)
+		for c in ([mid] if middles else line):
+			if gate_spot_ok(pen, c, sd[0], occ, doors, under):
+				spot = c
+				break
+		if spot.x == -99:
 			continue
-		if _blocked_by_extra(Game.tile_world(outside.x, outside.y)):
-			continue # e.g. the parked truck is right outside
+		sd[1] = spot
+		var outside: Vector2i = spot + sd[0]
 		valid.append(si)
 		var d := Game.tile_world(outside.x, outside.y).distance_to(goal)
 		if d < best_d:
@@ -1521,6 +1560,8 @@ func assign_pens() -> void:
 func refresh_pen() -> void:
 	_nav_dirty = true
 	assign_pens()
+	if _fence:
+		refresh_fence()
 	if pen_node:
 		pen_node.queue_free()
 		pen_node = null

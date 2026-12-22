@@ -1515,6 +1515,33 @@ static func hammer() -> Node3D:
 	return root
 
 
+## build-8z: a wicker basket with what you carry heaped in it (up to 7 pieces, one colour each).
+## Origin at the grip (the top of the handle).
+static func basket(colors: Array) -> Node3D:
+	var root := Node3D.new()
+	var wicker := mat("b9854f", 0.9)
+	var rim := mat("8a5a36", 0.9)
+	var hoop := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 0.105
+	tm.outer_radius = 0.125
+	tm.rings = 20
+	tm.ring_segments = 6
+	tm.material = rim
+	hoop.mesh = tm
+	hoop.rotation.x = PI / 2.0
+	hoop.position.y = -0.12
+	root.add_child(hoop)
+	_cyl(root, 0.135, 0.1, 0.12, Vector3(0, -0.2, 0), wicker)
+	_cyl(root, 0.145, 0.145, 0.025, Vector3(0, -0.145, 0), rim)
+	_cyl(root, 0.118, 0.118, 0.012, Vector3(0, -0.19, 0), rim)
+	for i in mini(7, colors.size()):
+		var a := TAU * i / 6.0
+		var at := Vector3(0, -0.095, 0) if i == 6 else Vector3(cos(a) * 0.075, -0.125, sin(a) * 0.075)
+		_ball(root, 0.048, at, mat((colors[i] as Color).to_html(false), 0.7))
+	return root
+
+
 ## fence: build-8y, which sides get a fence [back, front, left, right]; empty = the default
 ## (a garden fenced all round with a gap at the front, a big field open for the tractor).
 static func field_bed(w: int, h: int, big := false, fence: Array = []) -> Node3D:

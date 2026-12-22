@@ -60,7 +60,9 @@ func _ready() -> void:
 	mrow.alignment = BoxContainer.ALIGNMENT_CENTER
 	mrow.add_theme_constant_override("separation", 12)
 	body.add_child(mrow)
-	if Game.market_open_today():
+	if not Game.dlc:
+		mrow.visible = false # build-8z: the market day stall is part of the DLC
+	elif Game.market_open_today():
 		mrow.add_child(UiKit.label("It's market day! Rent a stall on the square and set your own prices.", 19, UiKit.DARK))
 		var sb := UiKit.button("Rent a stall (%d)" % Game.market_rent(), "gold", 20)
 		sb.pressed.connect(func(): stall_requested.emit())
