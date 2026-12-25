@@ -1170,6 +1170,32 @@ static func silo() -> Node3D:
 	return root
 
 
+## build-9c: the granary (our own model): a tall timber store on stone feet, with a grain chute.
+static func granary() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Granary"
+	var art := art_model("granary", "b8473a")
+	if art:
+		root.add_child(art)
+	else:
+		_box(root, Vector3(2.2, 1.7, 1.8), Vector3(0, 1.0, 0), mat("b8473a"))
+	_body(root, Vector3(2.4, 2.4, 2.0), Vector3(0, 1.2, 0))
+	return root
+
+
+## build-9c: the working water tower: the big one, on its legs, with a down pipe.
+static func water_tower() -> Node3D:
+	var root := Node3D.new()
+	root.name = "WaterTower"
+	var q := q_model("q_watertower.glb", 0.45)
+	if q:
+		root.add_child(q)
+	_cyl(root, 0.06, 0.06, 1.9, Vector3(0, 0.95, 0), mat("7f8a92", 0.4))
+	_cyl(root, 0.16, 0.18, 0.1, Vector3(0, 0.05, 0), mat("9c958c", 0.9))
+	_body(root, Vector3(1.4, 2.6, 1.4), Vector3(0, 1.3, 0))
+	return root
+
+
 ## What's left after chopping a tree: dig it out with the shovel.
 static func stump(v: int) -> Node3D:
 	var root := Node3D.new()

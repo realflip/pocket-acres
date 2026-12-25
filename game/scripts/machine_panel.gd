@@ -29,17 +29,17 @@ func _ready() -> void:
 	if j.is_empty():
 		var any := false
 		for id in m["in"]:
-			if Game.count(id) <= 0:
+			if Game.stock_count(id) <= 0:
 				continue
 			any = true
 			var row := HBoxContainer.new()
 			row.add_theme_constant_override("separation", 10)
 			row.add_child(UiKit.icon(id, 38))
 			var out := Game.machine_output(piece.kind, id)
-			var t := UiKit.label("%s (you have %d) → %s, sells for %d" % [Game.item_name(id), Game.count(id), Game.item_name(out), Game.ITEMS[out].sell], 18, UiKit.DARK, false)
+			var t := UiKit.label("%s (you have %d) → %s, sells for %d" % [Game.item_name(id), Game.stock_count(id), Game.item_name(out), Game.ITEMS[out].sell], 18, UiKit.DARK, false)
 			t.custom_minimum_size.x = 400
 			row.add_child(t)
-			var b := UiKit.button("Put in %d" % mini(Game.count(id), int(m.batch)), "green", 18)
+			var b := UiKit.button("Put in %d" % mini(Game.stock_count(id), int(m.batch)), "green", 18)
 			b.pressed.connect(func():
 				var n := Game.machine_load(piece, id)
 				if n > 0:

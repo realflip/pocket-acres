@@ -1205,6 +1205,7 @@ func _run_build() -> void:
 	await _test_8z()
 	await _test_9a()
 	await _test_9b()
+	await _test_9c()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3857,6 +3858,140 @@ func _test_9b() -> void:
 	Game.start_rebuild(Game.layout.pieces[-1])
 	_log("9b shed: lumber you can use %d -> %d while it's rebuilt; well needs %d sessions" % [m0, Game.material_count("lumber"), Game.rebuild_sessions({"kind": "well", "built": 1})])
 	await _stage_out(keep)
+
+
+func _new_piece(id: int, kind: String, x: int, z: int, rot := 0.0) -> Dictionary:
+	return {"id": id, "kind": kind, "x": x, "z": z, "rot": rot, "built": int(Game.PIECES[kind].sessions), "stocked": true, "repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0, "delivered": {}}
+
+
+## build-9c: the granary, the water tower and its pipes, the plow.
+func _test_9c() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	var b = main.build
+	var keep: Dictionary = await _stage_in({"fields": [{"x": 2, "z": 9, "w": 6, "h": 5, "kind": "big"}, {"x": 11, "z": 9, "w": 5, "h": 6, "kind": "big"}, {"x": 18, "z": 9, "w": 3, "h": 3, "kind": "garden"}, {"x": 2, "z": 16, "w": 7, "h": 4, "kind": "big"}],
+		"pieces": [_new_piece(910, "granary", 17, 14), _new_piece(911, "tower", 8, 10), _new_piece(912, "mill", 21, 14)]})
+	Game.weather = "sunny"
+	Game.granary = {}
+	Game.add_coins(20000)
+	# 1. Sprinklers: gardens only.
+	Game.add_item("sprinkler_q", 2)
+	var big_t := Vector2i(-1, -1)
+	var gar_t := Vector2i(-1, -1)
+	for t in main.plot.tiles:
+		if main.plot.kind_at(t) == "big" and big_t.x < 0:
+			big_t = t
+		if main.plot.kind_at(t) == "garden" and gar_t.x < 0:
+			gar_t = t
+	_log("9c sprinkler: garden '%s' big field '%s' (%s)" % [main.plot.action_for(gar_t, "sprinkler_q"), main.plot.action_for(big_t, "sprinkler_q"), main.plot.plant_refusal(big_t, "sprinkler_q")])
+	var old_save: Dictionary = {"%d,%d" % [big_t.x, big_t.y]: {"tilled": true, "spr": 2}, "%d,%d" % [gar_t.x, gar_t.y]: {"tilled": true, "spr": 1}}
+	var q0 := Game.count("sprinkler_q")
+	main.plot.from_dict(old_save)
+	_log("9c old save: back in the bag %s, bag %d -> %d, garden keeps its own: %s" % [main.plot.sent_back, q0, Game.count("sprinkler_q"), main.plot.tiles[gar_t].spr])
+	# 2. Pipes: tower at (8..9, 10..11); field 0 is right beside it, field 1 one tile away.
+	for t in main.plot.tiles:
+		main.plot.tiles[t].tilled = true
+		main.plot.tiles[t].watered = false
+		main.plot.tiles[t].crop = "wheat" if main.plot.kind_at(t) == "big" else ""
+		main.plot.tiles[t].age = Game.crop_days("wheat") - 1
+	b.enter()
+	b.select_tool("pipe")
+	_log("9c no pipes: waters %s" % [Game.irrigated_fields()])
+	var c0 := Game.coins
+	b._pipe_add = -1
+	b._pipe_tile(Vector2i(7, 10)) # under field 0
+	b._pipe_add = -1
+	b._pipe_tile(Vector2i(10, 10))
+	_log("9c two pipes (-%d coins): waters %s '%s'" % [c0 - Game.coins, Game.irrigated_fields(), b._status.text])
+	b._pipe_add = -1
+	for z in [12, 13, 14, 15]:
+		b._pipe_tile(Vector2i(8, z))
+	_log("9c a third field, level 1: waters %s" % [Game.irrigated_fields()])
+	Game.layout.pieces[1].level = 2
+	b._pipe_add = -1
+	b._pipe_tile(Vector2i(20, 20)) # joined to nothing
+	_log("9c level 2: waters %s wet pipes %d of %d" % [Game.irrigated_fields(), Game.wet_pipes().size(), Game.pipes().size()])
+	main.world.refresh_irrigation()
+	_focus(Game.tile_world(9, 12), 9.0)
+	await _frames(20)
+	await _shot("9c_pipes")
+	b.exit()
+	var m: Dictionary = main.plot.morning_update(false)
+	var dry := 0
+	var wet := 0
+	for t in main.plot.tiles:
+		if main.plot.kind_at(t) == "big":
+			wet += 1 if main.plot.tiles[t].watered else 0
+			dry += 0 if main.plot.tiles[t].watered else 1
+	_log("9c morning: piped %d, big tiles wet %d dry %d" % [m.piped, wet, dry])
+	Game.start_rebuild(Game.layout.pieces[1])
+	_log("9c tower moved, not rebuilt: waters %s" % [Game.irrigated_fields()])
+	Game.layout.pieces[1].erase("redo")
+	# 3. Harvester -> granary, drive up to it; truck, hands, mill.
+	Game.tractor = {"x": 0.0, "z": 0.0, "rot": 0.0, "fuel": 100, "att": "harvester", "atts": ["harvester", "plow"], "hopper": {"wheat": 40, "corn": 20}}
+	main.refresh_tractor()
+	main.player.global_position = Game.tile_world(12, 16) + Vector3(0, 0.05, 0)
+	main._tractor_unload()
+	var far := Game.granary_used()
+	main.player.global_position = Game.tile_world(18, 17) + Vector3(0, 0.05, 0)
+	main._tractor_unload()
+	_log("9c hopper: far away %d, up close %d, hopper now %d, granary %s" % [far, Game.granary_used(), Game.hopper_used(), Game.granary])
+	Game.tractor.hopper = {"wheat": 60}
+	Game.granary["rice"] = 215
+	_log("9c nearly full: moved %d, left in the hopper %d (%d/%d)" % [Game.hopper_to_granary(), Game.hopper_used(), Game.granary_used(), Game.granary_capacity()])
+	var cg := Game.cargo_used()
+	_log("9c to truck: %d, cargo %d -> %d" % [Game.granary_to_truck("rice", 25), cg, Game.cargo_used()])
+	Game.cargo = {}
+	_log("9c mill takes %d wheat from it, granary wheat %d" % [Game.machine_load(Game.layout.pieces[2], "wheat"), int(Game.granary.get("wheat", 0))])
+	main.open_store(Game.layout.pieces[0])
+	await _frames(20)
+	await _shot("9c_granary_panel")
+	Game.add_item("lumber", 80)
+	Game.add_item("stone", 40)
+	var up: Dictionary = Game.piece_upgrade_cost(Game.layout.pieces[0])
+	for id in up:
+		Game.upgrade_drop(Game.layout.pieces[0], up, id, int(up[id]))
+	await _frames(3)
+	main.hud.modal.buttons["upgrade"].pressed.emit()
+	await get_tree().create_timer(2.2).timeout
+	_log("9c granary upgraded: holds %d, save %s" % [Game.granary_capacity(), _round_trip()])
+	main.open_store(Game.layout.pieces[1])
+	await _frames(20)
+	await _shot("9c_tower_panel")
+	main.close_panels()
+	# 4. The plow digs up dead crops and nothing else.
+	var row: Array = []
+	for t in main.plot.tiles:
+		if main.plot.field_of(t) == 1:
+			main.plot.tiles[t].crop = "withered"
+			main.plot.tiles[t].age = 1
+			main.plot._refresh(t)
+			row.append(t)
+	Game.tractor.hopper = {}
+	Game.tractor.att = "plow"
+	main.refresh_tractor()
+	main.hop_on()
+	await _frames(5)
+	main.player.model.rotation.y = PI / 2.0 # facing +x
+	for k in 26:
+		main.player.global_position = Game.tile_world(11, 12) + Vector3(0.3 + k * 0.2, 0.05, 0)
+		main._tractor_work()
+		if k == 13:
+			_focus(main.player.global_position, 5.0)
+			await _frames(15)
+			await _shot("9c_plow")
+	var dug := row.filter(func(t): return main.plot.tiles[t].crop == "").size()
+	_log("9c plow: dug up %d of %d, still tilled %s, fuel used %d" % [dug, row.size(), row.all(func(t): return main.plot.tiles[t].tilled), 100 - int(Game.tractor.fuel)])
+	var good := row[0] as Vector2i
+	main.plot.tiles[good].crop = "wheat"
+	_log("9c plow on a healthy crop: '%s'" % main.plot.action_for(good, "hoe"))
+	main.hop_off()
+	_focus(Game.tile_world(18, 15), 5.5)
+	await _frames(15)
+	await _shot("9c_granary")
+	Game.granary = {}
+	await _stage_out(keep)
+	main.refresh_tractor()
 
 
 func _test_9a() -> void:

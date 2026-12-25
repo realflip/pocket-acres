@@ -25,6 +25,7 @@ var tractor_node: Node3D # the parked tractor (null while you ride it, or if you
 var ride_kind := "" # "tractor" or "horse" while you're riding
 var _ride_horse := "" # the horse's animal id
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
+const GranaryPanelScript := preload("res://scripts/granary_panel.gd")
 const FirstAnimalsScript := preload("res://scripts/first_animals_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
@@ -152,6 +153,8 @@ func _ready() -> void:
 		_configure_plot()
 	if loaded:
 		plot.from_dict(saved)
+		if not plot.sent_back.is_empty(): # build-9c
+			_sprinklers_back.call_deferred(plot.sent_back.duplicate())
 
 	truck = TruckScript.new()
 	truck.name = "Truck"
@@ -1628,6 +1631,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "home", "id": pc.id}
 		if not pc.is_empty() and pc.kind == "silo":
 			return {"kind": "silo", "id": pc.id}
+		if not pc.is_empty() and Game.PIECE_UPGRADES.has(pc.kind):
+			return {"kind": "store", "id": pc.id}
 		if not pc.is_empty() and Game.MACHINES.has(pc.kind):
 			return {"kind": "machine", "id": pc.id}
 		if not pc.is_empty() and pc.kind == "well":
@@ -1771,6 +1776,11 @@ func _thing_prompt(t: Dictionary) -> String:
 			if pcsi.get("repair", false):
 				return "Repair silo: %s" % Game.cost_text(Game.REPAIR.silo)
 			return "Silo  (%d/%d hay)" % [Game.silo_hay, Game.silo_capacity()] + ("  · put in your %d hay" % Game.count("hay") if Game.count("hay") > 0 else "")
+		"store":
+			if str(_piece_by_id(t.id).get("kind", "")) == "tower":
+				var nw := Game.irrigated_fields().size()
+				return "Water tower  · waters %d big field%s" % [nw, "" if nw == 1 else "s"]
+			return "Granary  (%d/%d)" % [Game.granary_used(), Game.granary_capacity()]
 		"home":
 			var pch := _piece_by_id(t.id)
 			if pch.is_empty():
@@ -1864,7 +1874,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 			return Game.tile_world(int(bt[0]), int(bt[1])) if bt.size() == 2 else player.global_position
 		"tractor":
 			return tractor_node.position if tractor_node else player.global_position
-		"site", "shed", "repair", "home", "silo", "machine", "well":
+		"site", "shed", "repair", "home", "silo", "machine", "well", "store":
 			var pc := _piece_by_id(t.id)
 			return player.global_position if pc.is_empty() else world.piece_center(pc)
 	return player.global_position
@@ -1891,7 +1901,7 @@ func _interact_range(t: Dictionary) -> float:
 			return 0.8
 		"tractor":
 			return 1.05
-		"site", "shed", "repair", "home", "silo", "machine", "well":
+		"site", "shed", "repair", "home", "silo", "machine", "well", "store":
 			var pc := _piece_by_id(t.id)
 			return 1.2 if pc.is_empty() else Game.PIECES[pc.kind].size * 0.5 + 0.7
 	return 0.8
@@ -1987,6 +1997,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "house":
 		open_house()
+		return
+	if t.kind == "store":
+		open_store(_piece_by_id(t.id))
 		return
 	if t.kind == "bench":
 		rest_at(_interact_pos(t))
@@ -2625,6 +2638,8 @@ func sleep(passed_out: bool) -> void:
 		Game.toast.emit("%s is all grown up!" % nm, "heart")
 	if report.get("silo", 0) > 0:
 		Game.toast.emit("The silo topped up the feeder with %d hay (%d left)" % [report.silo, Game.silo_hay], "hay")
+	if morning.get("piped", 0) > 0:
+		Game.toast.emit("The water tower watered %d big-field tiles" % morning.piped, "watertower")
 	if morning.get("sprinkled", 0) > 0:
 		Game.toast.emit("Sprinklers watered %d tiles" % morning.sprinkled, "can")
 	if arrived > 0:
@@ -3617,9 +3632,32 @@ func _tractor_note(text: String, icon: String) -> void:
 	Game.toast.emit(text, icon)
 
 
+## build-9c: driving up to the granary tips the hopper into it.
+func _tractor_unload() -> void:
+	if Game.hopper_used() == 0 or world == null:
+		return
+	var g := Game.done_piece("granary")
+	if g.is_empty() or _flat(player.global_position - world.piece_center(g)) > GRANARY_REACH:
+		return
+	var n := Game.hopper_to_granary()
+	if n > 0:
+		var c: Vector3 = world.piece_center(g)
+		Sfx.play("hay", 0.0)
+		Vfx.dust(self, c.lerp(player.global_position, 0.6) + Vector3(0, 0.7, 0), 18, Color("e8c45a"))
+		Game.toast.emit("Tipped %d into the granary (%d/%d)" % [n, Game.granary_used(), Game.granary_capacity()], "granary")
+		save_game()
+	elif Time.get_ticks_msec() - _garden_note_at > 8000:
+		_garden_note_at = Time.get_ticks_msec()
+		Game.toast.emit("The granary is full: upgrade it, or load the truck from it", "granary")
+
+
+const GRANARY_REACH := 2.9
+
+
 ## While you drive: the attachment works the 3 crop tiles under its bar (behind the tractor).
 ## Big fields only (build 7j): gardens are hand work.
 func _tractor_work() -> void:
+	_tractor_unload()
 	var att: String = Game.tractor.get("att", "")
 	if att == "":
 		return
@@ -3631,6 +3669,7 @@ func _tractor_work() -> void:
 	match att:
 		"tiller": item = "hoe"
 		"harvester": item = "harvester"
+		"plow": item = "hoe" # (it only digs up dead plants)
 		"seeder":
 			var sel := Game.selected_item()
 			item = sel if Game.ITEMS.get(sel, {}).has("plants") and Game.count(sel) > 0 else ""
@@ -3649,8 +3688,10 @@ func _tractor_work() -> void:
 			_tractor_note("Out of fuel! Hop off (E) and fill the tank with fuel cans", "fuel")
 		return
 	if ripe_under and att == "harvester" and Game.hopper_used() >= Game.HOPPER_CAP:
-		_tractor_note("The hopper is full (%d). Hop off (E), click the tractor and tip it into the truck" % Game.HOPPER_CAP, "harvester")
+		_tractor_note(("The hopper is full (%d). Drive up to the granary to empty it" if Game.granary_capacity() > Game.granary_used() else "The hopper is full (%d). Hop off (E), click the tractor and tip it into the truck") % Game.HOPPER_CAP, "harvester")
 		return
+	if att != "plow" and over.any(func(t): return plot.tiles[t].crop == "withered"):
+		_tractor_note("These crops are dead: hitch the plow to dig them up" if "plow" in Game.tractor.atts else "These crops are dead. A plow for the tractor digs them up (machine depot)", "plow")
 	if ripe_under and att != "harvester":
 		_tractor_note("These are ripe: hitch the harvester (hop off, then click the tractor)", "harvester")
 	var worked := 0
@@ -3667,7 +3708,7 @@ func _tractor_work() -> void:
 		if plot.kind_at(t) == "greenhouse":
 			continue
 		var act: String = plot.action_for(t, item)
-		if act == "" or (att == "tiller" and act != "till") or (att == "seeder" and act != "plant") or (att == "harvester" and act != "harvest"):
+		if act == "" or (att == "tiller" and act != "till") or (att == "seeder" and act != "plant") or (att == "plow" and act != "clear") or (att == "harvester" and act != "harvest"):
 			continue
 		if plot.use_item(t, item, true) != "":
 			worked += 1
@@ -3981,6 +4022,51 @@ func open_upgrade(target: Dictionary) -> void:
 			open_shed()
 		"coop", "barn", "stable":
 			open_home(_piece_by_id(target.get("id", -1)))
+		"granary", "tower":
+			open_store(_piece_by_id(target.get("id", -1)))
+
+
+## build-9c: a save from before the water tower: the sprinklers in its big fields are in your bag.
+func _sprinklers_back(back: Dictionary) -> void:
+	var words := PackedStringArray()
+	for id in back:
+		words.append("%d %s%s" % [back[id], Game.item_name(id).to_lower(), "" if int(back[id]) == 1 else "s"])
+	hud.show_warning("sprinklers", "Sprinklers are for gardens and the greenhouse now, so the %s from your big fields went back in your bag. For big fields: build a water tower, then lay pipes to them (Build → Field → Pipe). The machine depot buys sprinklers back too." % " and ".join(words), "sprinkler_q")
+
+
+## build-9c: the granary's or water tower's window.
+func open_store(p: Dictionary) -> void:
+	if p.is_empty():
+		return
+	var panel := GranaryPanelScript.new()
+	panel.piece = p
+	panel.closed.connect(func():
+		close_panels()
+		save_game())
+	panel.upgrade_requested.connect(func():
+		close_panels()
+		upgrade_store(p))
+	hud.open_modal(panel)
+	player.input_enabled = false
+
+
+func upgrade_store(p: Dictionary) -> void:
+	var cost := Game.piece_upgrade_cost(p)
+	var nm := str(Game.PIECES[p.kind].name).to_lower()
+	if cost.is_empty() or not _upgrade_stock(p, cost, nm):
+		return
+	if not Game.use_energy(Game.BUILD_ENERGY):
+		Game.toast.emit("Too tired to build. Time for bed?", "bed")
+		return
+	await _hammer_at(world.piece_center(p), 3)
+	Game.advance_minutes(Game.BUILD_MINUTES)
+	p.erase("up_site")
+	p.level = int(p.get("level", 1)) + 1
+	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 22)
+	Sfx.play("chores_done", -2.0)
+	world.refresh_irrigation()
+	Game.toast.emit("The granary holds %d now" % Game.granary_capacity() if p.kind == "granary" else "The water tower can water %d big fields now" % Game.TOWER_FIELDS[int(p.level) - 1], "build")
+	save_game()
 
 
 func open_home(p: Dictionary) -> void:

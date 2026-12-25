@@ -32,6 +32,7 @@ func refresh() -> void:
 		"tiller": _tiller(_hitch)
 		"seeder": _seeder(_hitch)
 		"harvester": _harvester(_hitch)
+		"plow": _plow(_hitch)
 
 
 func hit(p: Vector3) -> bool:
@@ -71,6 +72,23 @@ static func _build(root: Node3D) -> void:
 		f.rotation.x = PI / 2.0
 		var fh := FarmPieces._cyl(root, 0.07, 0.07, 0.12, Vector3(0.5, 0.17, sz * 0.27), hub)
 		fh.rotation.x = PI / 2.0
+
+
+## build-9c: plow: a blue beam with four curved shares and a little land wheel.
+static func _plow(root: Node3D) -> void:
+	var blue := FarmPieces.mat("3f78a8", 0.5)
+	var steel := FarmPieces.mat("a9aeb5", 0.35)
+	FarmPieces._box(root, Vector3(0.36, 0.06, 0.06), Vector3(0.14, 0.32, 0), steel)
+	FarmPieces._box(root, Vector3(0.1, 0.1, 1.42), Vector3(-0.08, 0.36, 0), blue)
+	FarmPieces._box(root, Vector3(0.5, 0.07, 0.07), Vector3(-0.26, 0.4, 0), blue)
+	for k in 4:
+		var z := -0.54 + k * 0.36
+		FarmPieces._box(root, Vector3(0.06, 0.3, 0.06), Vector3(-0.12, 0.24, z), blue).rotation.z = 0.2
+		var share := FarmPieces._box(root, Vector3(0.05, 0.24, 0.26), Vector3(-0.16, 0.13, z + 0.04), steel)
+		share.rotation = Vector3(0.25, 0.55, 0.35)
+		FarmPieces._box(root, Vector3(0.18, 0.03, 0.07), Vector3(-0.07, 0.03, z - 0.04), steel).rotation.y = 0.4
+	var w := FarmPieces._cyl(root, 0.13, 0.13, 0.07, Vector3(-0.48, 0.13, 0.0), FarmPieces.mat("33302d", 0.8))
+	w.rotation.x = PI / 2.0
 
 
 ## Tiller: a frame with a spinning drum of curved tines.

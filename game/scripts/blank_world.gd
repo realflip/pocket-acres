@@ -821,6 +821,7 @@ func truck_path() -> Array[Vector3]:
 # ---------- field ----------
 func refresh_field() -> void:
 	_nav_dirty = true
+	refresh_irrigation()
 	if field_node:
 		field_node.queue_free()
 		field_node = null
@@ -1804,7 +1805,80 @@ static func piece_door_tile(p: Dictionary) -> Vector2i:
 	return Vector2i(x + n / 2, z + n)
 
 
+## build-9c: a riser (a little standpipe with a spray head) at each corner of the big fields the
+## water tower waters, so you can see which ones have water. The pipes themselves are underground.
+var _risers: Node3D
+var _pipe_view: Node3D
+
+
+func refresh_irrigation() -> void:
+	if _risers:
+		_risers.queue_free()
+		_risers = null
+	if not Game.is_blank():
+		return
+	var spots: Array = []
+	for k in Game.irrigated_fields():
+		var f: Dictionary = Game.fields()[k]
+		for cx in [0.0, 1.0]:
+			for cz in [0.0, 1.0]:
+				var a := Game.tile_world(int(f.x), int(f.z)) + Vector3(-0.5, 0, -0.5)
+				spots.append(a + Vector3(cx * int(f.w), 0, cz * int(f.h)))
+	if spots.is_empty():
+		return
+	_risers = Node3D.new()
+	_risers.name = "Risers"
+	add_child(_risers)
+	var steel := FarmPieces.mat("7f8a92", 0.4)
+	var brass := FarmPieces.mat("d8b25a", 0.35)
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.03
+	pole.bottom_radius = 0.035
+	pole.height = 0.62
+	pole.radial_segments = 8
+	pole.material = steel
+	_multi(_risers, pole, spots.map(func(p): return p + Vector3(0, 0.31, 0)))
+	_multi(_risers, _box_mesh(Vector3(0.3, 0.035, 0.035), brass), spots.map(func(p): return p + Vector3(0, 0.63, 0)))
+	_multi(_risers, _box_mesh(Vector3(0.035, 0.035, 0.3), brass), spots.map(func(p): return p + Vector3(0, 0.655, 0)))
+
+
+## Build mode's Pipe tool: the pipes drawn over everything, blue where water runs, grey where not.
+func show_pipes(on: bool) -> void:
+	if _pipe_view:
+		_pipe_view.queue_free()
+		_pipe_view = null
+	if not on or Game.pipes().is_empty():
+		return
+	_pipe_view = Node3D.new()
+	_pipe_view.name = "PipeView"
+	add_child(_pipe_view)
+	var wet := {}
+	for t in Game.wet_pipes():
+		wet[t] = true
+	var spots := {true: [[], [], []], false: [[], [], []]} # joints, runs along x, runs along z
+	var pp := Game.pipes()
+	for k in pp:
+		var t: Vector2i = key_tile(k)
+		var w: bool = wet.has(t)
+		var c := Game.tile_world(t.x, t.y) + Vector3(0, 0.12, 0)
+		spots[w][0].append(c)
+		if pp.has(tile_key(t + Vector2i(1, 0))):
+			spots[w][1].append(c + Vector3(0.5, 0, 0))
+		if pp.has(tile_key(t + Vector2i(0, 1))):
+			spots[w][2].append(c + Vector3(0, 0, 0.5))
+	for w in [true, false]:
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("3f9fe0") if w else Color("8d9298")
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.no_depth_test = true
+		m.render_priority = 4
+		for part in [[Vector3(0.3, 0.1, 0.3), 0], [Vector3(1.0, 0.08, 0.16), 1], [Vector3(0.16, 0.08, 1.0), 2]]:
+			if not spots[w][part[1]].is_empty():
+				_multi(_pipe_view, _box_mesh(part[0], m), spots[w][part[1]]).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 func refresh_pieces() -> void:
+	refresh_irrigation()
 	_nav_dirty = true
 	for id in _piece_nodes:
 		_piece_nodes[id].queue_free()
@@ -2055,7 +2129,7 @@ func _build_nav() -> void:
 				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
 			continue
 		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66),
-			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)) + _PAD2, p.rot)
+			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "granary": Vector2(1.2, 1.0), "tower": Vector2(0.72, 0.72), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)) + _PAD2, p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1] + _PAD2, b[2])
 	_ring_solids()
@@ -2422,6 +2496,8 @@ static func _piece_model(kind: String) -> Node3D:
 		"mill": return FarmPieces.mill()
 		"press": return FarmPieces.press()
 		"pond": return DuckPond.new()
+		"granary": return FarmPieces.granary()
+		"tower": return FarmPieces.water_tower()
 	return FarmPieces.barn()
 
 

@@ -52,6 +52,7 @@ const ATTACHMENTS := {
 	"tiller": {"name": "Tiller", "price": 1200, "desc": "Tills the soil as you drive"},
 	"seeder": {"name": "Seeder", "price": 1600, "desc": "Plants your chosen seeds on tilled soil"},
 	"harvester": {"name": "Harvester", "price": 2500, "desc": "Harvests ripe crops into its hopper (holds 60)"},
+	"plow": {"name": "Plow", "price": 1400, "desc": "Digs up dead crops as you drive and leaves the soil ready to plant"},
 }
 const FUEL_PER_CAN := 25
 const HOPPER_CAP := 60
@@ -139,8 +140,8 @@ const ITEMS := {
 	"pancakes": {"name": "Pancakes", "desc": "A home-cooked meal: +60 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"cheese_toast": {"name": "Cheese Toast", "desc": "A home-cooked meal: +80 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"pumpkin_pie": {"name": "Pumpkin Pie", "desc": "A home-cooked meal: +100 energy. Pick it on the hotbar and press E (or Use) to eat it."},
-	"sprinkler": {"name": "Sprinkler", "buy": 350, "desc": "Pick it on the hotbar and click a field tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
-	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 1000, "desc": "Like the sprinkler, but it waters all 8 tiles around it every morning."},
+	"sprinkler": {"name": "Sprinkler", "buy": 350, "desc": "For gardens and the greenhouse. Pick it on the hotbar and click a tile to place it (it takes that tile). Every morning it waters the 4 tiles around it. The sickle picks it back up."},
+	"sprinkler_q": {"name": "Quality Sprinkler", "buy": 1000, "desc": "Like the sprinkler (gardens and the greenhouse), but it waters all 8 tiles around it every morning."},
 	"fuel": {"name": "Fuel Can", "buy": 30, "desc": "25 fuel for the tractor. Click the parked tractor to fill it up."},
 	"glass": {"name": "Glass", "buy": 40, "desc": "Panes for the greenhouse. Sold at the hardware store."},
 	"lumber": {"name": "Lumber", "buy": 10, "desc": "Building material. Chop trees with the axe for it, or buy it at the hardware store."},
@@ -361,6 +362,11 @@ const PIECES := {
 		"rule": "Anywhere on your land. Put in up to 10 wheat; flour is ready the next morning."},
 	"press": {"name": "Cheese press", "size": 1, "cost": {}, "price": 1800, "sessions": 0, "animals": {},
 		"rule": "Anywhere on your land, once you have a barn. Put in up to 5 milk; cheese is ready the next morning."},
+	# build-9c (Marlon): storage for what comes off the big fields, and water for them.
+	"granary": {"name": "Granary", "size": 3, "cost": {"lumber": 80, "stone": 50}, "sessions": 5, "animals": {},
+		"rule": "Anywhere on your land. Stores big-field crops: drive the tractor up to it to empty the hopper. The mill takes wheat from it."},
+	"tower": {"name": "Water tower", "size": 2, "cost": {"lumber": 60, "stone": 60}, "sessions": 4, "animals": {},
+		"rule": "Anywhere on your land. Lay pipes from it to your big fields (Field → Pipe): it waters them every morning."},
 	# Decor you place like a machine (2 × 2, bought with coins): build-8d.
 	"pond": {"name": "Duck pond", "size": 2, "cost": {}, "price": 900, "sessions": 0, "animals": {},
 		"rule": "Anywhere on your land. Reeds, lily pads and two wild ducks paddling about (it freezes over in winter)."},
@@ -386,7 +392,7 @@ const DECOR := {
 	"sapling": {"name": "Cherry tree", "price": 100, "solid": true},
 	"apple": {"name": "Apple tree", "price": 160, "solid": true},
 	"windpump": {"name": "Windpump", "price": 600, "solid": true},
-	"watertower": {"name": "Water tower", "price": 800, "solid": true},
+	"watertower": {"name": "Toy water tower", "price": 800, "solid": true},
 	# build-8k+: a home for your dog or cat (one per farm); it naps there at night and in the rain.
 	"pethouse": {"name": "Pet house", "price": 350, "solid": true, "max": 1},
 }
@@ -412,6 +418,15 @@ const MACHINES := {
 const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}, "silo": {"stone": 4}, "stable": {"lumber": 5}}
 const REPAIR_ENERGY := 5
 const REPAIR_MINUTES := 30
+## build-9c: the granary holds this much at each level; the water tower waters this many big fields.
+const GRANARY_CAPS := [300, 600, 1200]
+const TOWER_FIELDS := [2, 4, 8]
+const PIECE_UPGRADES := {
+	"granary": [{"lumber": 80, "stone": 40}, {"lumber": 140, "stone": 80}],
+	"tower": [{"lumber": 40, "stone": 60}, {"lumber": 80, "stone": 120}],
+}
+const GRANARY_ITEMS := ["wheat", "corn", "rice", "barley", "oats", "soybeans", "sunflower", "canola"]
+const PIPE_PRICE := 25 # a tile of underground pipe
 ## Storage shed: what it holds at each level, and what the next level takes.
 const SHED_CAPS := [50, 100, 200]
 const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
@@ -597,7 +612,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9b beta"
+const VERSION := "v0.9c beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -3224,7 +3239,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"inventory": inventory, "cargo": cargo, "truck_capacity": truck_capacity, "truck_kind": truck_kind, "truck_paint": truck_paint, "look": look, "pet": pet, "tractor": tractor,
 		"selected_slot": selected_slot, "chores": chores, "chores_rewarded": chores_rewarded,
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
-		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "interior": interior, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
+		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "granary": granary, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "interior": interior, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
 		"farm_mode": farm_mode, "layout": layout, "hotbar_order": hotbar_order,
 		"plot": plot_data,
@@ -3497,6 +3512,7 @@ func load_game() -> Dictionary:
 		"load": _int_dict(b.get("load", {}))}
 	shed = _int_dict(data.get("shed", {}))
 	shed_level = int(data.get("shed_level", 1))
+	granary = _int_dict(data.get("granary", {}))
 	# Older saves: sprinklers, materials or seeds that got parked in the wheelbarrow go back in the bag.
 	for id in barrow.load.keys():
 		if not is_carried_item(str(id)):
@@ -3604,6 +3620,7 @@ func reset_all(mode: String = "starter") -> void:
 	rested_day = 0
 	plant_half = 0
 	piles = []
+	granary = {}
 	_late_told = 0
 	coins = 500 if mode != "blank" else 400
 	inventory = {"seed_turnip": 15, "seed_carrot": 10}
@@ -3814,6 +3831,9 @@ static func _clean_layout(d) -> Dictionary:
 	var pr: Dictionary = d.get("path_rot", {})
 	if not pr.is_empty():
 		out["path_rot"] = _int_dict(pr)
+	var pi: Dictionary = d.get("pipes", {}) # build-9c
+	if not pi.is_empty():
+		out["pipes"] = _int_dict(pi)
 	var dec: Dictionary = d.get("decor", {})
 	for k in dec:
 		if DECOR.has(str(dec[k].get("kind", ""))):
@@ -4164,10 +4184,13 @@ func machine_load(p: Dictionary, input: String) -> int:
 	var m: Dictionary = MACHINES.get(p.kind, {})
 	if m.is_empty() or not input in m["in"] or not p.get("job", {}).is_empty():
 		return 0
-	var n := mini(count(input), int(m.batch))
+	var n := mini(stock_count(input), int(m.batch))
 	if n <= 0:
 		return 0
-	remove_item(input, n)
+	var hand := mini(n, count(input)) # what you carry first, then the granary
+	if hand > 0:
+		remove_item(input, hand)
+	_granary_remove(input, n - hand)
 	p["job"] = {"in": input, "n": n, "ready": day + 1}
 	return n
 
@@ -4429,6 +4452,157 @@ func set_season_length(n: int) -> void:
 	season_days = n
 	day = s * n + dos
 	time_changed.emit(day, minutes)
+
+
+# ---------- build-9c: granary ----------
+var granary := {} # item -> n
+
+
+func granary_capacity() -> int:
+	var p := done_piece("granary")
+	return 0 if p.is_empty() else int(GRANARY_CAPS[clampi(int(p.get("level", 1)) - 1, 0, GRANARY_CAPS.size() - 1)])
+
+
+func granary_used() -> int:
+	return _sum(granary)
+
+
+## Big-field crops you can use from the granary right now (0 while it's being rebuilt).
+func granary_count(id: String) -> int:
+	return int(granary.get(id, 0)) if granary_capacity() > 0 else 0
+
+
+func _granary_put(id: String, n: int) -> int:
+	n = mini(n, granary_capacity() - granary_used())
+	if n <= 0 or not id in GRANARY_ITEMS:
+		return 0
+	granary[id] = int(granary.get(id, 0)) + n
+	return n
+
+
+func _granary_remove(id: String, n: int) -> int:
+	n = mini(n, granary_count(id))
+	if n > 0:
+		granary[id] = int(granary[id]) - n
+		if int(granary[id]) <= 0:
+			granary.erase(id)
+	return maxi(0, n)
+
+
+## Put in every field crop you're carrying. Returns how many went in.
+func granary_store_all() -> int:
+	var all := 0
+	for id in GRANARY_ITEMS:
+		var n := _granary_put(id, count(id))
+		if n > 0:
+			remove_item(id, n)
+			all += n
+	return all
+
+
+func granary_take(id: String, n: int) -> int:
+	var why := can_carry(id, 1)
+	if why != "":
+		toast.emit(why, "wheelbarrow")
+		return 0
+	n = _granary_remove(id, mini(n, carry_limit(id)))
+	if n > 0:
+		add_item(id, n)
+	return n
+
+
+func granary_to_truck(id: String, n: int) -> int:
+	n = _granary_remove(id, mini(n, cargo_free()))
+	if n > 0:
+		cargo[id] = int(cargo.get(id, 0)) + n
+		cargo_changed.emit()
+	return n
+
+
+## Tip the tractor's hopper into the granary (as much as fits). Returns how many moved.
+func hopper_to_granary() -> int:
+	var moved := 0
+	for id in tractor.get("hopper", {}).keys():
+		var n := _granary_put(str(id), int(tractor.hopper[id]))
+		moved += n
+		tractor.hopper[id] = int(tractor.hopper[id]) - n
+		if int(tractor.hopper[id]) <= 0:
+			tractor.hopper.erase(id)
+	return moved
+
+
+## What a machine can use: what you carry, plus the granary.
+func stock_count(id: String) -> int:
+	return count(id) + granary_count(id)
+
+
+## What the next level of a granary or water tower takes ({} = it's at the top).
+static func piece_upgrade_cost(p: Dictionary) -> Dictionary:
+	var ups: Array = PIECE_UPGRADES.get(p.get("kind", ""), [])
+	var lv := int(p.get("level", 1))
+	return ups[lv - 1] if lv - 1 < ups.size() else {}
+
+
+# ---------- build-9c: water tower and pipes ----------
+const _SIDES := [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]
+
+
+static func _key_tile(k: String) -> Vector2i:
+	var b := k.split(",")
+	return Vector2i(int(b[0]), int(b[1]))
+
+
+func pipes() -> Dictionary:
+	return layout.get("pipes", {})
+
+
+## The pipe tiles water runs through: joined up, side to side, with a finished water tower.
+## In order of how far along the pipes they are.
+func wet_pipes() -> Array:
+	var out: Array = []
+	var pp := pipes()
+	var seen := {}
+	for p in layout.get("pieces", []):
+		if p.kind != "tower" or not piece_done(p):
+			continue
+		var n: int = PIECES.tower.size
+		for i in n:
+			for j in n:
+				seen[Vector2i(int(p.x) + i, int(p.z) + j)] = true
+	var queue: Array = seen.keys()
+	for t in queue:
+		if pp.has("%d,%d" % [t.x, t.y]):
+			out.append(t)
+	while not queue.is_empty():
+		var t: Vector2i = queue.pop_front()
+		for d in _SIDES:
+			var u: Vector2i = t + d
+			if not seen.has(u) and pp.has("%d,%d" % [u.x, u.y]):
+				seen[u] = true
+				queue.append(u)
+				out.append(u)
+	return out
+
+
+## Which big fields (indices into fields()) the water tower waters: the ones its pipes run into
+## or right up to, the nearest along the pipes first, up to what the tower manages.
+func irrigated_fields() -> Array:
+	var tower := done_piece("tower")
+	var out: Array = []
+	if tower.is_empty():
+		return out
+	var most: int = TOWER_FIELDS[clampi(int(tower.get("level", 1)) - 1, 0, TOWER_FIELDS.size() - 1)]
+	for t in wet_pipes():
+		for k in fields().size():
+			if k in out or field_kind(fields()[k]) != "big":
+				continue
+			var f: Dictionary = fields()[k]
+			var r := Rect2i(int(f.x), int(f.z), int(f.w), int(f.h))
+			if r.has_point(t) or _SIDES.any(func(d): return r.has_point(t + d)):
+				out.append(k)
+				if out.size() >= most:
+					return out
+	return out
 
 
 # ---------- silo ----------

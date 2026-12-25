@@ -755,7 +755,9 @@ func refresh() -> void:
 			continue
 		var a: Dictionary = Game.animals[id]
 		var icon := ""
-		if a.product_ready and Game.product_of(c.kind) != "":
+		if Game.pen_paused(pen_key):
+			icon = "" # (being rebuilt after a move: the building's own bubble says so)
+		elif a.product_ready and Game.product_of(c.kind) != "":
 			icon = Game.product_of(c.kind)
 		elif int(st.hay) == 0:
 			icon = "hay"

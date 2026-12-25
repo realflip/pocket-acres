@@ -1090,6 +1090,73 @@ def _tool_shovel():
 
 
 # ---------------------------------------------------------------- export & preview
+@builder("granary")
+def _granary():
+    """build-9c: a tall red timber grain store on stone feet: board-and-batten walls, a brown
+    shingle roof with a loading hatch, a chute, and sacks of grain by the door."""
+    c = new_coll("granary")
+    W, D, H, z0 = 2.2, 1.7, 1.25, 0.3
+    P = []
+    for x in (-0.95, 0.0, 0.95):
+        for y in (-0.7, 0.7):
+            P.append(cyl(c, "foot", 0.15, 0.1, z0 - 0.04, (x, y, (z0 - 0.04) / 2), "Stone", verts=10))
+            P.append(cyl(c, "cap", 0.17, 0.17, 0.05, (x, y, z0 - 0.04), "Stone", verts=10))
+    P.append(box(c, "floor", (W + 0.14, D + 0.14, 0.09), (0, 0, z0 + 0.03), "WoodDark", bevel=0.02))
+    P.append(box(c, "walls", (W, D, H), (0, 0, z0 + 0.07 + H / 2), "Wall"))
+    zb = z0 + 0.07
+    for k in range(9):                       # battens
+        x = -W / 2 + 0.14 + k * (W - 0.28) / 8
+        for sy in (-1, 1):
+            if sy < 0 and abs(x) < 0.34:
+                continue
+            P.append(box(c, "bat", (0.045, 0.03, H), (x, sy * (D / 2 + 0.01), zb + H / 2), "Wall"))
+    for k in range(6):
+        y = -D / 2 + 0.16 + k * (D - 0.32) / 5
+        for sx in (-1, 1):
+            P.append(box(c, "bat", (0.03, 0.045, H), (sx * (W / 2 + 0.01), y, zb + H / 2), "Wall"))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            P.append(box(c, "corner", (0.11, 0.11, H + 0.02), (sx * W / 2, sy * D / 2, zb + H / 2), "Trim", bevel=0.015))
+    P += gable_roof(c, W, D, zb + H, 0.72, overhang=0.2, gable=0.18, roof="RoofBrown")
+    # the door, with a white cross like the barn's, and a step
+    f = -D / 2
+    P.append(box(c, "dw", (0.66, 0.05, 0.98), (0, f - 0.02, zb + 0.5), "Trim", bevel=0.01))
+    P.append(box(c, "dr", (0.54, 0.05, 0.88), (0, f - 0.045, zb + 0.47), "WoodDark", bevel=0.01))
+    for s in (-1, 1):
+        P.append(box(c, "dx", (0.05, 0.03, 0.98), (0, f - 0.08, zb + 0.47), "Trim", rot=(0, s * 0.52, 0)))
+    P.append(box(c, "step", (0.7, 0.26, 0.12), (0, f - 0.2, 0.06), "Stone", bevel=0.02))
+    P.append(box(c, "step2", (0.62, 0.16, 0.12), (0, f - 0.12, 0.18), "Stone", bevel=0.02))
+    # a round vent and a wheat sheaf sign in the gable ends
+    for sx in (-1, 1):
+        P.append(cyl(c, "vent", 0.17, 0.17, 0.05, (sx * (W / 2 + 0.01), 0, zb + H + 0.2), "Trim", verts=18, rot=(0, math.pi / 2, 0)))
+        P.append(cyl(c, "ventd", 0.12, 0.12, 0.06, (sx * (W / 2 + 0.02), 0, zb + H + 0.2), "WoodDark", verts=18, rot=(0, math.pi / 2, 0)))
+    # a cupola on the ridge with its own little roof
+    zr = zb + H + 0.72
+    P.append(box(c, "cup", (0.42, 0.36, 0.34), (0, 0, zr + 0.2), "Trim", bevel=0.015))
+    for sx in (-1, 1):
+        P.append(box(c, "cupv", (0.03, 0.22, 0.18), (sx * 0.215, 0, zr + 0.22), "WoodDark"))
+    for sy in (-1, 1):
+        P.append(box(c, "cupv", (0.26, 0.03, 0.18), (0, sy * 0.185, zr + 0.22), "WoodDark"))
+    P.append(cyl(c, "cupr", 0.36, 0.02, 0.26, (0, 0, zr + 0.49), "RoofBrown", verts=4, rot=(0, 0, math.pi / 4), smooth=False))
+    P.append(rod(c, "vane", (0, 0, zr + 0.6), (0, 0, zr + 0.86), 0.013, "Metal"))
+    P.append(box(c, "vanea", (0.26, 0.015, 0.03), (0.02, 0, zr + 0.8), "Brass"))
+    # the grain chute on the right side, over a trough
+    P.append(box(c, "chh", (0.12, 0.42, 0.3), (W / 2 + 0.05, 0.1, zb + 0.78), "Metal", bevel=0.02))
+    P.append(box(c, "ch", (0.5, 0.26, 0.05), (W / 2 + 0.24, 0.1, zb + 0.56), "Metal", rot=(0, 0.85, 0)))
+    for sy in (-1, 1):
+        P.append(box(c, "chs", (0.5, 0.03, 0.11), (W / 2 + 0.26, 0.1 + sy * 0.13, zb + 0.6), "Metal", rot=(0, 0.85, 0)))
+    # sacks, one open with grain showing
+    for (x, y, s, a) in ((-0.62, f - 0.24, 1.0, 0.2), (-0.88, f - 0.2, 0.92, -0.3), (-0.75, f - 0.2, 0.85, 0.9)):
+        z = 0.15 * s if s > 0.9 else 0.4
+        P.append(ball(c, "sack", 0.16 * s, (x, y, z), "Burlap", sub=2, scale=(1.0, 0.8, 1.05)))
+        P.append(cyl(c, "tie", 0.045 * s, 0.075 * s, 0.09, (x, y, z + 0.18 * s), "Burlap", verts=8))
+    P.append(cyl(c, "bin", 0.17, 0.2, 0.28, (0.72, f - 0.22, 0.14), "Wood", verts=14))
+    P.append(cyl(c, "binr", 0.205, 0.205, 0.03, (0.72, f - 0.22, 0.2), "Metal", verts=14))
+    P.append(ball(c, "grain", 0.17, (0.72, f - 0.22, 0.26), "Hub", sub=2, scale=(1, 1, 0.45)))
+    finish(c, P, "Granary")
+    return c, 4.2
+
+
 def export(coll, name):
     os.makedirs(OUT, exist_ok=True)
     for o in bpy.context.view_layer.objects:

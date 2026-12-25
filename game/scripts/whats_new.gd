@@ -4,6 +4,12 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9c beta": [
+		"Water for big fields: build a water tower (Buildings), then lay underground pipes from it to your fields (Field → Pipe). It waters whole big fields every morning: 2 at first, 4 and 8 with upgrades.",
+		"Sprinklers are for gardens and the greenhouse now. Any you had in big fields are back in your bag.",
+		"Granary: holds 300 big-field crops (600, then 1,200 with upgrades). Drive the tractor up to it to empty the hopper, load the truck straight from it, and the mill takes its wheat from it.",
+		"Plow: a new tractor tool from the machine depot that digs up a field of dead crops and leaves the soil ready to plant.",
+	],
 	"v0.9b beta": [
 		"A finished coop or barn asks who moves in first: 2 hens or 2 ducks, a cow or a sheep. Ducks and sheep no longer need a bigger building.",
 		"Animals can live in a pen on its own: up to 2, of any kind (hens lay in a straw nest). Add a coop, barn or stable and they move in, with room for more. Then upgrade the building or draw the pen bigger.",

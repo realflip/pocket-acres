@@ -137,6 +137,8 @@ func kind_at(t: Vector2i) -> String:
 
 ## Why this seed can't be planted on tile t ("" = it can, or it isn't a planting question).
 func plant_refusal(t: Vector2i, item: String) -> String:
+	if tiles.has(t) and item in Game.PLACEABLES and kind_at(t) == "big":
+		return "Sprinklers are for gardens and the greenhouse. A big field gets its water from a water tower and pipes"
 	if not tiles.has(t) or not Game.ITEMS.get(item, {}).has("plants"):
 		return ""
 	return Game.crop_refusal(Game.ITEMS[item].plants, kind_at(t))
@@ -255,7 +257,7 @@ func action_for(t: Vector2i, item: String) -> String:
 	if d.get("spr", 0) > 0:
 		return "pickup" if item == "sickle" else ""
 	if item in Game.PLACEABLES:
-		return "place" if d.crop == "" and Game.count(item) > 0 else ""
+		return "place" if d.crop == "" and Game.count(item) > 0 and kind_at(t) != "big" else "" # (9c: big fields have pipes)
 	if is_ripe(t):
 		# build-8k (Marlon, Dec 18): picking needs the sickle (or the tractor's harvester).
 		if item == "harvester":
@@ -525,6 +527,14 @@ func morning_update(new_season: bool) -> Dictionary:
 				if tiles.has(n) and tiles[n].tilled and not tiles[n].watered:
 					tiles[n].watered = true
 					out.sprinkled += 1
+	# build-9c: the water tower waters whole big fields.
+	out["piped"] = 0
+	var wet: Array = Game.irrigated_fields() if Game.is_blank() else []
+	if not wet.is_empty():
+		for t in tiles:
+			if field_of(t) in wet and tiles[t].tilled and not tiles[t].watered:
+				tiles[t].watered = true
+				out.piped += 1
 	for t in tiles:
 		_refresh(t)
 	return out
@@ -936,7 +946,12 @@ func to_dict() -> Dictionary:
 	return out
 
 
+## build-9c: sprinklers a save had in big fields, now back in your bag: item -> n.
+var sent_back := {}
+
+
 func from_dict(data: Dictionary) -> void:
+	sent_back = {}
 	for t in tiles:
 		var d: Dictionary = tiles[t]
 		d.tilled = false
@@ -953,6 +968,11 @@ func from_dict(data: Dictionary) -> void:
 		var d: Dictionary = tiles[t]
 		d.tilled = bool(src.get("tilled", true))
 		d.spr = int(src.get("spr", 0))
+		if d.spr > 0 and kind_at(t) == "big":
+			var sid := "sprinkler_q" if d.spr == 2 else "sprinkler"
+			sent_back[sid] = int(sent_back.get(sid, 0)) + 1
+			Game.add_item(sid)
+			d.spr = 0
 		d.watered = bool(src.get("watered", false))
 		d.crop = str(src.get("crop", ""))
 		d.age = int(src.get("age", 0))

@@ -37,6 +37,14 @@ func _ready() -> void:
 	hop.pressed.connect(_hopper)
 	mid.add_child(hop)
 	buttons["hopper"] = hop
+	var gr := UiKit.button("Hopper → granary", "tan", 20, "granary")
+	gr.visible = Game.granary_capacity() > 0
+	gr.pressed.connect(func():
+		var n := Game.hopper_to_granary()
+		Game.toast.emit("Tipped %d into the granary" % n if n > 0 else "The granary is full", "granary")
+		_refresh())
+	mid.add_child(gr)
+	buttons["granary"] = gr
 	body.add_child(mid)
 
 	var foot := HBoxContainer.new()
@@ -59,7 +67,7 @@ func _refresh() -> void:
 	var att: String = t.get("att", "")
 	var lines := "Fuel %d / %d  ·  %d fuel can%s with you (%d fuel each).\n" % [t.fuel, Game.TRACTOR.tank, Game.count("fuel"), "" if Game.count("fuel") == 1 else "s", Game.FUEL_PER_CAN]
 	if att == "":
-		lines += "No attachment yet: buy a tiller, seeder or harvester at the machine depot. You can still drive it around."
+		lines += "No attachment yet: buy a tiller, seeder, harvester or plow at the machine depot. You can still drive it around."
 	else:
 		lines += "Hitched: %s. %s." % [Game.ATTACHMENTS[att].name, Game.ATTACHMENTS[att].desc]
 		if att == "seeder":
@@ -80,6 +88,7 @@ func _refresh() -> void:
 		buttons["att:" + id] = b
 	buttons.refuel.disabled = Game.count("fuel") == 0 or int(t.fuel) >= int(Game.TRACTOR.tank)
 	buttons.hopper.disabled = Game.hopper_used() == 0
+	buttons.granary.disabled = Game.hopper_used() == 0
 
 
 func _refuel() -> void:
