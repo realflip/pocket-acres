@@ -4,6 +4,12 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9h beta": [
+		"A new market: each stall has its own page of cards, and Today's deal on the right adds up what you sell and buy. Nothing changes hands until you press Make the deal.",
+		"Seeds show how long they take, what the crop sells for and how many you have. Fill sets the number to your empty tiles, and a seed that can't ripen in time says so.",
+		"Selling: a heart marks what a neighbour asked for, and Keep locks what you don't want to sell. Sell everything leaves both alone. You can sell part of a crop too.",
+		"After a deal the card is your receipt. The Buy this? question is gone: Make the deal is the only yes you need.",
+	],
 	"v0.9g beta": [
 		"Pen gates have three settings. Click a gate to step through them, from anywhere: Auto (opens for you, shuts behind you), Open, and Closed (nobody gets through, not even you). Gates start on Auto.",
 		"Your horse waits where you get off. Click it to ride again, or press Send home when you're beside it. In the evening it walks home by itself.",

@@ -7,6 +7,7 @@ extends HBoxContainer
 
 const HOLD_AFTER := 0.4 # seconds before a held button starts counting
 var value := 0
+var _k := 1.0 # bigger buttons (the market, phones)
 var lo := 0
 var limit: Callable
 var changed: Callable
@@ -20,8 +21,9 @@ var _next := 0.0
 var _counted := false # the hold already changed the number: the release isn't a click
 
 
-static func make(n: int, least: int, most: Callable, on_change: Callable, with_all := true) -> QtyPicker:
+static func make(n: int, least: int, most: Callable, on_change: Callable, with_all := true, scale_by := 1.0) -> QtyPicker:
 	var q := QtyPicker.new()
+	q._k = scale_by
 	q.lo = least
 	q.limit = most
 	q._build(with_all)
@@ -36,20 +38,22 @@ func _build(with_all: bool) -> void:
 	minus = _step_button("\u2212", -1)
 	add_child(minus)
 	field = LineEdit.new()
-	field.custom_minimum_size = Vector2(66, 40)
+	field.custom_minimum_size = Vector2(66 * _k, 40 * _k)
 	field.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	field.max_length = 5
 	field.select_all_on_focus = true
 	field.context_menu_enabled = false
 	field.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 	field.add_theme_font_override("font", UiKit.font(true))
-	field.add_theme_font_size_override("font_size", 21)
+	field.add_theme_font_size_override("font_size", roundi(21 * _k))
 	field.add_theme_constant_override("minimum_character_width", 0)
 	for c in ["font_color", "font_selected_color", "caret_color"]:
 		field.add_theme_color_override(c, UiKit.DARK)
 	field.add_theme_color_override("selection_color", Color("f6c443"))
 	field.add_theme_stylebox_override("normal", UiKit.box(Color.WHITE, UiKit.TAN_DARK, 10, 3, false, 6))
 	field.add_theme_stylebox_override("focus", UiKit.box(Color.WHITE, UiKit.GREEN_DARK, 10, 3, false, 6))
+	field.add_theme_stylebox_override("read_only", UiKit.box(Color("e6dccb"), Color("cbbfa9"), 10, 3, false, 6))
+	field.add_theme_color_override("font_uneditable_color", Color("8f7f68"))
 	field.text_changed.connect(_typed)
 	field.text_submitted.connect(func(_t): field.release_focus())
 	field.focus_exited.connect(_show)
@@ -63,8 +67,8 @@ func _build(with_all: bool) -> void:
 
 
 func _step_button(text: String, dir: int) -> Button:
-	var b := UiKit.button(text, "tan", 20)
-	b.custom_minimum_size = Vector2(42, 40)
+	var b := UiKit.button(text, "tan", roundi(20 * _k))
+	b.custom_minimum_size = Vector2(46 * _k, 40 * _k) if _k > 1.0 else Vector2(42, 40)
 	b.button_down.connect(func():
 		_held = dir
 		_held_t = 0.0

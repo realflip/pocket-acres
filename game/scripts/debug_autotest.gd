@@ -670,27 +670,31 @@ func _run_build() -> void:
 	if mk and mk.buttons.has("qty:lumber"):
 		Game.add_coins(500)
 		_type_qty(mk, "qty:lumber", 10)
-		mk.buttons["purchase"].pressed.emit()
+		mk.buttons["deal"].pressed.emit()
 		await _frames(5)
 		if mk.buttons.has("upgrade:hoe"):
 			Game.add_coins(500)
 			mk.buttons["upgrade:hoe"].pressed.emit()
+			mk.buttons["deal"].pressed.emit()
 			await _frames(5)
 		await _shot("b04c_market_all_rows")
 		Game.add_coins(4000)
 		for k in 2:
 			if mk.buttons.has("truck_upgrade"):
 				mk.buttons["truck_upgrade"].pressed.emit()
+				mk.buttons["deal"].pressed.emit()
 				await _frames(5)
 		_log("truck upgrades: level=%d capacity=%d" % [Game.truck_level(), Game.truck_capacity])
 		_log("sell-back offers: %s; trade-in value=%d van price=%d" % [Game.sell_back_offers(), Game.trade_in_value(), Game.van_price()])
 		if mk.buttons.has("sell_back:trailer"):
 			var c0 := Game.coins
 			mk.buttons["sell_back:trailer"].pressed.emit()
+			mk.buttons["deal"].pressed.emit()
 			await _frames(5)
 			_log("sold trailer: capacity=%d coins +%d has_trailer=%s" % [Game.truck_capacity, Game.coins - c0, Game.has_trailer()])
 			if mk.buttons.has("truck_upgrade"):
 				mk.buttons["truck_upgrade"].pressed.emit()
+				mk.buttons["deal"].pressed.emit()
 				await _frames(5)
 		Game.add_coins(7000)
 		await _frames(2)
@@ -701,6 +705,7 @@ func _run_build() -> void:
 		if mk.buttons.has("van"):
 			var c1 := Game.coins
 			mk.buttons["van"].pressed.emit()
+			mk.buttons["deal"].pressed.emit()
 			await _frames(5)
 			_log("van: kind=%s capacity=%d trip=%d min paid=%d level=%d has_trailer=%s" % [Game.truck_kind, Game.truck_capacity, Game.travel_minutes(), c1 - Game.coins, Game.truck_level(), Game.has_trailer()])
 	await _shot("b04b_hardware_store")
@@ -1210,6 +1215,7 @@ func _run_build() -> void:
 	await _test_9d()
 	await _test_9e()
 	await _test_9g()
+	await _test_9h()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -2302,11 +2308,7 @@ func _test_playtest_fixes(b) -> void:
 	var mk = main.MarketPanelScript.new()
 	main.hud.open_modal(mk)
 	await _frames(5)
-	var shown := []
-	for k in mk._sections:
-		if mk._sections[k].visible:
-			shown.append(k)
-	_log("market tabs: %s shown=%s rows seeds=%d hardware=%d depot=%d ranch=%d" % [mk._tab_bar.get_child_count(), shown, mk._sections.seeds.get_child_count(), mk._sections.hardware.get_child_count(), mk._sections.depot.get_child_count(), mk._sections.ranch.get_child_count()])
+	_log("market tabs: %s cards %s" % [mk._tab_list().map(func(t): return t[0]), mk._pages.keys().map(func(k): return "%s %d" % [k, mk._pages[k].grid.get_child_count()])])
 	mk.buttons["tab:ranch"].pressed.emit()
 	await _frames(5)
 	await _shot("b42_market_ranch_tab")
@@ -3871,6 +3873,174 @@ func _type_qty(panel, key: String, n: int) -> void:
 	f.text_changed.emit(f.text)
 
 
+## build-9h: the market screen: stalls as cards, and one deal for everything.
+func _test_9h() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	var coop := _new_piece(971, "coop", 3, 11, PI / 2.0)
+	var st := _new_piece(972, "stable", 12, 11, PI / 2.0)
+	var keep: Dictionary = await _stage_in({"fields": [{"x": 2, "z": 17, "w": 3, "h": 3, "kind": "garden"}, {"x": 8, "z": 16, "w": 6, "h": 5, "kind": "big"}], "pieces": [coop, st],
+		"pens": [{"id": 6, "x": 4, "z": 10, "w": 6, "h": 5}, {"id": 7, "x": 14, "z": 10, "w": 5, "h": 5}]})
+	var hold := {"day": Game.day, "cargo": Game.cargo.duplicate(), "cap": Game.truck_capacity, "kind": Game.truck_kind, "up": Game.tools_up.duplicate(), "vil": Game.village.duplicate(true), "hana": Game.hana.duplicate(true), "rod": Game.has_rod, "keep": Game.market_keep.duplicate(),
+		"ship": Game.shipped.duplicate(), "mile": Game.milestones_done.duplicate(), "style": Game.truck_style.duplicate(), "paint": Game.truck_paint}
+	Game.milestones_done = Game.MILESTONES.map(func(m): return m[0]) # (no bonuses in the middle of the sums)
+	Game.day = Game.season_days * 2 + Game.season_days - 5 # autumn, 5 days left
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.truck_kind = "pickup"
+	Game.truck_capacity = 60
+	Game.truck_style = {}
+	Game.tools_up = {}
+	Game.market_keep = {}
+	Game.inventory = {"seed_turnip": 5}
+	Game.cargo = {"turnip": 18, "pumpkin": 6, "egg": 12, "milk": 5, "wheat": 12}
+	Game.villager("taro").request = {"item": "turnip", "n": 4, "reward": 300, "due": Game.day + 4}
+	Game.villager("aiko").request = {"item": "egg", "n": 6, "reward": 200, "due": Game.day + 4}
+	Game.villager("kenji").request = {}
+	Game.hana.request = {}
+	Game.add_coins(10000 - Game.coins)
+	var mk = load("res://scripts/market_panel.gd").new()
+	main.hud.open_modal(mk)
+	await _frames(12)
+	_log("9h opens on '%s', deal '%s', make the deal off=%s, window %s of %s" % [mk.tab, mk.problem(), mk.buttons.deal.disabled, mk.find_child("Window", true, false).get_global_rect(), mk.size])
+	# 1. Keep, neighbours, Sell everything.
+	mk.buttons["keep:wheat"].pressed.emit()
+	await _frames(3)
+	mk.buttons["sell_all"].pressed.emit()
+	await _frames(12)
+	_log("9h sell everything: %s (18 turnips, 4 for Taro; 12 eggs, 6 for Aiko; wheat kept); held '%s'" % [mk.sell, mk._held_text()])
+	await _shot("9h_1_sell")
+	var sells: int = mk._net()
+	# 2. Seeds: facts, warnings, Fill.
+	mk.show_tab("seeds")
+	await _frames(3)
+	var gard := 0
+	var big := 0
+	for t in main.plot.tiles:
+		if main.plot.tiles[t].crop == "" and int(main.plot.tiles[t].get("spr", 0)) == 0:
+			gard += 1 if main.plot.kind_at(t) == "garden" else 0
+			big += 1 if main.plot.kind_at(t) == "big" else 0
+	_log("9h fill turnip=%d (garden %d empty, 5 seeds at home), oats=%d (field %d), pumpkin=%d (too late: greenhouse only); '%s'" % [mk.fill_for("seed_turnip"), gard, mk.fill_for("seed_oats"), big, mk.fill_for("seed_pumpkin"), mk.stall_line("seeds")])
+	mk.buttons["fill:seed_turnip"].pressed.emit()
+	await _frames(3)
+	_type_qty(mk, "qty:seed_oats", 40)
+	await _frames(12)
+	await _shot("9h_2_seeds")
+	var filled: int = mk.want.get("seed_turnip", 0)
+	# 3. Hardware.
+	mk.show_tab("hardware")
+	_type_qty(mk, "qty:lumber", 10)
+	mk.buttons["upgrade:hoe"].pressed.emit()
+	await _frames(12)
+	await _shot("9h_3_hardware")
+	# 4. Depot: a van, and what doesn't go with it.
+	mk.show_tab("depot")
+	mk.buttons["style:bumper"].pressed.emit()
+	var a1: Array = mk.adds.keys()
+	mk.buttons["van"].pressed.emit()
+	await _frames(12)
+	_log("9h bumper then van: %s -> %s, room %d, roadster locked=%s" % [a1, mk.adds.keys(), mk._capacity(), mk.buttons.has("roadster") and mk.buttons["roadster"].disabled])
+	await _shot("9h_4_depot")
+	# 5. Ranch.
+	mk.show_tab("ranch")
+	_type_qty(mk, "qtyanimal:duck", 9)
+	var ducks: int = mk.animals.get("duck", 0)
+	await _frames(12)
+	await _shot("9h_5_ranch")
+	_log("9h ducks: asked 9, room for %d; cow '%s'" % [ducks, mk.buttons["animal:cow"].text])
+	# 6. Short of coins, then without the van it goes through.
+	Game.add_coins(4000 - Game.coins)
+	await _frames(2)
+	var broke: String = mk.problem()
+	var off: bool = mk.buttons.deal.disabled
+	mk.show_tab("depot")
+	mk.buttons["van"].pressed.emit()
+	await _frames(2)
+	_log("9h 4,000 coins with the van: '%s' off=%s; without: '%s'" % [broke, off, mk.problem()])
+	var net: int = mk._net()
+	var c0 := Game.coins
+	var hoe0 := Game.tool_level("hoe")
+	mk.buttons.deal.pressed.emit()
+	await _frames(20)
+	_log("9h deal: coins %+d (said %+d), cargo %s, turnip seeds %d, hoe level %d -> %d, ducks coming %d, empty again=%s, receipt '%s' / '%s'" % [Game.coins - c0, net, Game.cargo, filled, hoe0, Game.tool_level("hoe"), Game.layout.pieces.reduce(func(a, p): return a + int(p.get("inc_others", {}).get("duck", 0)) + int(p.get("incoming", 0)), 0) + Game.pens().reduce(func(a, q): return a + int(q.get("loose_inc", {}).get("duck", 0)), 0), mk.is_empty_deal(), mk.receipt.best, mk.receipt.waiting])
+	mk.show_tab("sell")
+	await _frames(12)
+	await _shot("9h_6_done")
+	mk.buttons.more.pressed.emit()
+	await _frames(2)
+	# 7. Truck too full, held +, typing, driving off.
+	Game.truck_capacity = 45
+	mk.show_tab("hardware")
+	_type_qty(mk, "qty:stone", 999)
+	var most: int = mk.want.get("stone", 0)
+	mk.clear_deal()
+	mk.show_tab("sell")
+	await _frames(3)
+	var pk: QtyPicker = mk.buttons["qtysell:egg"].get_parent()
+	pk.plus.button_down.emit()
+	await get_tree().create_timer(0.8).timeout
+	var held := pk.value
+	pk.plus.button_up.emit()
+	pk.plus.pressed.emit()
+	Settings.skip_ask = false
+	mk.buttons.home.pressed.emit()
+	await _frames(3)
+	_log("9h stone that fits=%d; held + reached %d, after letting go %d; letters typed: %d; driving off asks=%s" % [most, held, pk.value, _letters(pk), mk.ask != null])
+	Settings.skip_ask = true
+	main.close_panels()
+	await _frames(3)
+	# 8. Saved: the kept list.
+	var d: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
+	_log("9h kept in the save: %s; pens etc. %s" % [d.market_keep, _round_trip()])
+	# 9. Winter, and the phone version.
+	Game.day = Game.season_days * 3 + 4
+	var win = load("res://scripts/market_panel.gd").new()
+	main.hud.open_modal(win)
+	win.show_tab("seeds")
+	await _frames(12)
+	await _shot("9h_7_winter")
+	_log("9h winter: '%s'" % win.stall_line("seeds"))
+	main.close_panels()
+	Game.day = Game.season_days * 2 + Game.season_days - 5
+	Game.cargo = {"turnip": 18, "pumpkin": 6, "egg": 12, "milk": 5, "wheat": 12}
+	Game.truck_capacity = 60
+	load("res://scripts/market_panel.gd").force_compact = true
+	var ph = load("res://scripts/market_panel.gd").new()
+	main.hud.open_modal(ph)
+	await _frames(5)
+	ph.buttons["sell_all"].pressed.emit()
+	await _frames(12)
+	await _shot("9h_p1_sell")
+	ph.show_tab("seeds")
+	ph.buttons["fill:seed_turnip"].pressed.emit()
+	await _frames(12)
+	await _shot("9h_p2_seeds")
+	for tb in ["hardware", "depot", "ranch"]:
+		ph.show_tab(tb)
+		await _frames(12)
+		await _shot("9h_p_" + tb)
+	ph.buttons["see"].pressed.emit()
+	await _frames(12)
+	await _shot("9h_p3_deal")
+	_log("9h phone: deal opens=%s, make the deal ready=%s" % [ph._deal_view.visible, not ph.buttons.deal_mini.disabled])
+	load("res://scripts/market_panel.gd").force_compact = false
+	main.close_panels()
+	Game.day = hold.day
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.cargo = hold.cargo
+	Game.truck_capacity = hold.cap
+	Game.truck_kind = hold.kind
+	Game.truck_style = hold.style
+	Game.truck_paint = hold.paint
+	Game.tools_up = hold.up
+	Game.village = hold.vil
+	Game.hana = hold.hana
+	Game.has_rod = hold.rod
+	Game.market_keep = hold.keep
+	Game.shipped = hold.ship
+	Game.milestones_done = hold.mile
+	await _stage_out(keep)
+
+
 ## build-9g: gate settings, the horse that waits, quantity boxes, the market's one Purchase.
 func _test_9g() -> void:
 	if not Game.is_blank() or main.build == null:
@@ -3997,54 +4167,6 @@ func _test_9g() -> void:
 	Game.truck_capacity = 30
 	Game.cargo = {"seed_turnip": 11, "glass": 5, "hay": 3}
 	_log("9g truck: 11 seeds + 5 glass + 3 hay = %d spaces; room for %d turnip seeds, %d hay, %d lumber" % [Game.cargo_used(), Game.cargo_room("seed_turnip"), Game.cargo_room("hay"), Game.cargo_room("lumber")])
-	# 8. The market: several things, one Purchase.
-	Game.cargo = {"turnip": 12}
-	Game.season_days = Game.season_days
-	Game.add_coins(3000 - Game.coins)
-	var mk = load("res://scripts/market_panel.gd").new()
-	main.hud.open_modal(mk)
-	await _frames(8)
-	var seed_id: String = Game.season_seeds()[0]
-	var price: int = Game.ITEMS[seed_id].buy
-	_type_qty(mk, "qty:" + seed_id, 99999)
-	var top: int = mk.want.get(seed_id, 0)
-	_type_qty(mk, "qty:" + seed_id, 25)
-	_type_qty(mk, "qty:hay", 4)
-	mk.buttons["plus:hay"].pressed.emit()
-	mk.show_tab("hardware")
-	await _frames(3)
-	_type_qty(mk, "qty:lumber", 7)
-	mk.show_tab("seeds")
-	await _frames(10)
-	await _shot("9g_market_basket")
-	_log("9g market: typed 99999 -> %d (coins 3000 at %d); want=%s '%s' / '%s' coins still %d" % [top, price, mk.want, mk._want_label.text, mk._want_sub.text, Game.coins])
-	mk.buttons["cancel"].pressed.emit()
-	await _frames(3)
-	var cancelled: bool = mk.want.is_empty() and Game.coins == 3000
-	_type_qty(mk, "qty:" + seed_id, 25)
-	_type_qty(mk, "qty:hay", 5)
-	mk.buttons["purchase"].pressed.emit()
-	await _frames(3)
-	_log("9g cancel clears=%s; purchase: coins %d (expected %d) cargo=%s" % [cancelled, Game.coins, 3000 - 25 * price - 5 * int(Game.ITEMS.hay.buy), Game.cargo])
-	_type_qty(mk, "qtysell:turnip", 5)
-	mk.buttons["sell:turnip"].pressed.emit()
-	await _frames(3)
-	_log("9g sold 5 of 12 turnips: %d left" % Game.cargo_count("turnip"))
-	# Holding + counts up, and letting go doesn't add one more.
-	await get_tree().create_timer(2.5).timeout # (a first-sale bonus refreshes the shop)
-	var pk: QtyPicker = mk.buttons["qty:hay"].get_parent()
-	pk.plus.button_down.emit()
-	await get_tree().create_timer(1.0).timeout
-	var held := pk.value
-	pk.plus.button_up.emit()
-	pk.plus.pressed.emit()
-	_log("9g held + for a second: %d, after letting go %d; letters typed: %s" % [held, pk.value, _letters(pk)])
-	Settings.skip_ask = false
-	mk._go_home()
-	await _frames(3)
-	_log("9g driving off with things picked asks=%s" % (mk.ask != null))
-	Settings.skip_ask = true
-	main.close_panels()
 	# 9. The other windows.
 	Game.inventory = {"turnip": 9, "egg": 6, "wheat": 8, "lumber": 12, "milk": 4}
 	Game.cargo = {"turnip": 6}
@@ -4687,26 +4809,6 @@ func _test_9a() -> void:
 		_focus(main.player.global_position + Vector3(0, 0.45, 0), 2.2)
 		await _frames(20)
 		await _shot("9a_%s" % id)
-
-	# 10. The market asks before a big purchase (9g: seeds and materials have Purchase instead).
-	var mk = load("res://scripts/market_panel.gd").new()
-	main.hud.add_child(mk)
-	await _frames(5)
-	Settings.skip_ask = false
-	var yes := [0]
-	mk._confirm("A test", 5, "cow", func(): yes[0] += 1)
-	await _frames(3)
-	var asked: bool = mk.ask != null
-	mk.ask.buttons.no.pressed.emit()
-	await _frames(3)
-	var after_no: int = yes[0]
-	mk._confirm("A test", 5, "cow", func(): yes[0] += 1)
-	await _frames(3)
-	mk.ask.buttons.yes.pressed.emit()
-	await _frames(3)
-	_log("9a market: asked=%s, No: %d, Yes: %d, closed=%s" % [asked, after_no, yes[0], mk.ask == null])
-	Settings.skip_ask = true
-	mk.queue_free()
 
 	# 11. Everything new survives a save.
 	var j1 := JSON.stringify([L.pens, L.path_rot, L.roads], "", true)

@@ -16,9 +16,7 @@ var fullscreen := false
 var touch_mode := "auto"
 var game_speed := 1.0
 var crop_bars := true
-## build-9a (tester): the market asks "Buy this?" before it takes your coins.
-var confirm_buy := true
-var skip_ask := false # the autotest presses Buy without the question (never saved)
+var skip_ask := false # the autotest drives home without the "Leave without the deal?" question (never saved)
 ## The miniature look: a soft blur near the top and bottom of the screen.
 var miniature := true
 ## Graphics: "auto" (full effects on PC, light on phones), "high" or "low".
@@ -62,7 +60,6 @@ func _load() -> void:
 	touch_mode = c.get_value("controls", "touch_mode", touch_mode)
 	game_speed = float(c.get_value("game", "speed", game_speed))
 	crop_bars = bool(c.get_value("game", "crop_bars", crop_bars))
-	confirm_buy = bool(c.get_value("game", "confirm_buy", confirm_buy))
 	miniature = bool(c.get_value("display", "miniature", miniature))
 	graphics = str(c.get_value("display", "graphics", graphics))
 	seen_version = str(c.get_value("game", "seen_version", seen_version))
@@ -80,7 +77,6 @@ func save() -> void:
 	c.set_value("controls", "touch_mode", touch_mode)
 	c.set_value("game", "speed", game_speed)
 	c.set_value("game", "crop_bars", crop_bars)
-	c.set_value("game", "confirm_buy", confirm_buy)
 	c.set_value("display", "miniature", miniature)
 	c.set_value("display", "graphics", graphics)
 	c.set_value("game", "seen_version", seen_version)

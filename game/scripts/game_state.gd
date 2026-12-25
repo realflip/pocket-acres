@@ -683,7 +683,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9g beta"
+const VERSION := "v0.9h beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -2498,10 +2498,61 @@ func unload_cargo(id: String, n: int) -> int:
 	return n
 
 
+# ---------- build-9h: the market screen ----------
+## What the market pays today.
+func sell_price(id: String) -> int:
+	return int(ITEMS.get(id, {}).get("sell", 0))
+
+
+## 1 = pays more than usual today, -1 = less, 0 = the usual.
+func price_trend(_id: String) -> int:
+	return 0
+
+
+func price_line() -> String:
+	return "Set how many of each you want to sell, or sell everything at once."
+
+
+## Things you never want Sell everything to take (saved): item id -> true.
+var market_keep := {}
+
+
+func is_kept(id: String) -> bool:
+	return market_keep.has(id)
+
+
+func toggle_kept(id: String) -> void:
+	if market_keep.has(id):
+		market_keep.erase(id)
+	else:
+		market_keep[id] = true
+
+
+## Who asked for this: [[name, how many], ...] (Hana and the neighbours).
+func asked_for(id: String) -> Array:
+	var out := []
+	var hr: Dictionary = hana.get("request", {})
+	if str(hr.get("item", "")) == id:
+		out.append(["Hana", int(hr.n)])
+	for v in VILLAGERS:
+		var r: Dictionary = village.get(v, {}).get("request", {})
+		if str(r.get("item", "")) == id:
+			out.append([str(VILLAGERS[v].name), int(r.n)])
+	return out
+
+
+## How many of these in the truck are spoken for (less what you're carrying already).
+func hold_back(id: String) -> int:
+	var n := 0
+	for a in asked_for(id):
+		n += int(a[1])
+	return clampi(n - count(id), 0, cargo_count(id))
+
+
 ## Market: sell n of a cargo item. Returns coins earned.
 func sell_cargo(id: String, n: int) -> int:
 	n = mini(n, cargo_count(id))
-	var price: int = ITEMS.get(id, {}).get("sell", 0)
+	var price := sell_price(id)
 	if n <= 0 or price <= 0:
 		return 0
 	cargo[id] = cargo_count(id) - n
@@ -3009,6 +3060,8 @@ func count_text(id: String, n: int) -> String:
 		"soybeans": ["basket of soybeans", "baskets of soybeans"], "canola": ["sack of canola", "sacks of canola"]}
 	if special.has(id):
 		return "%d %s" % [n, special[id][0 if n == 1 else 1]]
+	if id in ["lumber", "stone", "glass", "planks", "hay", "wool", "fibre", "fertilizer"] or nm.ends_with("s"):
+		return "%d %s" % [n, nm]
 	return "%d %s%s" % [n, nm, "" if n == 1 else "s"]
 
 
@@ -3384,7 +3437,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
 		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "granary": granary, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "interior": interior, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
-		"farm_mode": farm_mode, "layout": layout, "hotbar_order": hotbar_order,
+		"farm_mode": farm_mode, "layout": layout, "market_keep": market_keep.keys(), "hotbar_order": hotbar_order,
 		"plot": plot_data,
 	}
 
@@ -3585,6 +3638,10 @@ func load_game() -> Dictionary:
 	inventory = _int_dict(data.get("inventory", {}))
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
+	market_keep = {}
+	for k in data.get("market_keep", []):
+		if ITEMS.has(str(k)):
+			market_keep[str(k)] = true
 	truck_kind = str(data.get("truck_kind", "pickup"))
 	truck_paint = int(data.get("truck_paint", 0))
 	farm_name = str(data.get("farm_name", slot_name))
@@ -3772,6 +3829,7 @@ func reset_all(mode: String = "starter") -> void:
 	inventory = {"seed_turnip": 15, "seed_carrot": 10}
 	cargo = {}
 	truck_capacity = 30
+	market_keep = {}
 	truck_kind = "pickup"
 	truck_paint = 0
 	look = next_look.duplicate() if not next_look.is_empty() else {"outfit": "a", "gender": "m"}
@@ -4195,6 +4253,30 @@ func buy_animal(kind: String) -> String:
 	if coins < int(info.price):
 		return "Not enough coins"
 	add_coins(-int(info.price))
+	_move_in(kind, home, q)
+	return ""
+
+
+## build-9h: would all of these ({kind: n}) find a place? (Tried on a copy.)
+func ranch_fits(kinds: Dictionary) -> bool:
+	var keep := layout
+	layout = keep.duplicate(false)
+	for k in ["pieces", "pens"]:
+		layout[k] = (keep.get(k, []) as Array).duplicate(true)
+	var ok := true
+	for kind in kinds:
+		for i in int(kinds[kind]):
+			var home := home_with_room(kind)
+			var q := loose_pen_for(kind) if home.is_empty() else {}
+			if home.is_empty() and q.is_empty():
+				ok = false
+				break
+			_move_in(kind, home, q)
+	layout = keep
+	return ok
+
+
+func _move_in(kind: String, home: Dictionary, q: Dictionary) -> void:
 	if home.is_empty(): # build-9b: into a pen that has no building yet
 		if not q.has("loose_inc"):
 			q["loose_inc"] = {}
@@ -4205,7 +4287,6 @@ func buy_animal(kind: String) -> String:
 		if not home.has("inc_others"):
 			home["inc_others"] = {}
 		home.inc_others[kind] = int(home.inc_others.get(kind, 0)) + 1
-	return ""
 
 
 ## Morning: animals bought yesterday move in. Returns how many arrived.
