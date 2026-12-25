@@ -125,8 +125,12 @@ func _refresh() -> void:
 	_meter_label.text = "%d / %d" % [Game.cargo_used(), Game.truck_capacity]
 	var why := Game.market_open_reason()
 	_drive_btn.disabled = why != ""
+	var tips := PackedStringArray()
+	var mv := Game.price_moves(Game.day)
+	for it in mv:
+		tips.append("%s %s" % [Game.many_name(it), "▲" if int(mv[it]) > 0 else "▼"])
 	var carry := "%s %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity()]
-	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\n" + carry + ("" if Game.barrow.held else "  ·  By hand: one heavy thing (hay, pumpkin) at a time")
+	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\nPrices today: " + "  ".join(tips) + "\n" + carry + ("" if Game.barrow.held else "  ·  By hand: one heavy thing (hay, pumpkin) at a time")
 
 
 func _load(id: String, n: int) -> void:

@@ -683,7 +683,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9h beta"
+const VERSION := "v0.9i beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -2499,18 +2499,69 @@ func unload_cargo(id: String, n: int) -> int:
 
 
 # ---------- build-9h: the market screen ----------
-## What the market pays today.
+## What the market pays today (build-9i: a few things pay more or less than usual each day).
 func sell_price(id: String) -> int:
-	return int(ITEMS.get(id, {}).get("sell", 0))
+	var usual := int(ITEMS.get(id, {}).get("sell", 0))
+	var tr := price_trend(id)
+	return usual if tr == 0 or usual <= 0 else maxi(1, roundi(usual * (1.0 + PRICE_SWING * tr)))
 
 
 ## 1 = pays more than usual today, -1 = less, 0 = the usual.
-func price_trend(_id: String) -> int:
-	return 0
+func price_trend(id: String) -> int:
+	return int(price_moves(day).get(id, 0))
 
 
+## Marlon (Dec 25): small daily changes, shown the day before. Two or three things a day, 20% up or
+## down. Worked out from the farm's own number and the day, so reloading a save can't change
+## them. Kept smaller than the DLC stall's supply and demand. (Balance pass: PRICE_SWING.)
+const PRICE_SWING := 0.2
+var price_seed := 0
+var _moves := {} # "seed/day" -> {item: 1 or -1}
+
+
+func price_moves(d: int) -> Dictionary:
+	var key := "%d/%d/%d" % [price_seed, d, season_days]
+	if _moves.has(key):
+		return _moves[key]
+	if _moves.size() > 40:
+		_moves.clear()
+	var pool: Array = CROP_ITEMS.filter(func(it): return in_season(crop_of(it), season(d)))
+	if pool.size() < 5: # winter: what's in store
+		pool = ["turnip", "potato", "corn", "wheat", "rice", "pumpkin"]
+	pool = pool + ["egg", "milk"]
+	var rng := RandomNumberGenerator.new()
+	rng.seed = hash(key)
+	var out := {}
+	var n := rng.randi_range(2, 3)
+	var dir := 1 if rng.randf() < 0.5 else -1
+	for i in n:
+		var it: String = pool[rng.randi() % pool.size()]
+		pool.erase(it)
+		out[it] = dir
+		dir = -dir # one up, one down, so a day is never all good or all bad
+	_moves[key] = out
+	return out
+
+
+## "Turnips pay 42 today, not 35. Pumpkins pay 96, not 120. Tomorrow: soybeans up, eggs down."
 func price_line() -> String:
-	return "Set how many of each you want to sell, or sell everything at once."
+	var now := PackedStringArray()
+	var today := price_moves(day)
+	for it in today:
+		now.append("%s %d%s, not %d" % [many_name(it).capitalize() if now.is_empty() else many_name(it), sell_price(it), " today" if now.is_empty() else "", int(ITEMS[it].sell)])
+	var next := PackedStringArray()
+	var tom := price_moves(day + 1)
+	for it in tom:
+		next.append("%s %s" % [many_name(it), "up" if int(tom[it]) > 0 else "down"])
+	return "%s. Tomorrow: %s." % [", ".join(now), ", ".join(next)]
+
+
+## "turnips", "corn", "eggs": what you'd call a pile of it.
+static func many_name(id: String) -> String:
+	var nm := str(ITEMS[id].name).to_lower()
+	if id in ["corn", "wheat", "rice", "barley", "canola", "milk"] or nm.ends_with("s"):
+		return nm
+	return nm + ("es" if nm.ends_with("o") else "s")
 
 
 ## Things you never want Sell everything to take (saved): item id -> true.
@@ -3437,7 +3488,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
 		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "granary": granary, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "interior": interior, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
-		"farm_mode": farm_mode, "layout": layout, "market_keep": market_keep.keys(), "hotbar_order": hotbar_order,
+		"farm_mode": farm_mode, "layout": layout, "market_keep": market_keep.keys(), "price_seed": price_seed, "hotbar_order": hotbar_order,
 		"plot": plot_data,
 	}
 
@@ -3638,6 +3689,9 @@ func load_game() -> Dictionary:
 	inventory = _int_dict(data.get("inventory", {}))
 	cargo = _int_dict(data.get("cargo", {}))
 	truck_capacity = int(data.get("truck_capacity", 30))
+	price_seed = int(data.get("price_seed", 0))
+	if price_seed == 0:
+		price_seed = randi_range(1, 1 << 30)
 	market_keep = {}
 	for k in data.get("market_keep", []):
 		if ITEMS.has(str(k)):
@@ -3830,6 +3884,7 @@ func reset_all(mode: String = "starter") -> void:
 	cargo = {}
 	truck_capacity = 30
 	market_keep = {}
+	price_seed = randi_range(1, 1 << 30)
 	truck_kind = "pickup"
 	truck_paint = 0
 	look = next_look.duplicate() if not next_look.is_empty() else {"outfit": "a", "gender": "m"}

@@ -1216,6 +1216,7 @@ func _run_build() -> void:
 	await _test_9e()
 	await _test_9g()
 	await _test_9h()
+	await _test_9i()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3873,6 +3874,51 @@ func _type_qty(panel, key: String, n: int) -> void:
 	f.text_changed.emit(f.text)
 
 
+## build-9i: small daily price changes.
+func _test_9i() -> void:
+	var d0 := Game.day
+	var ps := Game.price_seed
+	Game.price_seed = 12345
+	var a := []
+	var ups := 0
+	var downs := 0
+	var most := 0
+	var least := 9
+	for d in range(1, 113):
+		var m := Game.price_moves(d)
+		most = maxi(most, m.size())
+		least = mini(least, m.size())
+		for it in m:
+			ups += 1 if int(m[it]) > 0 else 0
+			downs += 1 if int(m[it]) < 0 else 0
+		a.append(m)
+	Game._moves.clear()
+	var same := true
+	for d in range(1, 113):
+		same = same and JSON.stringify(Game.price_moves(d)) == JSON.stringify(a[d - 1])
+	Game.day = 23
+	var it: String = Game.price_moves(23).keys()[0]
+	var tr := Game.price_trend(it)
+	var usual := int(Game.ITEMS[it].sell)
+	var cargo := Game.cargo.duplicate()
+	var c0 := Game.coins
+	var ship := Game.shipped.duplicate()
+	var mile := Game.milestones_done.duplicate()
+	Game.milestones_done = Game.MILESTONES.map(func(m): return m[0])
+	Game.cargo = {it: 10}
+	Game.sell_cargo(it, 10)
+	_log("9i a year of prices: %d to %d a day, %d up, %d down, same after a reload=%s; '%s'" % [least, most, ups, downs, same, Game.price_line()])
+	_log("9i %s %+d: usual %d, today %d, sold 10 for %d" % [it, tr, usual, Game.sell_price(it), Game.coins - c0])
+	var d: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
+	_log("9i seed saved=%s" % (int(d.price_seed) == 12345))
+	Game.add_coins(c0 - Game.coins)
+	Game.cargo = cargo
+	Game.shipped = ship
+	Game.milestones_done = mile
+	Game.day = d0
+	Game.price_seed = ps
+
+
 ## build-9h: the market screen: stalls as cards, and one deal for everything.
 func _test_9h() -> void:
 	if not Game.is_blank() or main.build == null:
@@ -3884,6 +3930,7 @@ func _test_9h() -> void:
 	var hold := {"day": Game.day, "cargo": Game.cargo.duplicate(), "cap": Game.truck_capacity, "kind": Game.truck_kind, "up": Game.tools_up.duplicate(), "vil": Game.village.duplicate(true), "hana": Game.hana.duplicate(true), "rod": Game.has_rod, "keep": Game.market_keep.duplicate(),
 		"ship": Game.shipped.duplicate(), "mile": Game.milestones_done.duplicate(), "style": Game.truck_style.duplicate(), "paint": Game.truck_paint}
 	Game.milestones_done = Game.MILESTONES.map(func(m): return m[0]) # (no bonuses in the middle of the sums)
+	Game.price_seed = 5
 	Game.day = Game.season_days * 2 + Game.season_days - 5 # autumn, 5 days left
 	Game.time_changed.emit(Game.day, Game.minutes)
 	Game.truck_kind = "pickup"

@@ -723,10 +723,7 @@ func _stall_row() -> Control:
 
 
 static func _names(ids: Array) -> String:
-	var many := {"turnip": "turnips", "carrot": "carrots", "potato": "potatoes", "tomato": "tomatoes", "pumpkin": "pumpkins", "melon": "melons", "sunflower": "sunflowers"}
-	var n: Array = ids.slice(0, 2).map(func(id):
-		var one := Game.item_name(Game.CROPS[Game.ITEMS[id].plants].item).to_lower()
-		return many.get(one, one))
+	var n: Array = ids.slice(0, 2).map(func(id): return Game.many_name(Game.CROPS[Game.ITEMS[id].plants].item))
 	return " and ".join(n)
 
 
@@ -1238,7 +1235,7 @@ func _make_deal() -> void:
 			for a in Game.asked_for(id):
 				if not a[0] in waiting:
 					waiting.append(a[0])
-	receipt = {"lines": lines, "net": net, "before": before, "best": "Best seller: %s, %s coins" % [Game.item_name(best).to_lower(), num(best_n)] if best != "" else "", "best_icon": best,
+	receipt = {"lines": lines, "net": net, "before": before, "best": "Best seller: %s, %s coins%s" % [Game.item_name(best).to_lower(), num(best_n), ", on a good day for it" if Game.price_trend(best) > 0 else ""] if best != "" else "", "best_icon": best,
 		"waiting": "%s %s still waiting. You kept what they need." % [" and ".join(waiting), "is" if waiting.size() == 1 else "are"] if not waiting.is_empty() else ""}
 	sell = {}
 	want = {}

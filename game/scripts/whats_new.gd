@@ -4,6 +4,9 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9i beta": [
+		"Market prices move a little: each day two or three things pay about 20% more or less than usual. The market shows today's and tomorrow's, so you can hold a crop back or sell it now. The truck window shows today's too.",
+	],
 	"v0.9h beta": [
 		"A new market: each stall has its own page of cards, and Today's deal on the right adds up what you sell and buy. Nothing changes hands until you press Make the deal.",
 		"Seeds show how long they take, what the crop sells for and how many you have. Fill sets the number to your empty tiles, and a seed that can't ripen in time says so.",
