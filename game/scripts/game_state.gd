@@ -341,9 +341,9 @@ const PEN_MAX := 42 # build tiles in all
 ## move in when it's finished.
 const PIECES := {
 	"coop": {"name": "Chicken coop", "size": 2, "cost": {"lumber": 20, "stone": 5}, "sessions": 2,
-		"animals": {"chicken": 2}, "rule": "Goes inside a pen of its own. Comes with 2 hens; ducks can join them."},
+		"animals": {"chicken": 2}, "rule": "Goes inside a pen of its own. Comes with 2 hens or 2 ducks: you choose."},
 	"barn": {"name": "Barn", "size": 3, "cost": {"lumber": 60, "stone": 25}, "sessions": 4,
-		"animals": {"cow": 1}, "rule": "Goes against a pen of its own, door opening into it. Comes with a cow; sheep can join."},
+		"animals": {"cow": 1}, "rule": "Goes against a pen of its own, door opening into it. Comes with a cow or a sheep: you choose."},
 	"shed": {"name": "Storage shed", "size": 2, "cost": {"lumber": 30, "stone": 10}, "sessions": 3,
 		"animals": {}, "rule": "Anywhere on your land. Store crops, eggs, milk and hay."},
 	"stable": {"name": "Stable", "size": 2, "cost": {"lumber": 50, "stone": 10}, "sessions": 3,
@@ -423,12 +423,20 @@ const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel", "Peaches
 const COW_NAMES := ["Daisy", "Bella", "Clover", "Moo", "Buttercup", "Mabel", "Rosie", "Willow"]
 ## Animal ranch: what a new animal costs, and how many each building holds per level.
 const RANCH := {"chicken": {"name": "Hen", "price": 400, "home": "coop"}, "cow": {"name": "Cow", "price": 1500, "home": "barn"},
-	"duck": {"name": "Duck", "price": 600, "home": "coop", "level": 2}, "sheep": {"name": "Sheep", "price": 2000, "home": "barn", "level": 2},
+	"duck": {"name": "Duck", "price": 600, "home": "coop"}, "sheep": {"name": "Sheep", "price": 2000, "home": "barn"},
 	"horse": {"name": "Horse", "price": 3000, "home": "stable"}}
 const HORSE_NAMES := ["Star", "Maple", "Biscuit", "Clover"]
 const HORSE_SPEED := 1.9 # times walking speed
 ## The animal each building comes with (others you add from the ranch live alongside).
 const HOME_BASE := {"coop": "chicken", "barn": "cow"}
+## build-9b (Marlon): when a coop or barn is finished you choose who moves in first: how many of
+## each kind come free. The piece keeps the choice in "first" ("" = not chosen yet; no "first" at
+## all = a building from before 9b, which came with hens or a cow).
+const FIRST_CHOICE := {"coop": {"chicken": 2, "duck": 2}, "barn": {"cow": 1, "sheep": 1}}
+## A pen without a finished building keeps this many animals, of any kind. More need a building.
+const PEN_LOOSE := 2
+## Moving one of these doesn't mean building it again (the well is essential; the pond is decor).
+const NO_REBUILD := ["well", "pond"]
 const DUCK_NAMES := ["Puddle", "Waddles", "Bean", "Quackers", "Dumpling", "Lulu"]
 const SHEEP_NAMES := ["Cotton", "Fluffy", "Woolly", "Cloud", "Marsh", "Bramble"]
 const WOOL_DAYS := 3
@@ -589,7 +597,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9a beta"
+const VERSION := "v0.9b beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -705,11 +713,193 @@ func piece_pen_key(p: Dictionary) -> String:
 	return ""
 
 
-## Which pen an animal lives in.
+## Which pen an animal lives in. (build-9b: hen_p3_0 lives loose in pen 3, without a building.)
 func animal_pen(animal_id: String) -> String:
 	if farm_mode != "blank":
 		return "0"
+	var parts := animal_id.split("_")
+	if parts.size() >= 3 and parts[1].begins_with("p") and parts[1].substr(1).is_valid_int():
+		var k := parts[1].substr(1)
+		return "" if pen_by_id(int(k)).is_empty() else k
 	return piece_pen_key(home_piece(animal_id))
+
+
+# ---------- build-9b: a pen on its own, choosing the first animals, rebuilding ----------
+static func _id_word(kind: String) -> String:
+	return "hen" if kind == "chicken" else kind
+
+
+static func _sum(d: Dictionary) -> int:
+	var n := 0
+	for k in d:
+		n += int(d[k])
+	return n
+
+
+## Animals living loose in a pen (kind -> n), with the ones arriving tomorrow if you like.
+static func pen_loose(q: Dictionary, with_incoming := true) -> Dictionary:
+	var out: Dictionary = (q.get("loose", {}) as Dictionary).duplicate()
+	if with_incoming:
+		for kind in q.get("loose_inc", {}):
+			out[kind] = int(out.get(kind, 0)) + int(q.loose_inc[kind])
+	return out
+
+
+## Has this pen got a finished building (being rebuilt after a move still counts)?
+func pen_has_home(q: Dictionary) -> bool:
+	return pen_homes(str(int(q.id))).any(func(p): return piece_raised(p))
+
+
+## A pen without a building that has room for one more `kind`, or {}.
+func loose_pen_for(kind: String) -> Dictionary:
+	if farm_mode != "blank":
+		return {}
+	for q in pens():
+		if pen_has_home(q) or q.has("redo") or _sum(pen_loose(q)) >= PEN_LOOSE:
+			continue
+		if pen_used(str(int(q.id))) + int(SPACE.get(kind, 1)) <= pen_area(q):
+			return q
+	return {}
+
+
+## The kind a coop or barn started with ("" = none, or not chosen yet).
+static func base_kind(p: Dictionary) -> String:
+	return str(p.get("first", HOME_BASE.get(p.kind, "")))
+
+
+## How many of its base kind came with it.
+static func starter_count(p: Dictionary) -> int:
+	return int(FIRST_CHOICE.get(p.kind, {}).get(base_kind(p), 0))
+
+
+## Is this building waiting for you to choose its first animals?
+static func first_waiting(p: Dictionary) -> bool:
+	return FIRST_CHOICE.has(p.get("kind", "")) and p.has("first") and str(p.first) == "" and piece_done(p)
+
+
+## Free places in a building. While its first animals aren't chosen, theirs are kept free.
+static func piece_free(p: Dictionary) -> int:
+	var keep := 0
+	if p.has("first") and str(p.first) == "":
+		for kind in FIRST_CHOICE.get(p.kind, {}):
+			keep = maxi(keep, int(FIRST_CHOICE[p.kind][kind]))
+	return piece_room(p) - piece_residents(p) - keep
+
+
+## Why `kind` can't be this building's first animals right now ("" = it can).
+func first_problem(p: Dictionary, kind: String) -> String:
+	var n := int(FIRST_CHOICE.get(p.kind, {}).get(kind, 0))
+	var key := piece_pen_key(p)
+	if key == "":
+		return "Its door needs to open into a pen"
+	if piece_residents(p) + n > piece_room(p):
+		return "No room left in the building"
+	var short := pen_used(key) + n * int(SPACE.get(kind, 1)) - pen_area(pen_by_id(int(key)))
+	if short > 0:
+		return "Needs %d more tile%s of pen" % [short, "" if short == 1 else "s"]
+	return ""
+
+
+## Choose who moves in first. True if they did.
+func choose_first(p: Dictionary, kind: String) -> bool:
+	if not first_waiting(p) or not FIRST_CHOICE[p.kind].has(kind) or first_problem(p, kind) != "":
+		return false
+	p["first"] = kind
+	# Any of that kind already here (they moved in from the pen, or you bought them) count with them.
+	for pair in [["others", "extra"], ["inc_others", "incoming"]]:
+		var d: Dictionary = p.get(pair[0], {})
+		if d.has(kind):
+			p[pair[1]] = int(p.get(pair[1], 0)) + int(d[kind])
+			d.erase(kind)
+	settle_loose(p)
+	return true
+
+
+## A finished (or bigger) building takes in the pen's loose animals that belong in it, keeping
+## their names and hearts. Returns how many moved in.
+func settle_loose(p: Dictionary) -> int:
+	var key := piece_pen_key(p)
+	if key == "" or not piece_done(p):
+		return 0
+	var q := pen_by_id(int(key))
+	var loose: Dictionary = q.get("loose", {})
+	var moved := 0
+	for kind in loose.keys():
+		if RANCH.get(kind, {}).get("home", "") != p.kind:
+			continue
+		while int(loose[kind]) > 0 and piece_free(p) > 0:
+			var from_id := "%s_p%s_%d" % [_id_word(kind), key, int(loose[kind]) - 1]
+			var k := 0
+			if base_kind(p) == kind:
+				k = starter_count(p) + int(p.get("extra", 0))
+				p["extra"] = int(p.get("extra", 0)) + 1
+			else:
+				if not p.has("others"):
+					p["others"] = {}
+				k = int(p.others.get(kind, 0))
+				p.others[kind] = k + 1
+			loose[kind] = int(loose[kind]) - 1
+			if animals.has(from_id):
+				animals["%s_%d_%d" % [_id_word(kind), int(p.id), k]] = animals[from_id]
+				animals.erase(from_id)
+			moved += 1
+		if int(loose[kind]) <= 0:
+			loose.erase(kind)
+	if loose.is_empty():
+		q.erase("loose")
+	return moved
+
+
+## Built (or bought), even if it's waiting to be put back together after a move.
+static func piece_raised(p: Dictionary) -> bool:
+	return int(p.get("built", 0)) >= int(PIECES[p.kind].sessions)
+
+
+## [sessions done, sessions in all] of a site: a new building, or one being rebuilt after a move.
+static func site_progress(p: Dictionary) -> Array:
+	var redo: Dictionary = p.get("redo", {})
+	if not redo.is_empty():
+		return [int(redo.n), int(redo.of)]
+	return [int(p.get("built", 0)), int(PIECES[p.kind].sessions)]
+
+
+## How many sessions it takes to rebuild this after moving it (0 = none).
+static func rebuild_sessions(p: Dictionary) -> int:
+	if p.kind in NO_REBUILD or not piece_raised(p):
+		return 0
+	return maxi(1, int(PIECES[p.kind].sessions))
+
+
+## build-9b (Marlon): a building or machine you moved can't be used, nor what's in it, until
+## you've rebuilt it. No new materials: just the work.
+static func start_rebuild(p: Dictionary) -> void:
+	var n := rebuild_sessions(p)
+	if n > 0:
+		p["redo"] = {"n": 0, "of": n}
+
+
+## Is the pen this animal lives in (or its building) still being rebuilt? Then it's looked
+## after, but gives nothing.
+func pen_paused(key: String) -> bool:
+	if farm_mode != "blank" or key == "":
+		return false
+	if pen_by_id(int(key)).has("redo"):
+		return true
+	return pen_homes(key).any(func(p): return p.has("redo"))
+
+
+## The greenhouse is up but still being rebuilt: its crops wait.
+func greenhouse_closed() -> bool:
+	var p := raised_piece("greenhouse")
+	return not p.is_empty() and p.has("redo")
+
+
+## The built building of this kind, being rebuilt or not, or {}.
+func raised_piece(kind: String) -> Dictionary:
+	for p in layout.get("pieces", []):
+		if p.kind == kind and piece_raised(p):
+			return p
+	return {}
 
 
 ## The animals living in a pen.
@@ -729,6 +919,9 @@ func pen_used(key: String, with_incoming := true) -> int:
 		var h := piece_herd(p, with_incoming)
 		for kind in h:
 			n += int(SPACE.get(kind, 1)) * int(h[kind])
+	var loose := pen_loose(pen_by_id(int(key)) if key.is_valid_int() else {}, with_incoming)
+	for kind in loose:
+		n += int(SPACE.get(kind, 1)) * int(loose[kind])
 	return n
 
 
@@ -800,15 +993,14 @@ static func cells_joined(cells: Dictionary) -> bool:
 ## A building's animals by kind (kind -> n), as sync_blank_animals counts them.
 static func piece_herd(p: Dictionary, with_incoming := true) -> Dictionary:
 	var out := {}
-	if not piece_done(p):
+	if not piece_raised(p):
 		return out
-	var kinds: Dictionary = PIECES[p.kind].animals
-	for kind in kinds:
-		out[kind] = mini(int(kinds[kind]) + int(p.get("extra", 0)), piece_room(p))
+	if base_kind(p) != "":
+		out[base_kind(p)] = mini(starter_count(p) + int(p.get("extra", 0)), piece_room(p))
 	for kind in p.get("others", {}):
 		out[kind] = int(out.get(kind, 0)) + int(p.others[kind])
 	if with_incoming:
-		var base: String = HOME_BASE.get(p.kind, "")
+		var base := base_kind(p)
 		if base != "" and int(p.get("incoming", 0)) > 0:
 			out[base] = int(out.get(base, 0)) + int(p.incoming)
 		for kind in p.get("inc_others", {}):
@@ -837,13 +1029,13 @@ func animal_births(rng: RandomNumberGenerator) -> Array:
 			for kind in h:
 				if int(h[kind]) < 2 or rng.randf() > BABY_CHANCE:
 					continue
-				if piece_residents(p) >= piece_room(p) or not pen_space_for(p, kind):
+				if piece_free(p) <= 0 or not pen_space_for(p, kind):
 					continue
 				var parents := animals.keys().filter(func(id): return animals[id].kind == kind and home_piece(id) == p and animals[id].fed and int(animals[id].get("baby", 0)) == 0)
 				if parents.size() < 2:
 					continue
 				var before := animals.keys()
-				if HOME_BASE.get(p.kind, "") == kind:
+				if base_kind(p) == kind:
 					p.extra = int(p.get("extra", 0)) + 1
 				else:
 					if not p.has("others"):
@@ -1112,11 +1304,21 @@ static func product_of(kind: String) -> String:
 	return {"cow": "milk", "duck": "duck_egg", "sheep": "wool"}.get(kind, "")
 
 
+func rebuild_first_text(key: String) -> String:
+	for p in pen_homes(key):
+		if p.has("redo"):
+			return "Finish rebuilding the %s first" % str(PIECES[p.kind].name).to_lower()
+	return "Finish putting the pen back up first"
+
+
 ## Milk a cow, take a duck's egg, shear a sheep. True if you got something.
 func milk_cow(id: String) -> bool:
 	var a: Dictionary = animals[id]
 	var item := product_of(a.kind)
 	if item == "" or not a.product_ready:
+		return false
+	if pen_paused(animal_pen(id)):
+		toast.emit(rebuild_first_text(animal_pen(id)), "build")
 		return false
 	var why := can_carry(item)
 	if why != "":
@@ -1136,6 +1338,9 @@ func collect_eggs(key := "") -> int:
 				key = k
 				break
 	if key == "":
+		return 0
+	if pen_paused(key):
+		toast.emit(rebuild_first_text(key), "build")
 		return 0
 	var st := pen(key)
 	var n := mini(int(st.eggs), carry_room())
@@ -1166,6 +1371,9 @@ func animals_overnight() -> Dictionary:
 		var a: Dictionary = animals[id]
 		var key := animal_pen(id)
 		var st := pen(key) if key != "" else {"hay": 0, "water": 0, "eggs": 0}
+		if pen_paused(key): # build-9b: looked after until their home is rebuilt, but they give nothing
+			a.petted = false
+			continue
 		# Small animals eat and drink every 3 days, big ones every 2 (one hay, one water).
 		a["meal"] = int(a.get("meal", 0)) + 1
 		var due: bool = int(a.meal) >= int(EAT_EVERY.get(a.kind, 2))
@@ -3265,6 +3473,8 @@ func load_game() -> Dictionary:
 				animals[id]["grow"] = int(a.grow)
 			if a.has("meal"):
 				animals[id]["meal"] = int(a.meal)
+			if farm_mode == "blank" and str(a.get("name", "")) != "": # (one that moved in from the pen keeps its name)
+				animals[id].name = str(a.name)
 			animals[id].hearts = int(a.get("hearts", 10))
 			animals[id].fed = bool(a.get("fed", false))
 			animals[id].petted = bool(a.get("petted", false))
@@ -3639,6 +3849,12 @@ static func _clean_layout(d) -> Dictionary:
 				cq[f] = (q[f] as Array).map(func(x): return int(x))
 		if bool(q.get("shut", false)):
 			cq["shut"] = true
+		# build-9b: animals living loose in it, and a moved pen that isn't back up yet.
+		for f in ["loose", "loose_inc"]:
+			if not (q.get(f, {}) as Dictionary).is_empty():
+				cq[f] = _int_dict(q[f])
+		if not (q.get("redo", {}) as Dictionary).is_empty():
+			cq["redo"] = _int_dict(q.redo)
 		out.pens.append(cq)
 	var single_pen: bool = pl.size() == 1 and not d.has("pens")
 	for k in ["house", "stop"]:
@@ -3662,6 +3878,14 @@ static func _clean_layout(d) -> Dictionary:
 				"extra": int(p.get("extra", 0)), "incoming": int(p.get("incoming", 0)), "job": p.get("job", {}),
 				"others": _int_dict(p.get("others", {})), "inc_others": _int_dict(p.get("inc_others", {})),
 				"paint": int(p.get("paint", 0))})
+			if p.has("first"):
+				out.pieces[-1]["first"] = str(p.first)
+			if not (p.get("redo", {}) as Dictionary).is_empty():
+				out.pieces[-1]["redo"] = _int_dict(p.redo)
+			# (build-9b: the materials dropped off toward an upgrade were lost on loading.)
+			var us: Dictionary = p.get("up_site", {})
+			if not us.is_empty():
+				out.pieces[-1]["up_site"] = {"delivered": _int_dict(us.get("delivered", {})), "stocked": bool(us.get("stocked", false))}
 			if str(p.kind) in HOMES:
 				# Older saves (one pen): its animal buildings belong to it.
 				out.pieces[-1]["pen"] = int(p.get("pen", 0 if single_pen else -1))
@@ -3741,9 +3965,7 @@ static func piece_room(p: Dictionary) -> int:
 
 ## Animals living in a building now, plus those on their way.
 static func piece_residents(p: Dictionary, with_incoming := true) -> int:
-	var base := 0
-	for kind in PIECES[p.kind].animals:
-		base += int(PIECES[p.kind].animals[kind])
+	var base := starter_count(p)
 	for kind in p.get("others", {}):
 		base += int(p.others[kind])
 	var coming := int(p.get("incoming", 0))
@@ -3757,8 +3979,7 @@ static func piece_residents(p: Dictionary, with_incoming := true) -> int:
 func home_with_room(kind: String) -> Dictionary:
 	var home: String = RANCH[kind].home
 	for p in layout.get("pieces", []):
-		if p.kind == home and piece_done(p) and piece_residents(p) < piece_room(p) and int(p.get("level", 1)) >= int(RANCH[kind].get("level", 1)) \
-				and pen_space_for(p, kind):
+		if p.kind == home and piece_done(p) and piece_free(p) > 0 and pen_space_for(p, kind):
 			return p
 	return {}
 
@@ -3776,32 +3997,41 @@ func pen_space_for(p: Dictionary, kind: String) -> bool:
 ## Why there's no home for one more of `kind` ("" = there is one).
 func ranch_no_room(kind: String) -> String:
 	var info: Dictionary = RANCH[kind]
-	if not home_with_room(kind).is_empty():
+	if not home_with_room(kind).is_empty() or not loose_pen_for(kind).is_empty():
 		return ""
 	var any := false
 	var room_inside := false
 	for p in layout.get("pieces", []):
 		if p.kind == info.home and piece_done(p):
 			any = true
-			if piece_residents(p) < piece_room(p) and int(p.get("level", 1)) >= int(info.get("level", 1)):
+			if first_waiting(p) and piece_free(p) <= 0:
+				return "Choose the first animals for your %s first (click it)" % info.home
+			if piece_free(p) > 0:
 				room_inside = true
 	if room_inside:
 		return "Your %s pen is full: draw it bigger (a %s needs %d tile%s)" % [info.home, str(info.name).to_lower(), int(SPACE.get(kind, 1)), "" if int(SPACE.get(kind, 1)) == 1 else "s"]
-	if any and int(info.get("level", 1)) > 1:
-		return "%s need a bigger %s: make room in it first" % [info.name, info.home]
-	return ("Your %s is full" % info.home) if any else ("Build a %s first" % info.home)
+	if any:
+		return "Your %s is full: upgrade it for more room" % info.home
+	if pens().is_empty():
+		return "Draw a pen first (it keeps %d animals on its own)" % PEN_LOOSE
+	return "A pen on its own keeps %d animals: build a %s for more" % [PEN_LOOSE, info.home]
 
 
 ## Buy an animal at the ranch: it arrives tomorrow morning. Returns "" or why not.
 func buy_animal(kind: String) -> String:
 	var info: Dictionary = RANCH[kind]
 	var home := home_with_room(kind)
-	if home.is_empty():
+	var q := loose_pen_for(kind) if home.is_empty() else {}
+	if home.is_empty() and q.is_empty():
 		return ranch_no_room(kind)
 	if coins < int(info.price):
 		return "Not enough coins"
 	add_coins(-int(info.price))
-	if HOME_BASE.get(home.kind, "") == kind:
+	if home.is_empty(): # build-9b: into a pen that has no building yet
+		if not q.has("loose_inc"):
+			q["loose_inc"] = {}
+		q.loose_inc[kind] = int(q.loose_inc.get(kind, 0)) + 1
+	elif base_kind(home) == kind:
 		home.incoming = int(home.get("incoming", 0)) + 1
 	else:
 		if not home.has("inc_others"):
@@ -3826,8 +4056,21 @@ func deliver_animals() -> int:
 			p.others[kind] = int(p.others.get(kind, 0)) + int(io[kind])
 			n += int(io[kind])
 		p["inc_others"] = {}
+	for q in pens():
+		var li: Dictionary = q.get("loose_inc", {})
+		if li.is_empty():
+			continue
+		if not q.has("loose"):
+			q["loose"] = {}
+		for kind in li:
+			q.loose[kind] = int(q.loose.get(kind, 0)) + int(li[kind])
+			n += int(li[kind])
+		q.erase("loose_inc")
 	if n > 0:
 		sync_blank_animals()
+		for p in layout.get("pieces", []): # (a building went up meanwhile: in they go)
+			if p.kind in HOMES:
+				settle_loose(p)
 	return n
 
 
@@ -3903,7 +4146,7 @@ func take_from_shed(id: String, n: int) -> int:
 
 
 static func piece_done(p: Dictionary) -> bool:
-	return int(p.get("built", 0)) >= int(PIECES[p.kind].sessions)
+	return piece_raised(p) and not p.has("redo")
 
 
 ## "20 lumber, 5 stone"
@@ -4044,7 +4287,12 @@ static func cost_text(cost: Dictionary) -> String:
 ## What's still missing for a cost from what you have, e.g. "14 lumber" ("" = you have it all).
 ## Building materials you have: carried, plus what's in the storage shed.
 func material_count(id: String) -> int:
-	return count(id) + (shed_count(id) if id in MATERIALS else 0)
+	return count(id) + (shed_count(id) if id in MATERIALS and shed_open() else 0)
+
+
+## Can you get at what's in the shed? (Not while it's being rebuilt after a move.)
+func shed_open() -> bool:
+	return not is_blank() or not done_piece("shed").is_empty()
 
 
 ## Got some lumber or stone (clearing land): into your arms as far as you can carry, then
@@ -4068,7 +4316,7 @@ func spend_cost(cost: Dictionary) -> void:
 		var hand := mini(n, count(id))
 		remove_item(id, hand)
 		n -= hand
-		if n > 0 and id in MATERIALS:
+		if n > 0 and id in MATERIALS and shed_open():
 			var k := mini(n, shed_count(id))
 			shed[id] = shed_count(id) - k
 			if shed[id] <= 0:
@@ -4085,6 +4333,11 @@ func missing_text(cost: Dictionary) -> String:
 	return ", ".join(parts)
 
 
+static func _other_name(kind: String, i: int) -> String:
+	var names: Array = {"duck": DUCK_NAMES, "sheep": SHEEP_NAMES, "horse": HORSE_NAMES, "chicken": HEN_NAMES, "cow": COW_NAMES}.get(kind, SHEEP_NAMES)
+	return names[i % names.size()]
+
+
 ## Blank-canvas farm: the animals are whoever came with the coop and barn you've built
 ## (and only once there's a pen for them). Keeps the hearts etc. of animals you already have.
 func sync_blank_animals() -> void:
@@ -4093,25 +4346,30 @@ func sync_blank_animals() -> void:
 		var hens := 0
 		var cows := 0
 		for p in layout.get("pieces", []):
-			if not piece_done(p) or piece_pen_key(p) == "":
+			if not piece_raised(p) or piece_pen_key(p) == "":
 				continue # animals move in once their building is finished and has a pen
-			var kinds: Dictionary = PIECES[p.kind].animals
-			for kind in kinds:
-				var n := mini(int(kinds[kind]) + int(p.get("extra", 0)), piece_room(p))
+			var kind0 := base_kind(p)
+			if kind0 != "":
+				var n := mini(starter_count(p) + int(p.get("extra", 0)), piece_room(p))
 				for k in n:
-					var id := "%s_%d_%d" % ["hen" if kind == "chicken" else "cow", int(p.id), k]
-					var nm: String = HEN_NAMES[hens % HEN_NAMES.size()] if kind == "chicken" else COW_NAMES[cows % COW_NAMES.size()]
-					if kind == "chicken":
+					var nm: String
+					if kind0 == "chicken":
+						nm = HEN_NAMES[hens % HEN_NAMES.size()]
 						hens += 1
-					else:
+					elif kind0 == "cow":
+						nm = COW_NAMES[cows % COW_NAMES.size()]
 						cows += 1
-					want[id] = {"kind": kind, "name": nm}
+					else:
+						nm = _other_name(kind0, int(p.id) * 3 + k)
+					want["%s_%d_%d" % [_id_word(kind0), int(p.id), k]] = {"kind": kind0, "name": nm}
 			var others: Dictionary = p.get("others", {})
 			for kind in others:
 				for k in int(others[kind]):
-					var names: Array = {"duck": DUCK_NAMES, "sheep": SHEEP_NAMES, "horse": HORSE_NAMES}.get(kind, SHEEP_NAMES)
-					var nm2: String = names[(int(p.id) * 3 + k) % names.size()]
-					want["%s_%d_%d" % [kind, int(p.id), k]] = {"kind": kind, "name": nm2}
+					want["%s_%d_%d" % [_id_word(kind), int(p.id), k]] = {"kind": kind, "name": _other_name(kind, int(p.id) * 3 + k)}
+		for q in pens(): # build-9b: living in a pen that has no building
+			for kind in q.get("loose", {}):
+				for k in int(q.loose[kind]):
+					want["%s_p%d_%d" % [_id_word(kind), int(q.id), k]] = {"kind": kind, "name": _other_name(kind, int(q.id) * 3 + k + 5)}
 	var out := {}
 	for id in want:
 		if animals.has(id):

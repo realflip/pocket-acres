@@ -18,7 +18,9 @@ func _ready() -> void:
 	var body: VBoxContainer = parts[1]
 	add_child(root)
 
-	var kind: String = {"coop": "chicken", "barn": "cow", "stable": "horse"}.get(piece.kind, "cow")
+	var kind := Game.base_kind(piece)
+	if kind == "":
+		kind = {"coop": "chicken", "barn": "cow", "stable": "horse"}.get(piece.kind, "cow")
 	var word: String = "animals"
 	var room := Game.piece_room(piece)
 	var living := Game.piece_residents(piece, false)
@@ -105,7 +107,7 @@ func _ready() -> void:
 		rb.pressed.connect(func(): repair_requested.emit())
 		foot.add_child(rb)
 		buttons["repair"] = rb
-		notes.append("Due for upkeep: %s only every other day until it's repaired" % ("eggs" if kind == "chicken" else "milk"))
+		notes.append("Due for upkeep: %s only every other day until it's repaired" % {"chicken": "eggs", "duck": "eggs", "sheep": "wool"}.get(kind, "milk"))
 	notes.append("More %s at the animal ranch (market)" % word)
 	var pk := Game.piece_pen_key(piece)
 	if Game.is_blank() and pk != "":

@@ -12,17 +12,17 @@ var TOOLS: Array = [
 	["road", "road", "Road", "Paint a dirt road. The truck needs a road from your gate (where the lane comes in, south side) to its stop."],
 	["path", "path", "Path", "Paint stepping-stone paths (just for looks and walking). Drag and the stones follow your drag; R or Rotate turns them: up-down, across or slantwise. Click a path you've laid to turn it the way shown."],
 	["erase", "bulldoze", "Bulldoze", "Bulldoze roads, paths and decorations (click or drag; decorations give half back). Click a field, pen or building to take it down: it asks first. A building gives back half its materials."],
-	["move", "move", "Move", "Click a building, pen or field, then drag it (or click where it goes). A coop, barn or stable brings its whole pen along. Moving a building costs a quarter of its materials, a pen a quarter of its price; fields are free. It asks first. (To shift a coop inside its own pen, use the Coop tool: that's free.)"],
+	["move", "move", "Move", "Click a building, pen or field, then drag it (or click where it goes). A coop, barn or stable brings its whole pen along. Moving a building costs a quarter of its materials, a pen a quarter of its price; fields are free. It asks first, and what you move has to be rebuilt (work only, no new materials) before you can use it again. (To shift a coop inside its own pen, use the Coop tool: that's free.)"],
 	["upgrade", "upgrade", "Upgrade", "Click your house, shed, coop, barn or stable to open its window: Upgrade is the first button there."],
 	["field", "carrot", "Garden", "Drag on open ground to draw a vegetable garden (2 × 2 up to 3 × 3 squares, which is 6 × 6 crop tiles: four quality sprinklers water all of it; up to %d gardens): turnips, carrots, potatoes, tomatoes, pumpkins, melons. Hand work only. Drag a corner to resize one, or its middle to move it (crops come along). Bulldoze: click a field to take it up." % FIELDS_MAX],
 	["bigfield", "wheat", "Big field", "Drag out a big field for wheat, corn, rice and other field crops (%d to %d tiles, each side at least %d; up to %d). The tractor plants and harvests it; by hand it's slow and tiring. Buying land with its crop gives you one too. Drag a corner to resize, the middle to move." % [Game.BIG_FIELD_MIN, Game.BIG_FIELD_MAX, Game.BIG_FIELD_SIDE, Game.BIG_FIELDS_MAX]],
 	["fieldfence", "pen", "Field fence", "Click near a side of a big field to put a fence along it, or take it away again (free). Big fields start open so the tractor can drive in: fence only the sides you want."],
-	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). The buttons beside this one change a pen you've built: its Shape, Gate, Trough and Feeder." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
+	["pen", "pen", "Pen", "Drag on open ground to draw a pen (at least %d × %d, up to %d tiles): %d coins, with its own gate, trough and feeder. On its own a pen keeps 2 animals of any kind; for more, give it a building. Each pen takes one building: a coop (hens, ducks), barn (cows, sheep) or stable (horses). Animals need room: 1 tile per hen or duck, 2 per sheep, 3 per cow, 4 per horse. Drag a corner to resize, the middle to move (its building comes along). The buttons beside this one change a pen you've built: its Shape, Gate, Trough and Feeder." % [Game.PEN_MIN, Game.PEN_MIN, Game.PEN_MAX, Game.PEN_PRICE]],
 	["penshape", "pen_shape", "Shape", "Give a pen any shape (free). Click or drag on grass right next to a pen to add tiles to it; click or drag on tiles along its fence to take them away. Up to %d tiles in all." % Game.PEN_MAX],
 	["pengate", "gate", "Gate", "Move a pen's gate (free): click any green strip along the fence and the gate goes there. Green shows every place it can go. (To open or close a gate, click it when you're not in Build mode.)"],
 	["pentrough", "trough", "Trough", "Move a pen's water trough (free): click a tile inside the pen. It stands against the nearest fence; R or Rotate turns it."],
 	["penfeeder", "feeder", "Feeder", "Move a pen's hay feeder (free): click a tile inside the pen. It stands against the nearest fence; R or Rotate turns it."],
-	["coop", "coop", "Coop", "Chicken coop blueprint (needs a pen): place it inside the pen, then build it yourself (%s, %d sessions). 2 hens move in when it's done. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
+	["coop", "coop", "Coop", "Chicken coop blueprint (needs a pen): place it inside the pen, then build it yourself (%s, %d sessions). Then choose who moves in: 2 hens or 2 ducks. R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.coop.cost), Game.PIECES.coop.sessions]],
 	["shed", "shed", "Shed", "Storage shed blueprint: anywhere on your land. Build it yourself (%s, %d sessions), then keep crops, eggs, milk, hay, lumber and stone in it (building sites use the lumber and stone in it for you). R or Rotate turns it; click it to pick it up and move it." % [Game.cost_text(Game.PIECES.shed.cost), Game.PIECES.shed.sessions]],
 	["greenhouse", "greenhouse", "Greenhouse", "Greenhouse blueprint (4 × 4): anywhere on your land. Build it yourself (%s, %d sessions); any crop grows inside in any season. Unlocks in autumn of your first year. Glass is at the hardware store." % [Game.cost_text(Game.PIECES.greenhouse.cost), Game.PIECES.greenhouse.sessions]],
 	["stable", "stable", "Stable", "Stable blueprint (needs a pen): against the pen's fence or inside it, door opening into the pen (R turns it). Build it yourself (%s, %d sessions); then buy horses at the animal ranch. Click one to ride it." % [Game.cost_text(Game.PIECES.stable.cost), Game.PIECES.stable.sessions]],
@@ -31,7 +31,7 @@ var TOOLS: Array = [
 	["preserves", "preserves", "Preserves jar", "Preserves jar (%d coins, paid when you place it): %s" % [Game.PIECES.preserves.price, Game.PIECES.preserves.rule]],
 	["mill", "mill", "Mill", "Mill (%d coins, paid when you place it): %s" % [Game.PIECES.mill.price, Game.PIECES.mill.rule]],
 	["press", "press", "Cheese press", "Cheese press (%d coins, paid when you place it): %s" % [Game.PIECES.press.price, Game.PIECES.press.rule]],
-	["barn", "barn", "Barn", "Barn blueprint (needs a pen): against the pen's fence or inside it, door opening into the pen, then build it yourself (%s, %d sessions). A cow moves in when it's done. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
+	["barn", "barn", "Barn", "Barn blueprint (needs a pen): against the pen's fence or inside it, door opening into the pen, then build it yourself (%s, %d sessions). Then choose who moves in: a cow or a sheep. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
 	["deco_flowers", "flowers", "Flowers", "Flower bed: %d coins a tile. Click or drag to plant; Bulldoze takes it up (half back)." % Game.DECOR.flowers.price],
 	["deco_hedge", "hedge", "Hedge", "A little clipped hedge: %d coins a tile. Click or drag." % Game.DECOR.hedge.price],
 	["deco_bench", "bench", "Bench", "A garden bench: %d coins. R or Rotate turns it." % Game.DECOR.bench.price],
@@ -2177,7 +2177,7 @@ func _apply_pen(r: Rect2i, paid := false) -> void:
 	if _drag_corner == 4 and not is_new and not paid and not first_setup:
 		var homes: Array = Game.pen_homes(str(int(_zone().id)))
 		var what := "this pen" if homes.is_empty() else "the %s and its pen" % str(Game.PIECES[homes[0].kind].name).to_lower()
-		_ask_move("Move %s here?" % what, _pen_move_cost(_zone()), "The fences, trough, feeder and animals all come along.", r, _zone_idx, "pen")
+		_ask_move("Move %s here?" % what, _pen_move_cost(_zone()), "The fences, trough, feeder and animals all come along. " + _rebuild_note(homes, true), r, _zone_idx, "pen")
 		return
 	if _drag_corner == 4 and not is_new:
 		Game.layout.pieces = _moved_pieces(r.position - old.position)
@@ -2197,6 +2197,12 @@ func _apply_pen(r: Rect2i, paid := false) -> void:
 		_zone_idx = Game.pens().size() - 1
 		Game.add_coins(-Game.PEN_PRICE)
 	else:
+		if paid and _drag_corner == 4: # build-9b: its building needs rebuilding, or the pen itself if it has none
+			var raised: Array = Game.pen_homes(str(int(np.id))).filter(func(h): return Game.piece_raised(h))
+			for h in raised:
+				Game.start_rebuild(h)
+			if raised.is_empty():
+				np["redo"] = {"n": 0, "of": 1}
 		Game.layout.pens[_zone_idx] = np
 	world.refresh_pen()
 	world.refresh_pieces()
@@ -2217,6 +2223,7 @@ func _remove_pen(t: Vector2i) -> void:
 	if k < 0:
 		return
 	var q: Dictionary = Game.pens()[k]
+	var loose := Game._sum(Game.pen_loose(q))
 	if not Game.pen_homes(str(int(q.id))).is_empty():
 		_say("Its animals live here: take down (or move) its building first.")
 		Sfx.play("error", -6.0)
@@ -2225,7 +2232,7 @@ func _remove_pen(t: Vector2i) -> void:
 		var kk: int = Game.pens().find(q)
 		if kk >= 0:
 			_do_remove_pen(kk)
-	_ask("Bulldoze this pen?", "Its fences, trough and feeder come down; you get %d coins back." % (Game.PEN_PRICE / 2), "Bulldoze", go, "bulldoze")
+	_ask("Bulldoze this pen?", "Its fences, trough and feeder come down; you get %d coins back.%s" % [Game.PEN_PRICE / 2, " Its animals go back to the ranch." if loose > 0 else ""], "Bulldoze", go, "bulldoze")
 
 
 func _do_remove_pen(k: int) -> void:
@@ -2307,6 +2314,9 @@ func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) ->
 	if not old.is_empty():
 		var need := 0
 		var h: Dictionary = Game.piece_herd(old)
+		var lo := Game.pen_loose(pen) # (animals already living in that pen)
+		for kind in lo:
+			h[kind] = int(h.get(kind, 0)) + int(lo[kind])
 		for kind in h:
 			need += int(Game.SPACE.get(kind, 1)) * int(h[kind])
 		if need > Game.pen_area(pen):
@@ -2443,7 +2453,7 @@ func _place_piece(t: Vector2i, paid := false) -> void:
 				_moving_id = mid
 				piece_rot = rot
 				_place_piece(t, true)
-			_ask("Move the %s here?" % nm, _cost_sentence(mc, ""), "Move", go, "move")
+			_ask("Move the %s here?" % nm, _cost_sentence(mc, _rebuild_note([old])), "Move", go, "move")
 			return
 	_clear_tiles(world.piece_tiles({"kind": kind, "x": at.x, "z": at.y}), true)
 	var pieces: Array = Game.layout.get("pieces", [])
@@ -2459,6 +2469,8 @@ func _place_piece(t: Vector2i, paid := false) -> void:
 		old.x = at.x
 		old.z = at.y
 		old.rot = piece_rot
+		if paid:
+			Game.start_rebuild(old)
 	Game.layout.pieces = pieces
 	world.refresh_pieces()
 	world.refresh_pen()
@@ -2474,12 +2486,12 @@ func _place_piece(t: Vector2i, paid := false) -> void:
 	elif old.is_empty():
 		_say("Blueprint placed! Bring %s, then click the site to start building (%d sessions)." % [Game.cost_text(Game.PIECES[kind].cost), Game.PIECES[kind].sessions])
 	else:
-		_say("Moved.")
+		_say(_moved_text(old))
 	_refresh_ui()
 	if not old.is_empty() and _back_to_move:
 		_back_to_move = false
 		select_tool("move")
-		_say("Moved.")
+		_say(_moved_text(old))
 
 
 # ---------- clearing what's in the way ----------
@@ -2565,11 +2577,11 @@ func _take_down(p: Dictionary) -> void:
 		return
 	var info: Dictionary = Game.PIECES[p.kind]
 	var nm := str(info.name).to_lower()
-	if p.kind == "silo" and Game.silo_hay > 0 and Game.piece_done(p):
+	if p.kind == "silo" and Game.silo_hay > 0 and Game.piece_raised(p):
 		_say("The silo still holds %d hay. Let your animals eat it down first." % Game.silo_hay)
 		Sfx.play("error", -6.0)
 		return
-	if p.kind == "shed" and Game.shed_used() > 0 and Game.piece_done(p):
+	if p.kind == "shed" and Game.shed_used() > 0 and Game.piece_raised(p):
 		_say("Empty the shed first (%d things inside)." % Game.shed_used())
 		Sfx.play("error", -6.0)
 		return
@@ -2579,7 +2591,7 @@ func _take_down(p: Dictionary) -> void:
 		return
 	var back := {}
 	var back_coins: int = int(info.get("price", 0)) / 2
-	if Game.piece_done(p):
+	if Game.piece_raised(p):
 		for id in info.cost:
 			back[id] = ceili(int(info.cost[id]) / 2.0)
 	else:
@@ -2592,7 +2604,7 @@ func _take_down(p: Dictionary) -> void:
 				back[id] = n
 	var back_text := Game.cost_text(back) if not back.is_empty() else ("%d coins" % back_coins if back_coins > 0 else "nothing back")
 	var animals := ""
-	if Game.piece_done(p) and not (info.animals as Dictionary).is_empty():
+	if not Game.piece_herd(p).is_empty():
 		animals = " Its animals go back to the ranch."
 	if _remove_press == _press_n:
 		return # same click, dragged onto another tile of it
@@ -2754,10 +2766,26 @@ static func _add_cost(a: Dictionary, b: Dictionary) -> Dictionary:
 	return {"items": items, "coins": int(a.get("coins", 0)) + int(b.get("coins", 0))}
 
 
+static func _moved_text(p: Dictionary) -> String:
+	return "Moved. Click it when you're out of Build mode to rebuild it (%d session%s)." % [int(p.redo.of), "" if int(p.redo.of) == 1 else "s"] if p.has("redo") else "Moved."
+
+
+## build-9b: what moving these means: they can't be used until they're rebuilt.
+func _rebuild_note(list: Array, is_pen := false) -> String:
+	var n := 0
+	for p in list:
+		n += Game.rebuild_sessions(p)
+	if n == 0 and is_pen:
+		n = 1
+	if n == 0:
+		return ""
+	return "You can't use %s until you rebuild it: %d work session%s, no new materials." % ["the pen" if is_pen and list.is_empty() else "it", n, "" if n == 1 else "s"]
+
+
 ## Moving a building: a quarter of its materials (and of its price, for machines). A blueprint
 ## you haven't finished moves for free.
 func _piece_move_cost(p: Dictionary) -> Dictionary:
-	if not Game.piece_done(p):
+	if not Game.piece_raised(p):
 		return {}
 	var info: Dictionary = Game.PIECES[p.kind]
 	return _share(info.get("cost", {}), int(info.get("price", 0)))
@@ -2847,6 +2875,9 @@ func _upgrade_press(t: Vector2i) -> void:
 			_say("Click your house, shed, coop, barn or stable.")
 			return
 		var nm := str(Game.PIECES[pc.kind].name).to_lower()
+		if pc.has("redo"):
+			_say("Finish rebuilding the %s first." % nm)
+			return
 		if not Game.piece_done(pc):
 			_say("Finish building the %s first." % nm)
 			return

@@ -4,6 +4,12 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9b beta": [
+		"A finished coop or barn asks who moves in first: 2 hens or 2 ducks, a cow or a sheep. Ducks and sheep no longer need a bigger building.",
+		"Animals can live in a pen on its own: up to 2, of any kind (hens lay in a straw nest). Add a coop, barn or stable and they move in, with room for more. Then upgrade the building or draw the pen bigger.",
+		"Moving a building, a machine or a pen now means putting it back up: click it to work on it, an hour a session, no new materials. Until then you can't use it or what's inside. Your animals are looked after meanwhile. The house and the well move as before.",
+		"Fixed: materials you had dropped off toward an upgrade were lost when you loaded a save.",
+	],
 	"v0.9a beta": [
 		"Pens: Build → Pen has four new buttons. Shape makes a pen any shape, Gate lights up every spot the gate can go, Trough and Feeder move those where you like. All free.",
 		"Click a pen's gate to close or open it. A closed gate lets you through and shuts behind you.",

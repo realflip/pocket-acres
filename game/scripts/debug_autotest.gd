@@ -64,6 +64,16 @@ func _run() -> void:
 		await _test_9a()
 		_finish()
 		return
+	for a in OS.get_cmdline_user_args(): # with --art: just some of the newest tests, e.g. --only=9b,9c
+		if a.begins_with("--only="):
+			Game.tutorial_step = -1
+			await _frames(30)
+			main.title_layer.get_child(0).continue_pressed.emit()
+			await _frames(30)
+			for n in a.trim_prefix("--only=").split(","):
+				await call("_test_" + n)
+			_finish()
+			return
 	if "--art" in OS.get_cmdline_user_args():
 		await _run_art()
 		return
@@ -932,6 +942,7 @@ func _run_build() -> void:
 				gb += 1
 				await _frames(1)
 			await _frames(5)
+			await _choose_first({"coop": "chicken", "barn": "cow"}.get(pc.kind, ""))
 			if pc.kind == "barn" and pc.built == 2:
 				main.camera.target = null
 				main.camera._focus = Vector3(2.5, 0, 2.5)
@@ -1193,6 +1204,7 @@ func _run_build() -> void:
 	await _test_8y()
 	await _test_8z()
 	await _test_9a()
+	await _test_9b()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3108,6 +3120,9 @@ func _count(key: String) -> int:
 
 
 func _shot(name: String) -> void:
+	if DisplayServer.get_name() == "headless": # (quick logic runs without a screen)
+		await _frames(2)
+		return
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(out_dir.path_join(name + ".png"))
 	_log("%s player=%s day=%d %s" % [name, main.player.global_position, Game.day, Game.time_text()])
@@ -3633,6 +3648,215 @@ func _slot_mouse(at: Vector2, pressed: bool) -> void:
 	ev.position = get_viewport().get_screen_transform() * at
 	ev.global_position = ev.position
 	Input.parse_input_event(ev)
+
+
+## A coop or barn just finished: pick who moves in first.
+func _choose_first(kind: String) -> void:
+	if kind != "" and main.hud.is_modal_open() and main.hud.modal.get("buttons") != null and main.hud.modal.buttons.has("first:" + kind):
+		main.hud.modal.buttons["first:" + kind].pressed.emit()
+		await _frames(5)
+
+
+## Things moved in a test are usable again straight away.
+func _no_rebuilds() -> void:
+	for p in Game.layout.get("pieces", []):
+		p.erase("redo")
+	for q in Game.pens():
+		q.erase("redo")
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	main.layout_changed()
+
+
+## A clean blank farm to test on (all the land yours, a cabin, a well), and back again.
+func _stage_in(parts := {}) -> Dictionary:
+	main.close_panels()
+	var keep := {"layout": Game.layout, "plot": main.plot.to_dict(), "order": Game.hotbar_order.duplicate(), "animals": Game.animals.duplicate(true),
+		"pens": Game.pen_state.duplicate(true), "inv": Game.inventory.duplicate(true), "pos": main.player.global_position, "clock": Game.clock_running,
+		"min": Game.minutes, "tut": Game.tutorial_step, "energy": Game.energy, "shed": Game.shed.duplicate(true), "tractor": Game.tractor.duplicate(true), "coins": Game.coins}
+	Game.tutorial_step = -1
+	Game.clock_running = false
+	Game.minutes = 10 * 60
+	Game.time_changed.emit(Game.day, Game.minutes)
+	var L: Dictionary = Game.layout.duplicate(true)
+	L.house = {"x": 10, "z": 3, "rot": 0.0, "level": 1}
+	L.fields = []
+	L.props = [{"id": 1, "kind": "well", "x": 1, "z": 1, "v": 0}]
+	L.decor = {}
+	L.roads = {}
+	L.stop = {}
+	L.pieces = []
+	L.pens = []
+	L.erase("path_rot")
+	L.owned = Game.parcels().map(func(p): return p.id)
+	L.merge(parts, true)
+	Game.layout = L
+	Game.animals = {}
+	for id in main.world._parcel_nodes.keys():
+		main.world._parcel_nodes[id].free()
+	main.world._parcel_nodes.clear()
+	main.world.refresh_fence()
+	_stage_refresh()
+	main.player.global_position = Game.tile_world(11, 7) + Vector3(0, 0.05, 0)
+	await _frames(20)
+	return keep
+
+
+func _stage_refresh() -> void:
+	for id in main.world._prop_nodes.keys():
+		main.world._prop_nodes[id].queue_free()
+	main.world._prop_nodes.clear()
+	for p in Game.layout.get("props", []):
+		main.world._add_prop(p)
+	main.world.refresh_field()
+	main.world.refresh_roads()
+	main.world.refresh_house()
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	main.layout_changed()
+
+
+func _stage_out(keep: Dictionary) -> void:
+	main.close_panels()
+	if main.build.active:
+		main.build.exit()
+	Game.hotbar_order = keep.order
+	Game.layout = keep.layout
+	Game.animals = keep.animals
+	Game.pen_state = keep.pens
+	Game.inventory = keep.inv
+	Game.shed = keep.shed
+	Game.tractor = keep.tractor
+	Game.energy = keep.energy
+	Game.coins = keep.coins
+	Game.cargo_changed.emit()
+	_stage_refresh()
+	for pc in Game.parcels():
+		if not pc.id in Game.layout.get("owned", []):
+			main.world._add_parcel(pc)
+	main.rebuild_herds()
+	main.plot.from_dict(keep.plot)
+	main.world.refresh_fence()
+	Game.minutes = keep.min
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.clock_running = keep.clock
+	Game.tutorial_step = keep.tut
+	Game.select_slot(0)
+	main.player.global_position = keep.pos
+	main.camera.target = main.player
+	await _frames(15)
+
+
+## Save, load it back, and say what came back different in the layout and animals.
+func _round_trip() -> Array:
+	var d: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
+	var L2: Dictionary = Game._clean_layout(d.layout)
+	var out := []
+	for k in ["pieces", "pens", "fields"]:
+		var a: Array = Game.layout.get(k, [])
+		for i in a.size():
+			for f in a[i]:
+				if f in ["repair"]:
+					continue
+				var got = L2[k][i].get(f)
+				if JSON.stringify(got) != JSON.stringify(a[i][f]) and not (got == null and str(a[i][f]) in ["{ }", "{  }", "{}", "[]"]):
+					out.append("%s[%d].%s %s -> %s" % [k, i, f, a[i][f], got])
+	return out
+
+
+## build-9b: a pen on its own, who moves in first, and rebuilding what you moved.
+func _test_9b() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	var b = main.build
+	var keep: Dictionary = await _stage_in({"pens": [{"id": 5, "x": 4, "z": 10, "w": 5, "h": 4}, {"id": 6, "x": 13, "z": 10, "w": 4, "h": 4}]})
+	Game.add_coins(20000)
+	# 1. A pen alone keeps two animals, of any kind.
+	var r := [Game.buy_animal("chicken"), Game.buy_animal("cow"), Game.ranch_no_room("horse")]
+	_log("9b pen alone: hen '%s' cow '%s', loose %s" % [r[0], r[1], Game.pens().map(func(q): return Game.pen_loose(q))])
+	r = [Game.buy_animal("sheep"), Game.buy_animal("duck"), Game.buy_animal("chicken")]
+	_log("9b pens full after four: '%s' '%s' then '%s'" % r)
+	_log("9b delivered %d" % Game.deliver_animals())
+	main._sync_animals()
+	await _frames(5)
+	_log("9b animals: %s" % [Game.animals.keys().map(func(id): return "%s=%s in %s" % [id, Game.animals[id].name, Game.animal_pen(id)])])
+	for k in ["5", "6"]:
+		Game.pen(k).hay = 2
+		Game.pen(k).water = 2
+	for d in 3:
+		Game.animals_overnight()
+	main.refresh_herds()
+	var h5 = main.herd_by_key("5")
+	_log("9b nest: %s eggs=%d hit=%s" % [h5.NEST, int(Game.pen("5").eggs), h5.eggs_hit(h5.COOP_EGGS)])
+	_focus(Game.tile_world(10, 12), 6.5)
+	await _frames(20)
+	await _shot("9b_pens_alone")
+	Game.animals["hen_p5_0"].hearts = 30
+	var hen_name: String = Game.animals["hen_p5_0"].name
+	# 2. A coop in pen 5: the hen moves in; then choose the first animals.
+	Game.layout.pieces.append({"id": 901, "kind": "coop", "x": 6, "z": 11, "rot": 0.0, "built": 1, "stocked": true, "repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0, "delivered": {}})
+	main.world.refresh_pieces()
+	main.world.refresh_pen()
+	main.layout_changed()
+	await main._build_session({"kind": "site", "id": 901})
+	await _wait_modal()
+	await _shot("9b_who_moves_in")
+	var coop: Dictionary = main._piece_by_id(901)
+	_log("9b coop done: waiting=%s free=%d asks=%s loose=%s hen moved in with her name and hearts=%s animals=%d" % [Game.first_waiting(coop), Game.piece_free(coop), main.hud.modal.buttons.keys(), Game.pen_loose(Game.pen_by_id(5)), Game.animals.values().any(func(a): return a.name == hen_name and int(a.hearts) == 30), Game.animals.size()])
+	var before := Game.animals.size()
+	await _choose_first("duck")
+	_log("9b chose ducks: animals %d -> %d, coop %s room %d/%d prompt '%s'" % [before, Game.animals.size(), Game.piece_herd(coop), Game.piece_residents(coop), Game.piece_room(coop), main._thing_prompt({"kind": "home", "id": 901})])
+	_log("9b save: %s" % [_round_trip()])
+	# 3. Move the coop's pen: it can't be used until it's rebuilt.
+	Game.add_item("lumber", 40)
+	Game.add_item("stone", 40)
+	b.enter()
+	b.select_tool("pen")
+	b._zone_idx = 0
+	b._drag_corner = 4
+	b._apply_pen(Rect2i(4, 14, 5, 4), false)
+	_log("9b move pen asks: '%s'" % (b._confirm.text if b._confirm else "nothing: " + b._status.text))
+	b._drag_corner = 4
+	await _yes()
+	b._drag_corner = -1
+	b._zone_idx = 1
+	b._drag_corner = 4
+	b._apply_pen(Rect2i(13, 14, 4, 4), true)
+	b._drag_corner = -1
+	b.exit()
+	await _frames(10)
+	coop = main._piece_by_id(901)
+	Game.pen("5").eggs = 3
+	var hen_id: String = Game.animals.keys().filter(func(id): return Game.animals[id].kind == "duck" and Game.animal_pen(id) == "5")[0]
+	Game.animals[hen_id].product_ready = true
+	var hearts0: int = Game.animals[hen_id].hearts
+	Game.pen("5").hay = 0
+	Game.pen("5").water = 0
+	for d in 3:
+		Game.animals_overnight()
+	_log("9b moved: coop redo=%s pen6 redo=%s usable=%s animals=%d eggs taken=%d duck gives=%s hearts %d -> %d" % [coop.get("redo", {}), Game.pen_by_id(6).get("redo", {}), Game.piece_done(coop), Game.animals.size(), Game.collect_eggs("5"), Game.milk_cow(hen_id), hearts0, Game.animals[hen_id].hearts])
+	_log("9b save while rebuilding: %s" % [_round_trip()])
+	_focus(Game.tile_world(10, 16), 6.5)
+	await _frames(20)
+	await _shot("9b_rebuilding")
+	Game.energy = 100
+	var th: Dictionary = main._thing_at(main.world.piece_center(coop))
+	_log("9b click it: %s '%s'" % [th, main._thing_prompt(th)])
+	var tp: Dictionary = main._thing_at(Game.tile_world(14, 15))
+	main.player.global_position = main.world.gates[6].mid + Vector3(0, 0.05, 0.4)
+	for k in 2:
+		await main._build_session({"kind": "site", "id": 901})
+	await main._rebuild_session({}, Game.pen_by_id(6))
+	_log("9b rebuilt: coop usable=%s eggs taken=%d pen6 redo=%s (its click was %s) energy=%d" % [Game.piece_done(coop), Game.collect_eggs("5"), Game.pen_by_id(6).get("redo", {}), tp, Game.energy])
+	# 4. The shed's things wait too; a well doesn't need rebuilding.
+	var shed := {"id": 902, "kind": "shed", "built": 3}
+	Game.layout.pieces.append(shed.merged({"x": 18, "z": 14, "rot": 0.0, "stocked": true, "repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0, "delivered": {}}))
+	Game.shed = {"lumber": 30}
+	Game.inventory.erase("lumber")
+	var m0 := Game.material_count("lumber")
+	Game.start_rebuild(Game.layout.pieces[-1])
+	_log("9b shed: lumber you can use %d -> %d while it's rebuilt; well needs %d sessions" % [m0, Game.material_count("lumber"), Game.rebuild_sessions({"kind": "well", "built": 1})])
+	await _stage_out(keep)
 
 
 func _test_9a() -> void:
@@ -5105,6 +5329,8 @@ func _test_inbox_7i(b) -> void:
 			var h1: Dictionary = main._piece_by_id(homes[0].id)
 			_log("pen moved: %s -> %s, its %s %s -> %s, coins -%d (pen share %d)" % [old.position, Vector2i(q2.x, q2.z), homes[0].kind, h0, Vector2i(h1.x, h1.z), c0 - Game.coins, ceili(Game.PEN_PRICE * 0.25)])
 			await _shot("i05b_pen_moved")
+			_log("moved: rebuild %s, animals %d, usable=%s" % [homes.map(func(hh): return hh.get("redo", {})), Game.animals.size(), Game.piece_done(homes[0])])
+			_no_rebuilds()
 			moved_pen = true
 		b._drag_corner = -1
 		b._move_mode = ""
@@ -5164,6 +5390,7 @@ func _test_inbox_7i(b) -> void:
 			_log("move %s: no free spot nearby" % mp.kind)
 			b._cancel_pending()
 
+	_no_rebuilds()
 	# Moving the house keeps its level and an upgrade under way (materials dropped off too).
 	var hs0: Dictionary = Game.layout.house.duplicate(true)
 	Game.layout.house["up"] = 2

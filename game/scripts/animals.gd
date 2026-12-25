@@ -30,6 +30,8 @@ var EGG_SPOTS := [Vector3(5.35, 0, 3.15), Vector3(5.5, 0, 3.6), Vector3(5.2, 0, 
 var _placed := false
 ## Where the animals go in for the night (INF: they lie down where they are).
 var HOME := Vector3.INF
+## build-9b: the eggs lie in a straw nest in the open (hens in a pen without a coop).
+var NEST := false
 ## The farmer (hens scatter when you run past; hungry cows follow you).
 var player: Node3D
 ## Which pen this is (Game.pen_state key); the starter farm's one pen is "0".
@@ -56,6 +58,7 @@ func configure(spec: Dictionary) -> void:
 	GATE_OUT = spec.gate_out
 	AVOID = spec.avoid
 	COOP_EGGS = spec.eggs
+	NEST = bool(spec.get("nest", false))
 	EGG_SPOTS = []
 	if spec.eggs != Vector3.INF:
 		for k in 6:
@@ -143,6 +146,26 @@ func _ready() -> void:
 
 	_eggs = Node3D.new()
 	add_child(_eggs)
+	if NEST:
+		var straw := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 0.13
+		tm.outer_radius = 0.3
+		tm.rings = 18
+		tm.ring_segments = 8
+		straw.mesh = tm
+		straw.material_override = _mat(Color("e2bd62"))
+		straw.position = COOP_EGGS + Vector3(0, 0.05, 0)
+		add_child(straw)
+		var bed := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.2
+		cm.bottom_radius = 0.2
+		cm.height = 0.04
+		bed.mesh = cm
+		bed.material_override = _mat(Color("cfa54e"))
+		bed.position = COOP_EGGS + Vector3(0, 0.025, 0)
+		add_child(bed)
 	# Water trough (from the farm model): water surface whose level follows Game.water.
 	var inside := MeshInstance3D.new()
 	var im := BoxMesh.new()

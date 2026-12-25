@@ -1702,6 +1702,10 @@ func _build_pen(pen: Dictionary) -> void:
 	fd.position = parts.feeder
 	fd.rotation.y = parts.feeder_rot
 	pen_node.add_child(fd)
+	if pen.has("redo"): # build-9b: a pen you moved: put it back up before using it
+		var bb := WorldBubble.make("build", "%d/%d" % [int(pen.redo.n), int(pen.redo.of)], "plain", "Put the pen back up  %d/%d" % [int(pen.redo.n), int(pen.redo.of)])
+		bb.position = gmid + Vector3(0, 1.15, 0)
+		pen_node.add_child(bb)
 	pen_node = holder
 
 
@@ -1831,8 +1835,9 @@ func _site(p: Dictionary, model: Node3D) -> Node3D:
 	var info: Dictionary = Game.PIECES[p.kind]
 	var n: int = info.size
 	var half := n * 0.5 - 0.08
-	var built := int(p.get("built", 0))
-	var sessions := int(info.sessions)
+	var built: int = Game.site_progress(p)[0]
+	var sessions: int = Game.site_progress(p)[1]
+	var redo: bool = p.has("redo") # build-9b: moved, being put back together (no new materials)
 	var f := float(built) / sessions
 	var stake := FarmPieces.mat("c98a4b")
 	var string_m := FarmPieces.mat("f3ead8", 0.6)
@@ -1885,7 +1890,7 @@ func _site(p: Dictionary, model: Node3D) -> Node3D:
 	else:
 		model.queue_free()
 	# Materials: a lumber stack and a stone pile in a corner, once they've been brought.
-	var have: Dictionary = Game.site_have(p, info.cost)
+	var have: Dictionary = {"lumber": 1} if redo else Game.site_have(p, info.cost)
 	var any_have := false
 	for k in have:
 		any_have = any_have or int(have[k]) > 0
@@ -1898,8 +1903,8 @@ func _site(p: Dictionary, model: Node3D) -> Node3D:
 			FarmPieces._ball(root, 0.07, c + Vector3(0.38 + (k % 3) * 0.1, 0.05 + (k / 3) * 0.08, -0.05 + (k % 2) * 0.1), FarmPieces.mat("a39b90", 0.95))
 	# A calm sign (build-8d): a hammer and how far along it is, or a crate while materials are
 	# missing; the full text shows when the farmer walks up.
-	var stocked: bool = p.get("stocked", false)
-	var full := "%s  %d/%d" % [info.name, built, sessions]
+	var stocked: bool = redo or p.get("stocked", false)
+	var full := "%s%s  %d/%d" % ["Rebuild: " if redo else "", info.name, built, sessions]
 	if not stocked:
 		full += "\nNeeds %s" % Game.cost_text(Game.site_missing(p, info.cost))
 	var bb := WorldBubble.make("build" if stocked else "crate", "%d/%d" % [built, sessions], "plain" if stocked else "warn", full)
@@ -1960,13 +1965,28 @@ func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
 			avoid.append([coop_c, 0.85])
 	var gi: Vector2i = parts.gate_in
 	var go: Vector2i = parts.gate_out
-	return {"rect": rect, "trough": parts.trough, "trough_stand": parts.trough_stand,
+	# build-9b: hens in a pen without a coop lay in a straw nest, in the free tile farthest from the gate.
+	var nest := false
+	if coop_c == Vector3.INF and Game.pen_loose(pen, false).has("chicken"):
+		var far := -1.0
+		for t in parts.cells:
+			var c := Game.tile_world(t.x, t.y)
+			if t in [gi, parts.trough_tile, parts.feeder_tile] or avoid.any(func(a): return Vector2(a[0].x - c.x, a[0].z - c.z).length() < float(a[1])):
+				continue
+			var dg := Vector2(t.x - gi.x, t.y - gi.y).length()
+			if dg > far:
+				far = dg
+				eggs = c
+				nest = true
+		if nest:
+			avoid.append([eggs, 0.4])
+	return {"nest": nest, "rect": rect, "trough": parts.trough, "trough_stand": parts.trough_stand,
 		"feeder": parts.feeder, "feeder_stand": parts.feeder_stand, "eggs": eggs, "coop": coop_c,
 		"avoid": avoid, "gate_in": Game.tile_world(gi.x, gi.y), "gate_out": Game.tile_world(go.x, go.y),
 		"key": str(int(pen.get("id", 0))), "trough_rot": parts.trough_rot, "feeder_rot": parts.feeder_rot,
 		"cells": parts.cells if pen.has("off") else {}, # (only an odd shape needs them)
 		# Where they go in for the night: the coop's front, or the barn / stable door.
-		"home": eggs if eggs != Vector3.INF else (Game.tile_world(parts.doors[0][0].x, parts.doors[0][0].y) if not parts.doors.is_empty() else Vector3.INF)}
+		"home": eggs if coop_c != Vector3.INF else (Game.tile_world(parts.doors[0][0].x, parts.doors[0][0].y) if not parts.doors.is_empty() else Vector3.INF)}
 
 
 # ---------- walking grid (pathfinding for the farmer) ----------

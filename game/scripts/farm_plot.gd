@@ -249,6 +249,8 @@ func is_ripe(t: Vector2i) -> bool:
 func action_for(t: Vector2i, item: String) -> String:
 	if not tiles.has(t):
 		return ""
+	if in_greenhouse(t) and Game.greenhouse_closed():
+		return "" # build-9b: moved, and not rebuilt yet
 	var d: Dictionary = tiles[t]
 	if d.get("spr", 0) > 0:
 		return "pickup" if item == "sickle" else ""
@@ -458,7 +460,10 @@ const DRY_DAYS := 3
 
 func grow_day() -> int:
 	var died := 0
+	var gh_waits: bool = Game.greenhouse_closed()
 	for t in tiles:
+		if gh_waits and in_greenhouse(t):
+			continue # build-9b: the crops wait while the greenhouse is being rebuilt
 		var d: Dictionary = tiles[t]
 		if d.crop != "" and d.crop != "withered" and not is_ripe(t):
 			if d.watered:

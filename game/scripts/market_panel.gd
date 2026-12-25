@@ -645,10 +645,13 @@ func _animal_row(kind: String) -> void:
 	v.add_child(UiKit.label(info.name, 21))
 	var home := Game.home_with_room(kind)
 	var room_text := ""
-	if home.is_empty():
+	var lq := Game.loose_pen_for(kind) if home.is_empty() else {}
+	if not lq.is_empty():
+		room_text = "Lives in your pen: it keeps %d animals without a %s" % [Game.PEN_LOOSE, info.home]
+	elif home.is_empty():
 		room_text = Game.ranch_no_room(kind)
 	else:
-		room_text = "Room in your %s: %d" % [info.home, Game.piece_room(home) - Game.piece_residents(home)]
+		room_text = "Room in your %s: %d" % [info.home, Game.piece_free(home)]
 		var pk := Game.piece_pen_key(home)
 		if Game.is_blank() and pk != "":
 			var free := Game.pen_area(Game.pen_by_id(int(pk))) - Game.pen_used(pk)
@@ -658,7 +661,7 @@ func _animal_row(kind: String) -> void:
 	row.add_child(v)
 	row.add_child(_price("%d" % info.price))
 	var b := UiKit.button("Buy", "green", 18)
-	b.disabled = home.is_empty() or Game.coins < int(info.price)
+	b.disabled = (home.is_empty() and lq.is_empty()) or Game.coins < int(info.price)
 	b.pressed.connect(func(): _confirm("A %s" % str(info.name).to_lower(), int(info.price), kind, func():
 		var why := Game.buy_animal(kind)
 		if why == "":

@@ -25,6 +25,7 @@ var tractor_node: Node3D # the parked tractor (null while you ride it, or if you
 var ride_kind := "" # "tractor" or "horse" while you're riding
 var _ride_horse := "" # the horse's animal id
 const HomePanelScript := preload("res://scripts/animal_home_panel.gd")
+const FirstAnimalsScript := preload("res://scripts/first_animals_panel.gd")
 const TruckPanelScript := preload("res://scripts/truck_panel.gd")
 const MarketPanelScript := preload("res://scripts/market_panel.gd")
 const AnimalsScript := preload("res://scripts/animals.gd")
@@ -603,7 +604,7 @@ func _sync_animals() -> void:
 
 func _configure_plot() -> int:
 	# The greenhouse's beds are part of the plot too (they keep their crops if it moves).
-	var gh: Dictionary = Game.done_piece("greenhouse") if Game.is_blank() else {}
+	var gh: Dictionary = Game.raised_piece("greenhouse") if Game.is_blank() else {}
 	if gh.is_empty():
 		plot.set_greenhouse(Vector3.ZERO, 0, 0)
 	else:
@@ -1598,6 +1599,11 @@ func _thing_at(p: Vector3) -> Dictionary:
 	var a: String = _herd_animal_at(p)
 	if a != "":
 		return {"kind": "animal", "id": a}
+	# build-9b: a pen you moved: any click on it is work on putting it back up.
+	if world and Game.is_blank():
+		var pi: int = world.pen_index_at(Game.world_tile(p))
+		if pi >= 0 and Game.pens()[pi].has("redo") and world.piece_at(Game.world_tile(p)).is_empty():
+			return {"kind": "pensite", "id": int(Game.pens()[pi].id)}
 	for h in herds:
 		if h.water_hit(p):
 			return {"kind": "water", "id": "", "pen": h.pen_key}
@@ -1672,6 +1678,8 @@ func pet_in_way(at: Vector3) -> Vector3:
 
 func _thing_prompt(t: Dictionary) -> String:
 	match t.kind:
+		"pensite":
+			return "Put the pen back up  (1 hour, %d energy)" % Game.BUILD_ENERGY
 		"gate":
 			return "Open the gate" if bool(Game.pen_by_id(int(t.id)).get("shut", false)) else "Close the gate"
 		"pile":
@@ -1695,7 +1703,7 @@ func _thing_prompt(t: Dictionary) -> String:
 			var hearts := "%d/5 hearts" % Game.hearts_of(t.id)
 			if a.kind == "horse":
 				return "Ride %s  (%s)" % [a.name, hearts]
-			if a.product_ready and Game.product_of(a.kind) != "":
+			if a.product_ready and Game.product_of(a.kind) != "" and not Game.pen_paused(Game.animal_pen(t.id)):
 				return "%s %s  (%s)" % [{"cow": "Milk", "sheep": "Shear", "duck": "Take the egg from"}[a.kind], a.name, hearts]
 			if not a.petted:
 				return "Pet %s  (%s)" % [a.name, hearts]
@@ -1719,6 +1727,8 @@ func _thing_prompt(t: Dictionary) -> String:
 			if pc.is_empty():
 				return ""
 			var info: Dictionary = Game.PIECES[pc.kind]
+			if pc.has("redo"):
+				return "Rebuild %s  (%d/%d · 1 hour, %d energy)" % [str(info.name).to_lower(), pc.redo.n, pc.redo.of, Game.BUILD_ENERGY]
 			var left := Game.site_missing(pc, info.cost)
 			var ready := Game.site_sessions_ready(pc, info.cost, int(info.sessions))
 			var txt := "Build %s  (%d/%d" % [str(info.name).to_lower(), pc.built, info.sessions]
@@ -1765,6 +1775,8 @@ func _thing_prompt(t: Dictionary) -> String:
 			var pch := _piece_by_id(t.id)
 			if pch.is_empty():
 				return ""
+			if Game.first_waiting(pch):
+				return "%s  · choose its first animals" % Game.PIECES[pch.kind].name
 			return "%s  (%d/%d %s)" % [Game.PIECES[pch.kind].name, Game.piece_residents(pch), Game.piece_room(pch), "animals"] + ("  · needs upkeep" if pch.get("repair", false) else "")
 		"shed":
 			var pcs := _piece_by_id(t.id)
@@ -1819,7 +1831,7 @@ func _slot_key(item: String) -> String:
 
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
-		"gate":
+		"gate", "pensite":
 			return world.gates[int(t.id)].mid if world and world.gates.has(int(t.id)) else player.global_position
 		"hana": return hana.talk_spot if hana.talk_spot != Vector3.INF else hana.position
 		"mailbox":
@@ -1860,7 +1872,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
-		"gate": return 0.95
+		"gate", "pensite": return 0.95
 		"hana": return 0.45 if hana.talk_spot != Vector3.INF else hana.TALK_RANGE
 		"villager": return 0.45
 		"mailbox": return 0.35
@@ -1967,6 +1979,9 @@ func _do_interact(t: Dictionary) -> void:
 	if t.kind == "site":
 		_build_session(t)
 		return
+	if t.kind == "pensite":
+		_rebuild_session({}, Game.pen_by_id(int(t.id)))
+		return
 	if t.kind == "shed":
 		open_shed()
 		return
@@ -2027,6 +2042,9 @@ func _do_interact(t: Dictionary) -> void:
 			if a.kind == "horse":
 				if Game.pet_animal(t.id):
 					herd_of(t.id).heart_pop(t.id)
+				if Game.pen_paused(Game.animal_pen(t.id)):
+					Game.toast.emit(Game.rebuild_first_text(Game.animal_pen(t.id)), "build")
+					return
 				ride_horse(t.id)
 				return
 			player.do_action(apos, "reach")
@@ -3174,6 +3192,9 @@ func _build_session(t: Dictionary) -> void:
 	var p := _piece_by_id(t.id)
 	if p.is_empty() or Game.piece_done(p):
 		return
+	if p.has("redo"):
+		_rebuild_session(p, {})
+		return
 	var info: Dictionary = Game.PIECES[p.kind]
 	var nm := str(info.name).to_lower()
 	# Drop off what you have; build as far as the materials brought so far go.
@@ -3218,12 +3239,72 @@ func _build_session(t: Dictionary) -> void:
 	if Game.piece_done(p):
 		Vfx.sparkle(self, c + Vector3(0, 0.8, 0), Color("ffe27a"), 28)
 		Sfx.play("chores_done", -2.0)
-		layout_changed() # the animals move in
-		var arrivals: String = {"coop": "Two hens have moved in.", "barn": "A cow has moved in.", "shed": "Click it to store crops, eggs, milk and hay."}.get(p.kind, "")
-		Game.toast.emit("The %s is finished! %s" % [nm, arrivals], {"coop": "chicken", "barn": "cow"}.get(p.kind, "shed"))
+		# build-9b: the pen's own animals move in, and you choose who comes with a coop or barn.
+		if Game.FIRST_CHOICE.has(p.kind) and not p.has("first"):
+			p["first"] = ""
+		var moved_in := Game.settle_loose(p)
+		layout_changed()
+		var arrivals: String = {"stable": "Buy horses at the animal ranch, then click one to ride it.", "shed": "Click it to store crops, eggs, milk and hay."}.get(p.kind, "")
+		if moved_in > 0:
+			arrivals = "%d animal%s moved in from the pen." % [moved_in, "" if moved_in == 1 else "s"]
+		Game.toast.emit("The %s is finished! %s" % [nm, arrivals], {"coop": "coop", "barn": "barn", "stable": "horse"}.get(p.kind, "shed"))
+		if Game.first_waiting(p):
+			open_first_animals(p)
 	else:
 		Game.toast.emit("Building the %s: %d of %d done" % [nm, p.built, info.sessions], "build")
 		save_game()
+
+
+## build-9b (Marlon): one session of putting a moved building (or a moved pen) back together:
+## an hour and 10 energy, no materials. It can be used again after the last one.
+func _rebuild_session(p: Dictionary, q: Dictionary) -> void:
+	var owner := p if not p.is_empty() else q
+	if owner.is_empty() or not owner.has("redo"):
+		return
+	var nm := str(Game.PIECES[p.kind].name).to_lower() if not p.is_empty() else "pen"
+	if Game.hour() >= 22.0:
+		Game.toast.emit("Too late to start building. It'll keep till morning", "moon")
+		return
+	if not Game.use_energy(Game.BUILD_ENERGY):
+		Game.toast.emit("Too tired to build. Time for bed?", "bed")
+		return
+	var c: Vector3 = world.piece_center(p) if not p.is_empty() else _interact_pos({"kind": "pensite", "id": q.id})
+	await _hammer_at(c, 3)
+	Game.advance_minutes(Game.BUILD_MINUTES)
+	owner.redo.n = int(owner.redo.n) + 1
+	var done: bool = int(owner.redo.n) >= int(owner.redo.of)
+	if done:
+		owner.erase("redo")
+	world.refresh_pieces()
+	if p.is_empty():
+		world.refresh_pen()
+	main_season_adopt()
+	if done:
+		Vfx.sparkle(self, c + Vector3(0, 0.8, 0), Color("ffe27a"), 28)
+		Sfx.play("chores_done", -2.0)
+		if not p.is_empty() and p.kind in Game.HOMES:
+			Game.settle_loose(p)
+		layout_changed()
+		Game.toast.emit("The %s is back up and ready to use" % nm, "build")
+	else:
+		Game.toast.emit("Rebuilding the %s: %d of %d done" % [nm, owner.redo.n, owner.redo.of], "build")
+		save_game()
+
+
+## build-9b: a new coop or barn asks who moves in first.
+func open_first_animals(p: Dictionary) -> void:
+	var panel := FirstAnimalsScript.new()
+	panel.piece = p
+	panel.closed.connect(close_panels)
+	panel.chosen.connect(func(kind: String):
+		close_panels()
+		if Game.choose_first(p, kind):
+			layout_changed()
+			Sfx.play("moo" if kind in ["cow", "sheep"] else "cluck", -4.0)
+			Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 20)
+			Game.toast.emit({"chicken": "Two hens have moved in!", "duck": "Two ducks have moved in!", "cow": "A cow has moved in!", "sheep": "A sheep has moved in!"}[kind], kind))
+	hud.open_modal(panel)
+	player.input_enabled = false
 
 
 func main_season_adopt() -> void:
@@ -3905,6 +3986,9 @@ func open_upgrade(target: Dictionary) -> void:
 func open_home(p: Dictionary) -> void:
 	if p.is_empty():
 		return
+	if Game.first_waiting(p):
+		open_first_animals(p)
+		return
 	var panel := HomePanelScript.new()
 	panel.piece = p
 	panel.closed.connect(close_panels)
@@ -3933,6 +4017,8 @@ func grow_home(p: Dictionary) -> void:
 	Game.advance_minutes(Game.BUILD_MINUTES)
 	p.erase("up_site")
 	p.level = int(p.get("level", 1)) + 1
+	if Game.settle_loose(p) > 0:
+		layout_changed()
 	Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 22)
 	Sfx.play("chores_done", -2.0)
 	Game.toast.emit("The %s has room for %d now. More at the animal ranch" % [str(Game.PIECES[p.kind].name).to_lower(), Game.piece_room(p)], "chicken" if p.kind == "coop" else "cow")
