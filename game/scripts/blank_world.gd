@@ -612,6 +612,10 @@ func refresh_ornaments() -> void:
 		n.position = Game.tile_world(t.x, t.y)
 		n.rotation.y = float(dec[key].get("rot", 0.0))
 		_ornaments.add_child(n)
+		if int(dec[key].get("apples", 0)) > 0: # build-9d: ripe apples to pick
+			var ab := WorldBubble.make("apple", "×%d" % int(dec[key].apples), "ready", "Apples to pick", true)
+			ab.position = Vector3(0, 1.75, 0)
+			n.add_child(ab)
 	_lamp_t = 0.0
 	queue_decor()
 
@@ -2129,7 +2133,8 @@ func _build_nav() -> void:
 				_solid_box(piece_center(p) + o, w[1] + Vector2(0.05, 0.05), p.rot)
 			continue
 		_solid_box(piece_center(p), {"coop": Vector2(0.65, 0.52), "shed": Vector2(0.8, 0.65), "silo": Vector2(0.66, 0.66),
-			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "granary": Vector2(1.2, 1.0), "tower": Vector2(0.72, 0.72), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)) + _PAD2, p.rot)
+			"preserves": Vector2(0.4, 0.3), "press": Vector2(0.36, 0.3), "mill": Vector2(0.78, 0.78), "granary": Vector2(1.2, 1.0), "churn": Vector2(0.3, 0.3), "oilpress": Vector2(0.4, 0.36), "hive": Vector2(0.32, 0.3),
+			"ciderpress": Vector2(0.38, 0.36), "loom": Vector2(0.42, 0.34), "smokehouse": Vector2(0.66, 0.66), "oven": Vector2(0.76, 0.72), "sawmill": Vector2(0.88, 0.62), "tower": Vector2(0.72, 0.72), "stable": Vector2(0.9, 0.75), "well": Vector2(0.4, 0.4)}.get(p.kind, Vector2(1.32, 1.22)) + _PAD2, p.rot)
 	for b in nav_blockers:
 		_solid_box(b[0], b[1] + _PAD2, b[2])
 	_ring_solids()
@@ -2497,6 +2502,7 @@ static func _piece_model(kind: String) -> Node3D:
 		"press": return FarmPieces.press()
 		"pond": return DuckPond.new()
 		"granary": return FarmPieces.granary()
+		"churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom": return FarmPieces.machine(kind)
 		"tower": return FarmPieces.water_tower()
 	return FarmPieces.barn()
 
@@ -2506,7 +2512,7 @@ static func _piece_model(kind: String) -> Node3D:
 func _add_machine_sign(n: Node3D, p: Dictionary) -> void:
 	var ready := Game.machine_ready(p)
 	var j: Dictionary = p.job
-	var out: String = Game.machine_output(p.kind, j["in"])
+	var out: String = Game.job_output(p)
 	var bb: WorldBubble
 	if ready:
 		bb = WorldBubble.make(out if ResourceLoader.exists("res://ui/icons/%s.png" % out) else "check", "×%d" % j.n, "ready",

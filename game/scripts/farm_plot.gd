@@ -256,6 +256,8 @@ func action_for(t: Vector2i, item: String) -> String:
 	var d: Dictionary = tiles[t]
 	if d.get("spr", 0) > 0:
 		return "pickup" if item == "sickle" else ""
+	if item == "spreader": # build-9d: once per crop, while it's growing
+		return "feed" if d.crop != "" and d.crop != "withered" and not is_ripe(t) and not d.get("fert", false) else ""
 	if item in Game.PLACEABLES:
 		return "place" if d.crop == "" and Game.count(item) > 0 and kind_at(t) != "big" else "" # (9c: big fields have pipes)
 	if is_ripe(t):
@@ -358,7 +360,14 @@ func use_item(t: Vector2i, item: String, free := false) -> String:
 	# build-8i: planting in a garden (or greenhouse bed) costs half an energy a seed.
 	if act == "plant" and not free and not big_hand and not Game.plant_energy(false):
 		return ""
+	if act == "feed" and not Game.use_fertilizer():
+		return ""
+	if act in ["harvest", "clear", "plant"]:
+		d.erase("fert")
 	match act:
+		"feed":
+			d["fert"] = true
+			d.age = int(d.age) + 1
 		"place":
 			Game.remove_item(item)
 			d.spr = 2 if item == "sprinkler_q" else 1
@@ -541,6 +550,28 @@ func morning_update(new_season: bool) -> Dictionary:
 
 
 # ---------- visuals ----------
+var _fert_mesh: Mesh
+
+
+static func _make_fert_mesh() -> Mesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var ball := SphereMesh.new()
+	ball.radius = 0.016
+	ball.height = 0.026
+	ball.radial_segments = 5
+	ball.rings = 2
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for k in 14:
+		st.append_from(ball, 0, Transform3D(Basis(), Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))))
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color("e9e2cc")
+	m.roughness = 0.9
+	st.set_material(m)
+	return st.commit()
+
+
 func _refresh(t: Vector2i) -> void:
 	_bubbles_dirty = true
 	var d: Dictionary = tiles[t]
@@ -560,6 +591,14 @@ func _refresh(t: Vector2i) -> void:
 	var soil := MeshInstance3D.new()
 	soil.mesh = _soil_mesh
 	soil.material_override = _mat_wet if d.watered else _mat_tilled
+	if d.get("fert", false): # build-9d: a few pale grains of fertilizer on the soil
+		if _fert_mesh == null:
+			_fert_mesh = _make_fert_mesh()
+		var fm := MeshInstance3D.new()
+		fm.mesh = _fert_mesh
+		fm.position.y = 0.03
+		fm.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(fm)
 	soil.position.y = 0.01
 	root.add_child(soil)
 	if d.crop == "":
@@ -940,6 +979,8 @@ func to_dict() -> Dictionary:
 		var d: Dictionary = tiles[t]
 		if d.tilled or d.get("spr", 0) > 0:
 			out["%d,%d" % [t.x, t.y]] = {"watered": d.watered, "crop": d.crop, "age": d.age, "tilled": d.tilled, "spr": d.get("spr", 0), "dry": d.get("dry", 0)}
+			if d.get("fert", false):
+				out["%d,%d" % [t.x, t.y]]["fert"] = true
 			if d.crop == "withered" and d.get("why", "") != "":
 				out["%d,%d" % [t.x, t.y]]["why"] = d.why
 				out["%d,%d" % [t.x, t.y]]["was"] = d.get("was", "")
@@ -979,6 +1020,10 @@ func from_dict(data: Dictionary) -> void:
 		d["dry"] = int(src.get("dry", 0))
 		d["why"] = str(src.get("why", ""))
 		d["was"] = str(src.get("was", ""))
+		if bool(src.get("fert", false)):
+			d["fert"] = true
+		else:
+			d.erase("fert")
 		if d.crop != "" and not Game.CROPS.has(d.crop):
 			d.crop = ""
 	for t in tiles:

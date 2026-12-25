@@ -20,7 +20,7 @@ func _ready() -> void:
 	body.add_child(l)
 	_rows = VBoxContainer.new()
 	_rows.add_theme_constant_override("separation", 6)
-	body.add_child(_rows)
+	body.add_child(UiKit.scroll_fit(_rows, 300))
 	var close := UiKit.button("Close", "tan", 24)
 	close.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	close.pressed.connect(func(): closed.emit())
@@ -42,7 +42,7 @@ func _refresh() -> void:
 		v.add_child(UiKit.label("%s  +%d energy" % [Game.item_name(id), m.energy], 21))
 		var need: Array[String] = []
 		for k in m.needs:
-			need.append("%d %s (%d)" % [m.needs[k], Game.item_name(k).to_lower(), Game.count(k)])
+			need.append("%d %s (%d)" % [m.needs[k], Game.item_name(k).to_lower() if k != "smoked" else "smoked fish", Game.have_for(k)])
 		v.add_child(UiKit.label(", ".join(need) + ("  ·  you have %d" % Game.count(id) if Game.count(id) > 0 else ""), 15, UiKit.MUTED, false))
 		v.custom_minimum_size.x = 480
 		row.add_child(v)

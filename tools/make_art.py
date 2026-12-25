@@ -1157,6 +1157,269 @@ def _granary():
     return c, 4.2
 
 
+# ---------------------------------------------------------------- build-9d: machines
+@builder("m_churn")
+def _m_churn():
+    """Butter churn: a barrel on a cradle with a crank, a milk can beside it."""
+    c = new_coll("m_churn")
+    P = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            P.append(rod(c, "leg", (sx * 0.27, sy * 0.24, 0.0), (sx * 0.25, 0, 0.56), 0.03, "WoodDark"))
+        P.append(box(c, "foot", (0.07, 0.6, 0.05), (sx * 0.27, 0, 0.03), "WoodDark", bevel=0.012))
+    P.append(cyl(c, "barrel", 0.24, 0.24, 0.42, (0, 0, 0.56), "Wood", verts=18, rot=(0, math.pi / 2, 0), bevel=0.02))
+    for x in (-0.15, 0.0, 0.15):
+        P.append(cyl(c, "hoop", 0.25, 0.25, 0.03, (x, 0, 0.56), "Metal", verts=18, rot=(0, math.pi / 2, 0)))
+    P.append(box(c, "lid", (0.16, 0.16, 0.05), (0, 0, 0.81), "WoodDark", bevel=0.015))
+    P.append(ball(c, "lidk", 0.03, (0, 0, 0.85), "Brass"))
+    P.append(rod(c, "axle", (0.2, 0, 0.56), (0.36, 0, 0.56), 0.02, "Metal"))
+    P.append(rod(c, "crank", (0.35, 0, 0.56), (0.35, -0.02, 0.74), 0.018, "Metal"))
+    P.append(rod(c, "grip", (0.35, -0.02, 0.74), (0.45, -0.02, 0.74), 0.024, "Red"))
+    x, y = -0.3, -0.34
+    P.append(cyl(c, "can", 0.1, 0.1, 0.22, (x, y, 0.11), "Chrome", verts=16, bevel=0.012))
+    P.append(cyl(c, "canr", 0.1, 0.055, 0.08, (x, y, 0.26), "Chrome", verts=16))
+    P.append(cyl(c, "cann", 0.065, 0.065, 0.06, (x, y, 0.32), "Chrome", verts=16, bevel=0.01))
+    P.append(box(c, "dish", (0.24, 0.17, 0.03), (0.2, -0.36, 0.05), "Trim", bevel=0.01))
+    P.append(box(c, "butter", (0.15, 0.09, 0.07), (0.2, -0.36, 0.1), "Hub", bevel=0.015))
+    finish(c, P, "Churn")
+    return c, 1.9
+
+
+@builder("m_oilpress")
+def _m_oilpress():
+    """Oil press: a screw press in a timber frame over a tub, a spout into a bottle, sunflowers."""
+    c = new_coll("m_oilpress")
+    P = [box(c, "base", (0.78, 0.56, 0.12), (0, 0, 0.06), "WoodDark", bevel=0.02)]
+    for sx in (-1, 1):
+        P.append(box(c, "post", (0.1, 0.12, 0.98), (sx * 0.32, 0, 0.58), "Wood", bevel=0.015))
+    P.append(box(c, "beam", (0.86, 0.16, 0.13), (0, 0, 1.06), "Wood", bevel=0.02))
+    P.append(cyl(c, "tub", 0.23, 0.21, 0.3, (0, 0, 0.3), "Wood", verts=18))
+    for z in (0.2, 0.4):
+        P.append(cyl(c, "hoop", 0.235, 0.235, 0.03, (0, 0, z), "Metal", verts=18))
+    P.append(cyl(c, "plate", 0.19, 0.19, 0.06, (0, 0, 0.5), "WoodDark", verts=18))
+    P.append(cyl(c, "screw", 0.045, 0.045, 0.72, (0, 0, 0.88), "Metal", verts=12))
+    for k in range(9):
+        P.append(cyl(c, "thread", 0.058, 0.058, 0.015, (0, 0, 0.6 + k * 0.045), "Metal", verts=12))
+    P.append(rod(c, "bar", (-0.3, 0.06, 1.24), (0.3, -0.06, 1.24), 0.024, "Wood"))
+    for s in (-1, 1):
+        P.append(ball(c, "barb", 0.042, (s * 0.31, -s * 0.062, 1.24), "Red"))
+    P.append(box(c, "spout", (0.07, 0.16, 0.035), (0, -0.28, 0.2), "Metal", rot=(0.35, 0, 0)))
+    P.append(cyl(c, "bot", 0.055, 0.055, 0.13, (0.0, -0.39, 0.07), "Hub", verts=12, bevel=0.012))
+    P.append(cyl(c, "botn", 0.022, 0.022, 0.06, (0.0, -0.39, 0.16), "Hub", verts=10))
+    P.append(cyl(c, "cork", 0.024, 0.024, 0.025, (0.0, -0.39, 0.2), "Wood", verts=10))
+    for (x, y, z, r) in ((0.3, -0.37, 0.1, 0.09), (0.18, -0.4, 0.07, 0.07)):
+        P.append(cyl(c, "sfp", r * 1.5, r * 1.5, 0.02, (x, y, z), "Hub", verts=12, rot=(0.9, 0.2, 0)))
+        P.append(cyl(c, "sfc", r * 0.8, r * 0.8, 0.045, (x, y - 0.005, z + 0.005), "WoodDark", verts=12, rot=(0.9, 0.2, 0)))
+    finish(c, P, "OilPress")
+    return c, 2.3
+
+
+@builder("m_hive")
+def _m_hive():
+    """Beehive: three painted boxes with a gabled lid on a stand, and a straw skep beside it."""
+    c = new_coll("m_hive")
+    P = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            P.append(box(c, "leg", (0.05, 0.05, 0.2), (0.05 + sx * 0.17, 0.06 + sy * 0.14, 0.1), "WoodDark"))
+    P.append(box(c, "stand", (0.46, 0.44, 0.04), (0.05, 0.04, 0.21), "WoodDark", bevel=0.01))
+    P.append(box(c, "land", (0.3, 0.1, 0.025), (0.05, -0.21, 0.22), "Wood", bevel=0.008))
+    for k, m in enumerate(("Trim", "Hub", "Trim")):
+        P.append(box(c, "bx", (0.4, 0.34, 0.165), (0.05, 0.06, 0.315 + k * 0.17), m, bevel=0.012))
+        P.append(box(c, "hnd", (0.12, 0.02, 0.03), (0.05, -0.115, 0.335 + k * 0.17), "WoodDark"))
+    P.append(box(c, "slot", (0.2, 0.02, 0.03), (0.05, -0.115, 0.25), "RoofDark"))
+    z = 0.745
+    for s in (-1, 1):
+        P.append(box(c, "roof", (0.5, 0.27, 0.035), (0.05, 0.06 + s * 0.105, z + 0.045), "Blue", rot=(-s * 0.42, 0, 0), bevel=0.01))
+    P.append(box(c, "roofi", (0.4, 0.3, 0.06), (0.05, 0.06, z - 0.005), "Trim"))
+    x, y = -0.3, -0.18
+    for k in range(7):
+        a = k / 7.0
+        r = 0.17 * math.cos(a * 1.45)
+        P.append(cyl(c, "skep", r + 0.006, r - 0.01, 0.042, (x, y, 0.03 + k * 0.036), "Burlap" if k % 2 else "Hub", verts=18, bevel=0.012))
+    P.append(cyl(c, "skd", 0.03, 0.03, 0.02, (x, y - 0.165, 0.05), "RoofDark", verts=10, rot=(math.pi / 2, 0, 0)))
+    for k, (bx, by, bz) in enumerate(((-0.12, -0.3, 0.5), (0.3, -0.26, 0.62), (0.12, -0.33, 0.33), (-0.32, -0.28, 0.42))):
+        P.append(ball(c, "bee", 0.024, (bx, by, bz), "Hub", sub=1, scale=(1.4, 1, 1)))
+        P.append(ball(c, "beeb", 0.0245, (bx + 0.008, by, bz), "RoofDark", sub=1, scale=(0.45, 1.05, 1.05)))
+        P.append(ball(c, "beew", 0.02, (bx, by, bz + 0.026), "Trim", sub=1, scale=(0.7, 1.6, 0.3)))
+    finish(c, P, "Hive")
+    return c, 1.8
+
+
+@builder("m_ciderpress")
+def _m_cider():
+    """Cider press: a slatted basket of apples under a screw, a tray, a bucket, a crate."""
+    c = new_coll("m_ciderpress")
+    P = []
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            P.append(box(c, "leg", (0.06, 0.06, 0.34), (sx * 0.26, sy * 0.2, 0.17), "WoodDark", bevel=0.01))
+        P.append(box(c, "up", (0.07, 0.08, 0.72), (sx * 0.28, 0, 0.7), "Wood", bevel=0.012))
+    P.append(box(c, "tray", (0.68, 0.52, 0.07), (0, 0, 0.36), "Wood", bevel=0.015))
+    P.append(box(c, "beam", (0.74, 0.12, 0.1), (0, 0, 1.08), "Wood", bevel=0.015))
+    for k in range(16):
+        a = 2 * math.pi * k / 16
+        P.append(box(c, "slat", (0.055, 0.02, 0.3), (math.cos(a) * 0.19, math.sin(a) * 0.19, 0.55), "Wood", rot=(0, 0, a + math.pi / 2)))
+    for z in (0.46, 0.64):
+        P.append(cyl(c, "hoop", 0.207, 0.207, 0.025, (0, 0, z), "Metal", verts=20))
+    P.append(cyl(c, "pulp", 0.175, 0.175, 0.24, (0, 0, 0.53), "Red", verts=16))
+    for k in range(7):
+        a = 2 * math.pi * k / 6
+        r = 0.11 if k < 6 else 0
+        P.append(ball(c, "apple", 0.062, (math.cos(a) * r, math.sin(a) * r, 0.68), "Red"))
+    P.append(cyl(c, "screw", 0.035, 0.035, 0.44, (0, 0, 1.0), "Metal", verts=12))
+    P.append(cyl(c, "plate", 0.15, 0.15, 0.04, (0, 0, 0.78), "WoodDark", verts=18))
+    P.append(rod(c, "bar", (-0.24, 0, 1.23), (0.24, 0, 1.23), 0.022, "Wood"))
+    P.append(box(c, "lip", (0.1, 0.12, 0.025), (0, -0.3, 0.33), "Wood", rot=(0.3, 0, 0)))
+    P.append(cyl(c, "bucket", 0.085, 0.11, 0.17, (0, -0.37, 0.085), "Metal", verts=16))
+    P.append(cyl(c, "juice", 0.1, 0.1, 0.01, (0, -0.37, 0.155), "Hub", verts=16))
+    P.append(box(c, "crate", (0.24, 0.2, 0.13), (0.34, -0.33, 0.065), "WoodDark", bevel=0.01))
+    for (dx, dy) in ((-0.06, -0.04), (0.05, -0.05), (0.0, 0.05), (0.07, 0.04), (-0.07, 0.05)):
+        P.append(ball(c, "ap", 0.05, (0.34 + dx, -0.33 + dy, 0.145), "Red"))
+    finish(c, P, "CiderPress")
+    return c, 2.3
+
+
+@builder("m_smokehouse")
+def _m_smokehouse():
+    """Smokehouse: a tall narrow timber hut on a stone base, vents, a stovepipe, fish on a line."""
+    c = new_coll("m_smokehouse")
+    W, D, H, pl = 1.05, 1.0, 1.25, 0.26
+    P = [box(c, "plinth", (W + 0.14, D + 0.14, pl), (0, 0.1, pl / 2), "Stone", bevel=0.04)]
+    P.append(box(c, "walls", (W, D, H), (0, 0.1, pl + H / 2), "WoodDark"))
+    for k in range(7):
+        P.append(box(c, "bd", (W + 0.03, D + 0.03, 0.03), (0, 0.1, pl + 0.1 + k * 0.175), "Wood"))
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            P.append(box(c, "cor", (0.09, 0.09, H), (sx * W / 2, 0.1 + sy * D / 2, pl + H / 2), "Wood", bevel=0.012))
+    P += gable_roof(c, W, D, pl + H, 0.42, overhang=0.16, gable=0.14, roof="RoofBrown", y0=0.1)
+    f = 0.1 - D / 2
+    P.append(box(c, "door", (0.46, 0.06, 0.9), (0, f - 0.03, pl + 0.48), "Wood", bevel=0.012))
+    for z in (0.24, 0.74):
+        P.append(box(c, "strap", (0.4, 0.03, 0.05), (-0.02, f - 0.07, pl + z), "Metal"))
+    P.append(ball(c, "knob", 0.028, (0.16, f - 0.08, pl + 0.5), "Brass"))
+    for k in range(3):
+        P.append(box(c, "vent", (0.3, 0.03, 0.03), (0, f - 0.02, pl + H - 0.04 + k * 0.055), "RoofDark"))
+    P.append(cyl(c, "pipe", 0.07, 0.07, 0.5, (0.26, 0.3, pl + H + 0.44), "Metal", verts=14))
+    P.append(cyl(c, "cap", 0.12, 0.02, 0.09, (0.26, 0.3, pl + H + 0.76), "Metal", verts=14))
+    empty(c, "ChimneyTop", (0.26, 0.3, pl + H + 0.84))
+    # a drying rail with fish along the right side
+    x = W / 2 + 0.22
+    for y in (-0.36, 0.5):
+        P.append(rod(c, "pole", (x, y, 0), (x, y, 0.92), 0.028, "Wood"))
+    P.append(rod(c, "rail", (x, -0.42, 0.9), (x, 0.56, 0.9), 0.02, "Wood"))
+    for k in range(4):
+        y = -0.22 + k * 0.2
+        P.append(rod(c, "str", (x, y, 0.9), (x, y, 0.78), 0.007, "Trim", verts=5))
+        P.append(ball(c, "fish", 0.075, (x, y, 0.66), "Pot" if k % 2 else "Metal", scale=(0.4, 0.75, 1.6)))
+        P.append(cyl(c, "tail", 0.055, 0.005, 0.08, (x, y, 0.52), "Pot" if k % 2 else "Metal", verts=4))
+    for k in range(5):  # split logs by the door
+        P.append(cyl(c, "log", 0.055, 0.055, 0.34, (-0.42 + (k % 3) * 0.115 + (k // 3) * 0.057, f - 0.24, 0.055 + (k // 3) * 0.1), "Bark", verts=9, rot=(math.pi / 2, 0, 0)))
+        P.append(cyl(c, "loge", 0.043, 0.043, 0.345, (-0.42 + (k % 3) * 0.115 + (k // 3) * 0.057, f - 0.24, 0.055 + (k // 3) * 0.1), "Wood", verts=9, rot=(math.pi / 2, 0, 0)))
+    finish(c, P, "Smokehouse")
+    return c, 3.2
+
+
+@builder("m_oven")
+def _m_oven():
+    """Bakery oven: a plastered dome on a brick base with a glowing arch, a chimney, a little
+    tiled roof on posts, and a table with bread."""
+    c = new_coll("m_oven")
+    P = [box(c, "base", (1.3, 1.15, 0.5), (0.05, 0.14, 0.25), "Brick", bevel=0.03)]
+    P.append(box(c, "slab", (1.4, 1.25, 0.08), (0.05, 0.14, 0.53), "Stone", bevel=0.02))
+    P.append(ball(c, "dome", 0.54, (0.05, 0.2, 0.56), "WallPlaster", sub=3, scale=(1.05, 0.95, 0.88)))
+    bm_y = -0.36
+    for k in range(9):                        # the brick arch round the mouth
+        a = math.pi * k / 8
+        P.append(box(c, "arch", (0.11, 0.16, 0.1), (0.05 + math.cos(a) * 0.25, bm_y, 0.6 + math.sin(a) * 0.25), "Brick", rot=(0, -a + math.pi / 2, 0), bevel=0.012))
+    P.append(cyl(c, "mouth", 0.21, 0.21, 0.1, (0.05, bm_y + 0.0, 0.6), "RoofDark", verts=20, rot=(math.pi / 2, 0, 0)))
+    P.append(cyl(c, "glow", 0.15, 0.15, 0.03, (0.05, bm_y - 0.045, 0.64), "Hub", verts=16, rot=(math.pi / 2, 0, 0)))
+    P.append(ball(c, "ember", 0.09, (0.05, bm_y - 0.03, 0.62), "Red", scale=(1.4, 0.6, 0.7)))
+    P.append(box(c, "sill", (0.6, 0.2, 0.06), (0.05, bm_y - 0.06, 0.55), "Stone", bevel=0.015))
+    P.append(box(c, "wood", (0.5, 0.04, 0.3), (0.05, -0.44, 0.24), "RoofDark"))
+    for k in range(6):
+        P.append(cyl(c, "log", 0.06, 0.06, 0.12, (-0.1 + (k % 3) * 0.14 + (k // 3) * 0.05, -0.46, 0.15 + (k // 3) * 0.12), "Wood", verts=9, rot=(math.pi / 2, 0, 0)))
+    P.append(box(c, "ch", (0.26, 0.26, 0.85), (0.05, 0.56, 1.1), "Brick", bevel=0.02))
+    P.append(box(c, "chc", (0.34, 0.34, 0.07), (0.05, 0.56, 1.54), "Stone", bevel=0.015))
+    empty(c, "ChimneyTop", (0.05, 0.56, 1.66))
+    # a bread table on the left with loaves, and a peel leaning on the oven
+    P.append(box(c, "tt", (0.3, 0.66, 0.05), (-0.78, -0.1, 0.44), "Wood", bevel=0.012))
+    for (tx, ty) in ((-0.89, -0.38), (-0.67, -0.38), (-0.89, 0.18), (-0.67, 0.18)):
+        P.append(box(c, "tl", (0.05, 0.05, 0.42), (tx, ty, 0.21), "WoodDark"))
+    for k in range(3):
+        P.append(ball(c, "loaf", 0.085, (-0.78, -0.32 + k * 0.2, 0.5), "Pot", scale=(1.35, 0.9, 0.75)))
+    P.append(cyl(c, "pie", 0.1, 0.085, 0.05, (-0.78, 0.16, 0.5), "Metal", verts=16))
+    P.append(ball(c, "piet", 0.092, (-0.78, 0.16, 0.52), "Burlap", scale=(1, 1, 0.4)))
+    P.append(rod(c, "peel", (0.72, -0.62, 0.02), (0.62, -0.4, 1.0), 0.018, "Wood"))
+    P.append(box(c, "peelb", (0.2, 0.02, 0.24), (0.735, -0.65, 0.12), "Wood", rot=(-0.22, 0.1, 0), bevel=0.008))
+    finish(c, P, "Oven")
+    return c, 3.0
+
+
+@builder("m_sawmill")
+def _m_sawmill():
+    """Sawmill: an open shed over a bench with a round blade, a log on it, stacked planks."""
+    c = new_coll("m_sawmill")
+    P = []
+    for x in (-0.82, 0.82):
+        for y, h in ((-0.56, 1.35), (0.62, 1.1)):
+            P.append(box(c, "post", (0.09, 0.09, h), (x, y, h / 2), "Wood", bevel=0.012))
+    P.append(box(c, "roof", (1.98, 1.52, 0.07), (0, 0.03, 1.28), "RoofBrown", rot=(-0.21, 0, 0), bevel=0.02))
+    P.append(box(c, "roofu", (1.9, 1.44, 0.04), (0, 0.03, 1.225), "WoodDark", rot=(-0.21, 0, 0)))
+    P.append(box(c, "beam", (1.76, 0.08, 0.1), (0, -0.56, 1.3), "Wood", bevel=0.01))
+    P.append(box(c, "back", (1.64, 0.04, 0.5), (0, 0.62, 0.72), "WoodDark"))
+    P.append(box(c, "bench", (1.3, 0.5, 0.08), (0.05, -0.05, 0.46), "Wood", bevel=0.015))
+    for x in (-0.5, 0.6):
+        for y in (-0.24, 0.14):
+            P.append(box(c, "bl", (0.07, 0.07, 0.42), (x, y, 0.21), "WoodDark"))
+    P.append(cyl(c, "blade", 0.27, 0.27, 0.02, (0.15, -0.12, 0.56), "Chrome", verts=28, rot=(math.pi / 2, 0, 0)))
+    for k in range(20):
+        a = 2 * math.pi * k / 20
+        P.append(box(c, "tooth", (0.045, 0.022, 0.045), (0.15 + math.cos(a) * 0.27, -0.12, 0.56 + math.sin(a) * 0.27), "Chrome", rot=(0, -a + 0.6, 0)))
+    P.append(cyl(c, "hub", 0.05, 0.05, 0.05, (0.15, -0.12, 0.56), "Red", verts=14, rot=(math.pi / 2, 0, 0)))
+    P.append(cyl(c, "log", 0.115, 0.115, 0.62, (-0.42, -0.12, 0.61), "Bark", verts=14, rot=(0, math.pi / 2, 0)))
+    P.append(cyl(c, "loge", 0.095, 0.095, 0.63, (-0.42, -0.12, 0.61), "Wood", verts=14, rot=(0, math.pi / 2, 0)))
+    for r in range(3):
+        for k in range(3 - (r == 2)):
+            P.append(box(c, "plank", (0.95, 0.12, 0.05), (0.2, -0.78 + k * 0.135, 0.03 + r * 0.055), "Wood", rot=(0, 0, 0.02 * (r - 1)), bevel=0.006))
+    P.append(ball(c, "dust", 0.17, (0.2, -0.2, 0.0), "Hub", scale=(1.5, 1.1, 0.45)))
+    for k, (x, y, z) in enumerate(((-0.72, 0.34, 0.11), (-0.48, 0.34, 0.11), (-0.6, 0.34, 0.31))):
+        P.append(cyl(c, "lg", 0.115, 0.115, 0.55, (x, y, z), "Bark", verts=12, rot=(math.pi / 2, 0, 0)))
+        P.append(cyl(c, "lge", 0.095, 0.095, 0.56, (x, y, z), "Wood", verts=12, rot=(math.pi / 2, 0, 0)))
+    finish(c, P, "Sawmill")
+    return c, 3.2
+
+
+@builder("m_loom")
+def _m_loom():
+    """Loom: an upright timber frame with a striped cloth on it, a stool and balls of wool."""
+    c = new_coll("m_loom")
+    P = []
+    for sx in (-1, 1):
+        P.append(box(c, "up", (0.07, 0.08, 1.0), (sx * 0.36, 0.1, 0.5), "Wood", bevel=0.012))
+        P.append(box(c, "foot", (0.08, 0.56, 0.06), (sx * 0.36, 0.0, 0.03), "WoodDark", bevel=0.012))
+        P.append(rod(c, "brace", (sx * 0.36, -0.22, 0.05), (sx * 0.36, 0.08, 0.5), 0.025, "WoodDark"))
+    for z in (0.98, 0.3):
+        P.append(cyl(c, "roll", 0.05, 0.05, 0.84, (0, 0.1, z), "WoodDark", verts=14, rot=(0, math.pi / 2, 0)))
+        for sx in (-1, 1):
+            P.append(ball(c, "rk", 0.055, (sx * 0.43, 0.1, z), "Brass"))
+    cols = ["Trim", "Blue", "Trim", "Red", "Trim", "Hub", "Trim", "Blue"]
+    for k, m in enumerate(cols):
+        P.append(box(c, "cloth", (0.56, 0.025, 0.05), (0, 0.06, 0.35 + k * 0.05), m))
+    for k in range(12):
+        P.append(rod(c, "warp", (-0.26 + k * 0.047, 0.06, 0.74), (-0.26 + k * 0.047, 0.06, 0.97), 0.006, "Trim", verts=4))
+    P.append(box(c, "beater", (0.7, 0.07, 0.05), (0, 0.04, 0.77), "Wood", bevel=0.01))
+    P.append(cyl(c, "stool", 0.13, 0.13, 0.045, (0.02, -0.3, 0.25), "Wood", verts=16, bevel=0.01))
+    for k in range(3):
+        a = k * 2.094 + 0.5
+        P.append(rod(c, "sl", (0.02 + math.cos(a) * 0.13, -0.3 + math.sin(a) * 0.13, 0), (0.02 + math.cos(a) * 0.07, -0.3 + math.sin(a) * 0.07, 0.24), 0.02, "WoodDark"))
+    P.append(cyl(c, "bask", 0.13, 0.15, 0.13, (-0.33, -0.34, 0.065), "Burlap", verts=16))
+    for (dx, dy, m) in ((-0.05, 0.02, "Trim"), (0.06, -0.03, "Blue"), (0.01, 0.07, "Red")):
+        P.append(ball(c, "yarn", 0.07, (-0.33 + dx, -0.34 + dy, 0.15), m))
+    finish(c, P, "Loom")
+    return c, 2.0
+
+
 def export(coll, name):
     os.makedirs(OUT, exist_ok=True)
     for o in bpy.context.view_layer.objects:

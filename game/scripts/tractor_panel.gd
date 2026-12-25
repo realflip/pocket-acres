@@ -72,6 +72,8 @@ func _refresh() -> void:
 		lines += "Hitched: %s. %s." % [Game.ATTACHMENTS[att].name, Game.ATTACHMENTS[att].desc]
 		if att == "seeder":
 			lines += " It plants the seeds you have selected on the hotbar (or the first ones you have)."
+	if att == "spreader":
+		lines += "\nFertilizer for %d more tiles." % Game.fertilizer_left()
 	if Game.hopper_used() > 0:
 		lines += "\nHopper: %d / %d." % [Game.hopper_used(), Game.HOPPER_CAP]
 	lines += "\nDrive with WASD or click where to go; each tile it works burns 1 fuel. Press E (or the ride button) to hop off."

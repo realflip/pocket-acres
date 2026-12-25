@@ -34,6 +34,14 @@ var TOOLS: Array = [
 	["preserves", "preserves", "Preserves jar", "Preserves jar (%d coins, paid when you place it): %s" % [Game.PIECES.preserves.price, Game.PIECES.preserves.rule]],
 	["mill", "mill", "Mill", "Mill (%d coins, paid when you place it): %s" % [Game.PIECES.mill.price, Game.PIECES.mill.rule]],
 	["press", "press", "Cheese press", "Cheese press (%d coins, paid when you place it): %s" % [Game.PIECES.press.price, Game.PIECES.press.rule]],
+	["oven", "oven", "Bakery oven", "Bakery oven (%d coins, paid when you place it): %s" % [Game.PIECES.oven.price, Game.PIECES.oven.rule]],
+	["churn", "churn", "Butter churn", "Butter churn (%d coins, paid when you place it): %s" % [Game.PIECES.churn.price, Game.PIECES.churn.rule]],
+	["oilpress", "oilpress", "Oil press", "Oil press (%d coins, paid when you place it): %s" % [Game.PIECES.oilpress.price, Game.PIECES.oilpress.rule]],
+	["hive", "hive", "Beehive", "Beehive (%d coins, paid when you place it): %s" % [Game.PIECES.hive.price, Game.PIECES.hive.rule]],
+	["ciderpress", "ciderpress", "Cider press", "Cider press (%d coins, paid when you place it): %s" % [Game.PIECES.ciderpress.price, Game.PIECES.ciderpress.rule]],
+	["smokehouse", "smokehouse", "Smokehouse", "Smokehouse (%d coins, paid when you place it): %s" % [Game.PIECES.smokehouse.price, Game.PIECES.smokehouse.rule]],
+	["sawmill", "sawmill", "Sawmill", "Sawmill (%d coins, paid when you place it): %s" % [Game.PIECES.sawmill.price, Game.PIECES.sawmill.rule]],
+	["loom", "loom", "Loom", "Loom (%d coins, paid when you place it): %s" % [Game.PIECES.loom.price, Game.PIECES.loom.rule]],
 	["barn", "barn", "Barn", "Barn blueprint (needs a pen): against the pen's fence or inside it, door opening into the pen, then build it yourself (%s, %d sessions). Then choose who moves in: a cow or a sheep. R or Rotate turns it." % [Game.cost_text(Game.PIECES.barn.cost), Game.PIECES.barn.sessions]],
 	["deco_flowers", "flowers", "Flowers", "Flower bed: %d coins a tile. Click or drag to plant; Bulldoze takes it up (half back)." % Game.DECOR.flowers.price],
 	["deco_hedge", "hedge", "Hedge", "A little clipped hedge: %d coins a tile. Click or drag." % Game.DECOR.hedge.price],
@@ -42,7 +50,7 @@ var TOOLS: Array = [
 	["deco_scarecrow", "scarecrow", "Scarecrow", "A friendly scarecrow: %d coins." % Game.DECOR.scarecrow.price],
 	["deco_birdbath", "birdbath", "Birdbath", "A stone birdbath: %d coins." % Game.DECOR.birdbath.price],
 	["deco_sapling", "sapling", "Tree", "An ornamental cherry tree: %d coins." % Game.DECOR.sapling.price],
-	["deco_apple", "apple", "Apple tree", "An apple tree for an orchard row: %d coins." % Game.DECOR.apple.price],
+	["deco_apple", "apple", "Apple tree", "An apple tree: %d coins. Apples to pick (click it) in late summer and autumn; the cider press and the bakery oven use them." % Game.DECOR.apple.price],
 	["deco_windpump", "windpump", "Windpump", "A tall farm windpump, its wheel turning in the breeze: %d coins." % Game.DECOR.windpump.price],
 	["deco_watertower", "watertower", "Toy tower", "A little water tower, just for looks: %d coins. (The one that waters big fields is in Buildings.)" % Game.DECOR.watertower.price],
 	["deco_pethouse", "pethouse", "Pet house", "A little house for your pet, with its name over the door: %d coins, one per farm. It naps there at night and when it rains." % Game.DECOR.pethouse.price],
@@ -59,7 +67,7 @@ const GROUPS := [
 	["field", "Field", "field", ["field", "bigfield", "fieldfence", "pipe"]],
 	["pen", "Pen", "pen", ["pen", "penshape", "pengate", "pentrough", "penfeeder"]],
 	["buildings", "Buildings", "barn", ["coop", "barn", "shed", "silo", "granary", "greenhouse", "stable", "well", "tower"]],
-	["machines", "Machines", "mill", ["preserves", "mill", "press"]],
+	["machines", "Machines", "mill", ["preserves", "mill", "press", "churn", "oilpress", "oven", "hive", "ciderpress", "smokehouse", "sawmill", "loom"]],
 	["decor", "Decor", "flowers", ["deco_flowers", "deco_hedge", "deco_bench", "deco_lamp", "deco_scarecrow", "deco_birdbath", "deco_sapling", "deco_apple", "deco_windpump", "deco_watertower", "deco_pethouse", "pond", "paint", "erase"]],
 	["stop", "Truck stop", "truck_stop", ["stop"]],
 	["land", "Land", "land", ["land"]],
@@ -89,7 +97,7 @@ var _side_turn := 0 # R presses for the trough / feeder
 var _shape_pen := -1 # the pen being reshaped by this drag, and whether it's adding tiles
 var _shape_add := true
 var _marks: Node3D # green strips where the gate can go
-const PIECE_MAX := {"coop": 4, "barn": 3, "shed": 1, "silo": 1, "greenhouse": 1, "stable": 2, "preserves": 4, "mill": 1, "pond": 2, "press": 2, "well": 4, "granary": 1, "tower": 1}
+const PIECE_MAX := {"coop": 4, "barn": 3, "shed": 1, "silo": 1, "greenhouse": 1, "stable": 2, "preserves": 4, "mill": 1, "pond": 2, "press": 2, "well": 4, "granary": 1, "tower": 1, "churn": 2, "oilpress": 2, "hive": 6, "ciderpress": 2, "smokehouse": 2, "oven": 2, "sawmill": 1, "loom": 2}
 
 var _layer: CanvasLayer
 var _title: Label
@@ -603,7 +611,7 @@ func _refresh_ui() -> void:
 		_goals.visible = false
 	_done_btn.disabled = not _can_finish()
 	_refresh_res()
-	_ok_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"] and _pending != Vector2i(-1, -1)
+	_ok_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"] and _pending != Vector2i(-1, -1)
 	_cancel_btn.visible = _ok_btn.visible
 	_ok_btn.text = "Place"
 	_ok_btn.disabled = false
@@ -625,7 +633,7 @@ func _refresh_ui() -> void:
 			_land_buy_btn.text = "Buy"
 		_land_buy_btn.disabled = Game.coins < pc.price
 		_place_land_pop()
-	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"] or tool.begins_with("deco_") or tool == "path" or FIXTURES.has(tool) \
+	_rotate_btn.visible = tool in ["house", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"] or tool.begins_with("deco_") or tool == "path" or FIXTURES.has(tool) \
 		or (tool == "pen" and not Game.pens().is_empty())
 	_update_field_handles()
 
@@ -742,7 +750,7 @@ func _update_hover() -> void:
 		_cursor_mat.albedo_color = Color(0.5, 0.95, 0.5, 0.45) if ok else Color(1.0, 0.4, 0.35, 0.45)
 	if tool == "house" and _pending == Vector2i(-1, -1):
 		_show_house_ghost(t)
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"] and _pending == Vector2i(-1, -1):
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"] and _pending == Vector2i(-1, -1):
 		_show_piece_ghost(t)
 	if tool.begins_with("deco_") or tool == "paint":
 		_show_decor_ghost(t)
@@ -836,7 +844,7 @@ func _press(t: Vector2i) -> void:
 				else:
 					_zone_idx = -1 # draw a new one
 			_update_field_handles()
-		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower":
+		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom":
 			if not Game.on_land(t):
 				return
 			if _moving_id < 0:
@@ -880,7 +888,7 @@ func _drag_to(t: Vector2i) -> void:
 		"move":
 			if _move_mode != "":
 				_show_field_preview(_field_rect_for_drag(t))
-		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower":
+		"coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom":
 			if main.touch.enabled and Game.on_land(t):
 				_pending = t
 				_show_piece_ghost(t)
@@ -1271,7 +1279,7 @@ func rotate_house() -> void:
 		_update_hover()
 		Sfx.play("select", -6.0)
 		return
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"]:
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"]:
 		piece_rot = wrapf(piece_rot + PI / 2.0, -PI, PI)
 		_show_piece_ghost(_pending if _pending != Vector2i(-1, -1) else _hover)
 		Sfx.play("select", -6.0)
@@ -1400,7 +1408,7 @@ func _confirm_pending() -> void:
 	if tool == "well" and _start_well_mode():
 		_place_start_well(_pending)
 		return
-	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"]:
+	if tool in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"]:
 		var why := _piece_problem(tool, _piece_origin(tool, _pending), piece_rot)
 		if why != "":
 			_say(why)
@@ -1485,7 +1493,7 @@ func _tile_action_ok(t: Vector2i) -> bool:
 		"road", "path":
 			return what in ["", "road", "path"] or (what == "stop" and tool == "road") or _clearable(what)
 		"erase":
-			return what in ["road", "path", "decor", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"] or _clearable(what)
+			return what in ["road", "path", "decor", "coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"] or _clearable(what)
 		"stop":
 			return what == "road" and world.road_route(t).size() > 0
 		"clear":
@@ -1571,7 +1579,7 @@ func _paint(t: Vector2i) -> void:
 			main.layout_changed()
 			_refresh_ui()
 			return
-		if what in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower"]:
+		if what in ["coop", "barn", "shed", "silo", "greenhouse", "stable", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"]:
 			_take_down(world.piece_at(t))
 			return
 		if roads.has(key):
@@ -2284,7 +2292,7 @@ func _piece_fits(p: Dictionary, pen: Dictionary, pieces: Array, ignore := {}) ->
 	var stuck := _stuck_prop(world.piece_tiles(p))
 	if stuck != "":
 		return stuck
-	if p.kind in ["shed", "silo", "greenhouse", "preserves", "mill", "press", "well", "pond", "granary", "tower"]:
+	if p.kind in ["shed", "silo", "greenhouse", "preserves", "mill", "press", "well", "pond", "granary", "tower", "churn", "oilpress", "hive", "ciderpress", "smokehouse", "oven", "sawmill", "loom"]:
 		var socc: Dictionary = world.occupancy("piece:%d" % int(p.get("id", -1)), false)
 		for t in world.piece_tiles(p):
 			if not Game.owned(t):

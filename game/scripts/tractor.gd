@@ -33,6 +33,7 @@ func refresh() -> void:
 		"seeder": _seeder(_hitch)
 		"harvester": _harvester(_hitch)
 		"plow": _plow(_hitch)
+		"spreader": _spreader(_hitch)
 
 
 func hit(p: Vector3) -> bool:
@@ -72,6 +73,22 @@ static func _build(root: Node3D) -> void:
 		f.rotation.x = PI / 2.0
 		var fh := FarmPieces._cyl(root, 0.07, 0.07, 0.12, Vector3(0.5, 0.17, sz * 0.27), hub)
 		fh.rotation.x = PI / 2.0
+
+
+## build-9d: fertilizer spreader: a yellow funnel over a spinning disc, on two wheels.
+static func _spreader(root: Node3D) -> void:
+	var yellow := FarmPieces.mat("e8b83a", 0.5)
+	var steel := FarmPieces.mat("8a8f96", 0.4)
+	var dark := FarmPieces.mat("33302d", 0.8)
+	FarmPieces._box(root, Vector3(0.36, 0.06, 0.06), Vector3(0.14, 0.32, 0), steel)
+	FarmPieces._box(root, Vector3(0.44, 0.06, 0.62), Vector3(-0.22, 0.3, 0), steel)
+	FarmPieces._cyl(root, 0.36, 0.13, 0.42, Vector3(-0.22, 0.58, 0), yellow)
+	FarmPieces._cyl(root, 0.38, 0.38, 0.04, Vector3(-0.22, 0.79, 0), FarmPieces.mat("c98f22", 0.5))
+	FarmPieces._cyl(root, 0.32, 0.32, 0.03, Vector3(-0.22, 0.8, 0), FarmPieces.mat("efe8d2", 0.95))
+	FarmPieces._cyl(root, 0.2, 0.2, 0.025, Vector3(-0.34, 0.2, 0), steel)
+	for sz in [-1, 1]:
+		FarmPieces._cyl(root, 0.17, 0.17, 0.09, Vector3(-0.2, 0.17, sz * 0.38), dark).rotation.x = PI / 2.0
+		FarmPieces._cyl(root, 0.07, 0.07, 0.1, Vector3(-0.2, 0.17, sz * 0.38), yellow).rotation.x = PI / 2.0
 
 
 ## build-9c: plow: a blue beam with four curved shares and a little land wheel.

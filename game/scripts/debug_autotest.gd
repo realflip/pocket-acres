@@ -1206,6 +1206,7 @@ func _run_build() -> void:
 	await _test_9a()
 	await _test_9b()
 	await _test_9c()
+	await _test_9d()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3860,6 +3861,136 @@ func _test_9b() -> void:
 	await _stage_out(keep)
 
 
+## build-9d: the production chains, apples and honey, the third level of animal buildings, the spreader.
+func _test_9d() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	var kinds := ["churn", "oilpress", "hive", "ciderpress", "loom", "smokehouse", "oven", "sawmill"]
+	var ps: Array = []
+	var x := 3
+	for i in 5:
+		ps.append(_new_piece(920 + i, kinds[i], 4 + i * 2, 10))
+	for i in 3:
+		ps.append(_new_piece(925 + i, kinds[5 + i], 4 + i * 3, 13))
+	ps.append(_new_piece(930, "barn", 16, 10))
+	var deco := {}
+	for t in [Vector2i(7, 8), Vector2i(8, 8), Vector2i(9, 8), Vector2i(10, 8), Vector2i(6, 8), Vector2i(5, 8), Vector2i(7, 7), Vector2i(8, 7)]:
+		deco["%d,%d" % [t.x, t.y]] = {"kind": "flowers", "rot": 0.0}
+	deco["14,8"] = {"kind": "apple", "rot": 0.0}
+	var day0 := Game.day
+	var keep: Dictionary = await _stage_in({"pieces": ps, "decor": deco, "fields": [{"x": 3, "z": 16, "w": 6, "h": 5, "kind": "big"}], "pens": [{"id": 9, "x": 19, "z": 9, "w": 4, "h": 5}]})
+	main.world.refresh_ornaments()
+	Game.add_coins(9000)
+	var by := {}
+	for p in Game.layout.pieces:
+		by[p.kind] = p
+	# 1. Every recipe: put in exactly what 2 take, make them, collect the next morning.
+	var made := []
+	for k in Game.MACHINES:
+		if not Game.MACHINES[k].has("recipes"):
+			continue
+		for r in Game.MACHINES[k].recipes:
+			Game.inventory = {}
+			for id in r.needs:
+				Game.add_item(id, int(r.needs[id]) * 2)
+			var n := Game.recipe_load(by[k], r)
+			var left := Game._sum(Game.inventory)
+			var early := Game.machine_ready(by[k])
+			Game.day += 1
+			var got := Game.machine_collect(by[k])
+			made.append("%s:%d%s%s" % [r.out, got, "" if left == 0 else " LEFT %d" % left, " EARLY" if early else ""])
+			if Game.count(r.out) != 2 or n != 2 or not ResourceLoader.exists("res://ui/icons/%s.png" % r.out):
+				made.append("WRONG(%s: loaded %d, have %d)" % [r.out, n, Game.count(r.out)])
+	_log("9d recipes: %s" % [made])
+	for k in by:
+		by[k].job = {}
+	# 2. Honey and apples.
+	while Game.season() != "autumn":
+		Game.day += 1
+	Game.inventory = {}
+	_log("9d hive: %d flower tiles, %d a day; apple season %s" % [Game.hive_flowers(by.hive, main.plot), Game.hive_rate(by.hive, main.plot), Game.apple_season()])
+	var m := [Game.bees_and_apples(main.plot), Game.bees_and_apples(main.plot), Game.bees_and_apples(main.plot), Game.bees_and_apples(main.plot)]
+	main.world.refresh_ornaments()
+	main.world.refresh_pieces()
+	_log("9d four mornings: %s, tree has %d" % [m, int(Game.layout.decor["14,8"].apples)])
+	var th: Dictionary = main._thing_at(Game.tile_world(14, 8))
+	_log("9d tree: %s '%s'" % [th, main._thing_prompt(th)])
+	_focus(Game.tile_world(8, 11), 6.5)
+	await _frames(30)
+	await _shot("9d_machines")
+	main._do_interact(th)
+	main._do_interact({"kind": "machine", "id": by.hive.id})
+	_log("9d picked: apples %d honey %d, hive prompt '%s'" % [Game.count("apple"), Game.count("honey"), main._thing_prompt({"kind": "machine", "id": by.hive.id})])
+	_focus(Game.tile_world(6, 14), 4.2)
+	await _frames(20)
+	await _shot("9d_machines_close")
+	_focus(Game.tile_world(7, 10), 3.6)
+	await _frames(20)
+	await _shot("9d_machines_small")
+	# 3. The oven's window.
+	Game.inventory = {"flour": 3, "egg": 2, "butter": 1, "honey": 1, "apple": 6, "milk": 1}
+	main.use_machine(by.oven)
+	await _frames(20)
+	await _shot("9d_oven_panel")
+	_log("9d oven offers: %s" % [main.hud.modal.buttons.keys().filter(func(q): return not main.hud.modal.buttons[q].disabled)])
+	main.hud.modal.buttons["make:cake:flour"].pressed.emit()
+	await _frames(5)
+	_log("9d baking %s, left over %s, sign '%s'" % [by.oven.job, Game.inventory, main._thing_prompt({"kind": "machine", "id": by.oven.id})])
+	# 4. Meals with the new goods.
+	var had := [Game.kitchen]
+	Game.kitchen = true
+	Game.inventory = {"oil": 1, "potato": 3, "smoked_pike": 1, "smoked_perch": 1, "butter": 1, "flour": 1, "cheese": 1, "tomato": 2}
+	_log("9d cook: potatoes %s pizza %s fish %s, left %s" % [Game.cook("fried_potatoes"), Game.cook("pizza"), Game.cook("fish_dinner"), Game.inventory])
+	Game.kitchen = had[0]
+	# 5. The barn's third level takes planks and cloth, from the shed too.
+	by.barn.level = 2
+	var cost: Dictionary = Game.ROOM_UPGRADES.barn[1]
+	Game.inventory = {"planks": 60, "stone": 50, "cloth": 2}
+	for id in cost:
+		Game.upgrade_drop(by.barn, cost, id, int(cost[id]))
+	Game.energy = 100
+	await main.grow_home(by.barn)
+	_log("9d barn: level %d room %d, planks left %d" % [by.barn.level, Game.piece_room(by.barn), Game.count("planks")])
+	main.open_home(by.barn)
+	await _frames(10)
+	main.close_panels()
+	# 6. The spreader: once per crop, a day sooner.
+	Game.tractor = {"x": 0.0, "z": 0.0, "rot": 0.0, "fuel": 100, "att": "spreader", "atts": ["spreader"], "hopper": {}, "spread": 0}
+	Game.inventory = {"fertilizer": 3}
+	for t in main.plot.tiles:
+		main.plot.tiles[t].tilled = true
+		main.plot.tiles[t].crop = "corn"
+		main.plot.tiles[t].age = 1
+		main.plot._refresh(t)
+	main.refresh_tractor()
+	main.hop_on()
+	await _frames(5)
+	main.player.model.rotation.y = PI / 2.0
+	for pass_n in 2:
+		for k in 24:
+			main.player.global_position = Game.tile_world(3, 18) + Vector3(0.6 + k * 0.22, 0.05, 0)
+			main._tractor_work()
+	_focus(main.player.global_position, 4.5)
+	await _frames(15)
+	await _shot("9d_spreader")
+	var fed: Array = main.plot.tiles.keys().filter(func(t): return main.plot.tiles[t].get("fert", false))
+	_log("9d spreader: fed %d (ages %s), bags left %d + %d tiles" % [fed.size(), fed.slice(0, 3).map(func(t): return main.plot.tiles[t].age), Game.count("fertilizer"), Game.tractor.spread])
+	var dd: Dictionary = main.plot.to_dict()
+	main.plot.from_dict(dd)
+	_log("9d saved: still fed %d; save %s" % [main.plot.tiles.keys().filter(func(t): return main.plot.tiles[t].get("fert", false)).size(), _round_trip()])
+	main.hop_off()
+	var b = main.build
+	b.enter()
+	b.select_tool("oven")
+	await _frames(10)
+	await _shot("9d_build_machines")
+	b.exit()
+	Game.day = day0
+	await _stage_out(keep)
+	main.world.refresh_ornaments()
+	main.refresh_tractor()
+
+
 func _new_piece(id: int, kind: String, x: int, z: int, rot := 0.0) -> Dictionary:
 	return {"id": id, "kind": kind, "x": x, "z": z, "rot": rot, "built": int(Game.PIECES[kind].sessions), "stocked": true, "repair": false, "level": 1, "extra": 0, "incoming": 0, "job": {}, "others": {}, "inc_others": {}, "paint": 0, "delivered": {}}
 
@@ -5270,7 +5401,7 @@ func _test_inbox_8f(_b) -> void:
 			break
 		home = {}
 	if not home.is_empty():
-		var cost: Dictionary = Game.ROOM_UPGRADES[home.kind]
+		var cost: Dictionary = Game.ROOM_UPGRADES[home.kind][int(home.get("level", 1)) - 1]
 		var kept := {}
 		for id in cost:
 			kept[id] = Game.material_count(id)

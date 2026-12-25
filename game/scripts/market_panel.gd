@@ -314,6 +314,8 @@ func _refresh() -> void:
 		shop.append("*tractor")
 	if Game.has_tractor():
 		shop.append("fuel")
+		if "spreader" in Game.tractor.atts:
+			shop.append("fertilizer")
 		for a in Game.ATTACHMENTS:
 			if not a in Game.tractor.atts:
 				shop.append("*att:" + a)

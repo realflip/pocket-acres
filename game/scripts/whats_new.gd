@@ -4,6 +4,14 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9d beta": [
+		"Eight new machines (Build → Machines): butter churn, oil press, bakery oven, beehive, cider press, smokehouse, sawmill and loom. Fill one today, collect tomorrow.",
+		"Bake bread, pastries, apple pies, honey cakes and layer cakes. Smoke your fish. Press oil and cider.",
+		"Apple trees bear apples in late summer and autumn: click a tree to pick them. Beehives make honey when there are flowers close by.",
+		"The coop, barn and stable grow once more (12, 6 and 4 animals). They take planks from the sawmill, and the barn some cloth.",
+		"Three new meals: fried potatoes, pizza and a fish dinner (+130 energy).",
+		"Fertilizer spreader for the tractor: each growing crop it feeds ripens a day sooner.",
+	],
 	"v0.9c beta": [
 		"Water for big fields: build a water tower (Buildings), then lay underground pipes from it to your fields (Field → Pipe). It waters whole big fields every morning: 2 at first, 4 and 8 with upgrades.",
 		"Sprinklers are for gardens and the greenhouse now. Any you had in big fields are back in your bag.",

@@ -348,7 +348,7 @@ func open_debug_tools() -> void:
 		["Materials", [["+50 of each", func(): _dbg_items(Game.MATERIALS, 50)], ["+200 of each", func(): _dbg_items(Game.MATERIALS, 200)]]],
 		["Seeds", [["+20 of every seed", func(): _dbg_items(Game.SEEDS, 20)]]],
 		["Produce", [["+10 crops (basket)", func(): _dbg_items(Game.CROP_ITEMS, 10)], ["+10 crops (truck)", func(): _dbg_truck(Game.CROP_ITEMS, 10)],
-			["+5 eggs, milk, flour, cheese", func(): _dbg_items(["egg", "milk", "flour", "cheese"].filter(func(i): return Game.ITEMS.has(i)), 5)],
+			["+5 eggs, milk, flour, cheese", func(): _dbg_items(["egg", "milk", "flour", "cheese", "butter", "oil", "honey", "apple"].filter(func(i): return Game.ITEMS.has(i)), 5)],
 			["+3 of each fish", func(): _dbg_items(Game.FISH.keys(), 3)]]],
 		["Energy / time", [["Full energy", func():
 			Game.energy = Game.max_energy()
@@ -409,7 +409,7 @@ func open_debug_tools() -> void:
 
 
 ## build-8z (Marlon): pick exactly what to add: choose an amount, then click the things you want.
-const DBG_PICK := ["lumber", "stone", "glass", "fuel", "hay", "sapling", "sprinkler", "sprinkler_q"]
+const DBG_PICK := ["lumber", "stone", "glass", "planks", "cloth", "fertilizer", "fuel", "hay", "sapling", "sprinkler", "sprinkler_q"]
 var dbg_amount := 10
 func _dbg_picker(list: VBoxContainer) -> void:
 	var h := HFlowContainer.new()
@@ -1251,6 +1251,9 @@ func _tile_fx(t: Vector2i, act: String) -> void:
 		"harvest":
 			Sfx.play("harvest", -2.0)
 			Vfx.sparkle(self, c)
+		"feed":
+			Sfx.play("plant", -8.0, 0.2, 60)
+			Vfx.dust(self, c, 6, Color("efe8d2"))
 		"place", "pickup":
 			Sfx.play("plant", -4.0, 0.15)
 			Vfx.dust(self, c, 8, Color("9aa3ad"))
@@ -1642,6 +1645,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 		var dk: String = world.tile_key(Game.world_tile(p))
 		if str(Game.layout.get("decor", {}).get(dk, {}).get("kind", "")) == "bench":
 			return {"kind": "bench", "id": dk}
+		if int(Game.layout.get("decor", {}).get(dk, {}).get("apples", 0)) > 0:
+			return {"kind": "apples", "id": dk}
 		# build-8y: the house, door included: one window with everything (Go inside first).
 		var hs: Dictionary = Game.layout.get("house", {})
 		if Game.is_blank() and not hs.is_empty() and (Game.world_tile(p) in world.house_tiles(hs) \
@@ -1755,9 +1760,12 @@ func _thing_prompt(t: Dictionary) -> String:
 				return ""
 			var mn: String = Game.PIECES[pm.kind].name
 			var jb: Dictionary = pm.get("job", {})
+			if pm.kind == "hive" and jb.is_empty():
+				var hr := Game.hive_rate(pm, plot)
+				return mn + ("  · %d honey a day" % hr if hr > 0 else ("  · the bees are resting till spring" if Game.season() == "winter" else "  · needs flowers close by"))
 			if jb.is_empty():
 				return mn + "  · put something in"
-			var outn := Game.item_name(Game.machine_output(pm.kind, jb["in"]))
+			var outn := Game.item_name(Game.job_output(pm))
 			return ("%s  · take %d %s" % [mn, jb.n, outn]) if Game.machine_ready(pm) else ("%s  · %d %s ready tomorrow" % [mn, jb.n, outn])
 		"tractor":
 			var att: String = Game.tractor.get("att", "")
@@ -1768,6 +1776,8 @@ func _thing_prompt(t: Dictionary) -> String:
 			if Game.house_work() >= 0 and not nh.is_empty():
 				return "%s  · building the %s (%d/%d)" % [hn, str(nh.name).to_lower(), Game.house_work(), nh.sessions]
 			return hn + ("  · grow it into a %s" % str(nh.name).to_lower() if not nh.is_empty() else "")
+		"apples":
+			return "Pick %d apple%s" % [int(Game.layout.decor[t.id].apples), "" if int(Game.layout.decor[t.id].apples) == 1 else "s"]
 		"bench":
 			var rb := Game.rest_block()
 			return "Bench  · " + ("rest an hour, +%d energy" % Game.rest_gain() if rb == "" else rb.to_lower())
@@ -1869,7 +1879,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 			return player.global_position if pr.is_empty() else Game.tile_world(pr.x, pr.z)
 		"house":
 			return house_door
-		"bench":
+		"bench", "apples":
 			var bt: PackedStringArray = str(t.id).split(",")
 			return Game.tile_world(int(bt[0]), int(bt[1])) if bt.size() == 2 else player.global_position
 		"tractor":
@@ -1897,8 +1907,8 @@ func _interact_range(t: Dictionary) -> float:
 		"stall": return 0.7
 		"house":
 			return SLEEP_RANGE
-		"bench":
-			return 0.8
+		"bench", "apples":
+			return 0.95
 		"tractor":
 			return 1.05
 		"site", "shed", "repair", "home", "silo", "machine", "well", "store":
@@ -2003,6 +2013,19 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "bench":
 		rest_at(_interact_pos(t))
+		return
+	if t.kind == "apples":
+		var na := Game.pick_apples(str(t.id))
+		if na > 0:
+			player.do_action(_interact_pos(t), "reach")
+			Sfx.play("harvest", -2.0)
+			Vfx.leaves(self, _interact_pos(t) + Vector3(0, 0.8, 0))
+			Vfx.float_item(self, _interact_pos(t) + Vector3(0, 0.6, 0), "apple", na)
+			world.refresh_ornaments()
+			main_season_adopt()
+			save_game()
+		else:
+			Game.toast.emit(Game.can_carry("apple", 1), "wheelbarrow")
 		return
 	if t.kind == "tractor":
 		open_tractor()
@@ -2614,6 +2637,11 @@ func sleep(passed_out: bool) -> void:
 		if grown > 0:
 			Game.toast.emit("%d tree%s you planted %s grown: chop for lumber with the axe" % [grown, "" if grown == 1 else "s", "has" if grown == 1 else "have"], "axe")
 		world.spawn_forage(Game.day)
+		var made := Game.bees_and_apples(plot)
+		if int(made.honey) > 0:
+			Game.toast.emit("Your bees made %d honey" % made.honey, "honey")
+		if int(made.apples) > 0:
+			world.refresh_ornaments()
 		var sy: Dictionary = Game.stall_new_day()
 		if int(sy.n) > 0:
 			Game.toast.emit("Yesterday your roadside stall sold %d thing%s for %d coins" % [int(sy.n), "" if int(sy.n) == 1 else "s", int(sy.coins)], "coin")
@@ -3477,7 +3505,7 @@ func use_machine(p: Dictionary) -> void:
 	if p.is_empty():
 		return
 	if Game.machine_ready(p):
-		var out := Game.machine_output(p.kind, p.job["in"])
+		var out := Game.job_output(p)
 		var n := Game.machine_collect(p)
 		if n > 0:
 			player.do_action(world.piece_center(p), "reach")
@@ -3670,6 +3698,11 @@ func _tractor_work() -> void:
 		"tiller": item = "hoe"
 		"harvester": item = "harvester"
 		"plow": item = "hoe" # (it only digs up dead plants)
+		"spreader":
+			item = "spreader"
+			if Game.fertilizer_left() <= 0:
+				_tractor_note("Out of fertilizer: buy bags at the machine depot", "fertilizer")
+				return
 		"seeder":
 			var sel := Game.selected_item()
 			item = sel if Game.ITEMS.get(sel, {}).has("plants") and Game.count(sel) > 0 else ""
@@ -3690,6 +3723,8 @@ func _tractor_work() -> void:
 	if ripe_under and att == "harvester" and Game.hopper_used() >= Game.HOPPER_CAP:
 		_tractor_note(("The hopper is full (%d). Drive up to the granary to empty it" if Game.granary_capacity() > Game.granary_used() else "The hopper is full (%d). Hop off (E), click the tractor and tip it into the truck") % Game.HOPPER_CAP, "harvester")
 		return
+	if ripe_under and att == "spreader":
+		return
 	if att != "plow" and over.any(func(t): return plot.tiles[t].crop == "withered"):
 		_tractor_note("These crops are dead: hitch the plow to dig them up" if "plow" in Game.tractor.atts else "These crops are dead. A plow for the tractor digs them up (machine depot)", "plow")
 	if ripe_under and att != "harvester":
@@ -3708,7 +3743,7 @@ func _tractor_work() -> void:
 		if plot.kind_at(t) == "greenhouse":
 			continue
 		var act: String = plot.action_for(t, item)
-		if act == "" or (att == "tiller" and act != "till") or (att == "seeder" and act != "plant") or (att == "plow" and act != "clear") or (att == "harvester" and act != "harvest"):
+		if act == "" or (att == "tiller" and act != "till") or (att == "seeder" and act != "plant") or (att == "plow" and act != "clear") or (att == "spreader" and act != "feed") or (att == "harvester" and act != "harvest"):
 			continue
 		if plot.use_item(t, item, true) != "":
 			worked += 1
@@ -4093,7 +4128,7 @@ func grow_home(p: Dictionary) -> void:
 	var levels: Array = Game.ROOM[p.kind]
 	if int(p.get("level", 1)) >= levels.size():
 		return
-	var cost: Dictionary = Game.ROOM_UPGRADES[p.kind]
+	var cost: Dictionary = Game.ROOM_UPGRADES[p.kind][int(p.get("level", 1)) - 1]
 	if not _upgrade_stock(p, cost, str(Game.PIECES[p.kind].name).to_lower()):
 		return
 	if not Game.use_energy(Game.BUILD_ENERGY):

@@ -1183,6 +1183,20 @@ static func granary() -> Node3D:
 	return root
 
 
+## build-9d: the production-chain machines (our own models, tools/make_art.py).
+static func machine(kind: String) -> Node3D:
+	var root := Node3D.new()
+	root.name = kind.capitalize()
+	var art := art_model("m_" + kind)
+	if art:
+		root.add_child(art)
+	else:
+		_box(root, Vector3(0.7, 0.7, 0.6), Vector3(0, 0.35, 0), mat("b58a5e"))
+	var big := kind in ["smokehouse", "oven", "sawmill"]
+	_body(root, Vector3(1.5, 1.6, 1.3) if big else Vector3(0.7, 0.9, 0.7), Vector3(0, 0.8 if big else 0.45, 0))
+	return root
+
+
 ## build-9c: the working water tower: the big one, on its legs, with a down pipe.
 static func water_tower() -> Node3D:
 	var root := Node3D.new()

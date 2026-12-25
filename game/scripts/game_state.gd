@@ -52,9 +52,11 @@ const ATTACHMENTS := {
 	"tiller": {"name": "Tiller", "price": 1200, "desc": "Tills the soil as you drive"},
 	"seeder": {"name": "Seeder", "price": 1600, "desc": "Plants your chosen seeds on tilled soil"},
 	"harvester": {"name": "Harvester", "price": 2500, "desc": "Harvests ripe crops into its hopper (holds 60)"},
+	"spreader": {"name": "Fertilizer spreader", "price": 1800, "desc": "Feeds growing crops as you drive: each ripens a day sooner (once per crop). Uses bags of fertilizer, 10 tiles a bag"},
 	"plow": {"name": "Plow", "price": 1400, "desc": "Digs up dead crops as you drive and leaves the soil ready to plant"},
 }
 const FUEL_PER_CAN := 25
+const SPREAD_PER_BAG := 10 # tiles a bag of fertilizer does
 const HOPPER_CAP := 60
 const TRACTOR_PARCELS := 2
 
@@ -135,6 +137,31 @@ const ITEMS := {
 	"flour": {"name": "Flour", "sell": 80, "desc": "Milled from wheat. Bakers pay well for it."},
 	"fibre": {"name": "Fibre", "sell": 15, "desc": "Tough grass fibre from cutting tall grass with the scythe. The market buys it for weaving."},
 	"cheese": {"name": "Cheese", "sell": 130, "desc": "Pressed from milk. Worth far more than the milk."},
+	# build-9d: the production chains.
+	"butter": {"name": "Butter", "sell": 110, "desc": "Churned from milk. Sell it, or bake with it."},
+	"oil": {"name": "Cooking Oil", "sell": 180, "desc": "Pressed from sunflowers or canola. For the kitchen, or to sell."},
+	"honey": {"name": "Honey", "sell": 120, "desc": "From your beehives: they need flowers close by. No honey in winter."},
+	"apple": {"name": "Apple", "sell": 30, "desc": "From your apple trees, late summer and autumn. Click a tree to pick them."},
+	"cider": {"name": "Apple Cider", "sell": 150, "desc": "Two apples to a bottle, from the cider press."},
+	"cloth": {"name": "Cloth", "sell": 400, "desc": "Woven from wool. It sells well, and the biggest barn needs some."},
+	"bread": {"name": "Bread", "sell": 160, "desc": "A loaf from the bakery oven."},
+	"apple_pie": {"name": "Apple Pie", "sell": 300, "desc": "From the bakery oven: flour, an egg and three apples."},
+	"pastries": {"name": "Pastries", "sell": 260, "desc": "From the bakery oven: flour and butter."},
+	"cake": {"name": "Layer Cake", "sell": 420, "desc": "From the bakery oven: flour, eggs, milk and butter."},
+	"honey_cake": {"name": "Honey Cake", "sell": 380, "desc": "From the bakery oven: flour, an egg and honey."},
+	"planks": {"name": "Planks", "desc": "Sawn from lumber. The biggest coop, barn and stable are built with them."},
+	"smoked_sunfish": {"name": "Smoked Sunfish", "sell": 55, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_carp": {"name": "Smoked Carp", "sell": 70, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_perch": {"name": "Smoked Perch", "sell": 80, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_bass": {"name": "Smoked Bass", "sell": 145, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_trout": {"name": "Smoked Trout", "sell": 170, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_catfish": {"name": "Smoked Catfish", "sell": 200, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_pike": {"name": "Smoked Pike", "sell": 250, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"smoked_golden_carp": {"name": "Smoked Golden carp", "sell": 720, "desc": "From the smokehouse: worth nearly twice the fresh fish."},
+	"fertilizer": {"name": "Fertilizer", "buy": 40, "desc": "For the tractor's spreader: a bag does 10 tiles, and each crop there ripens a day sooner."},
+	"pizza": {"name": "Pizza", "desc": "A home-cooked meal: +110 energy. Pick it on the hotbar and press E (or Use) to eat it."},
+	"fried_potatoes": {"name": "Fried Potatoes", "desc": "A home-cooked meal: +90 energy. Pick it on the hotbar and press E (or Use) to eat it."},
+	"fish_dinner": {"name": "Fish Dinner", "desc": "A home-cooked meal: +130 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"soup": {"name": "Veggie Soup", "desc": "A home-cooked meal: +40 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"omelette": {"name": "Omelette", "desc": "A home-cooked meal: +35 energy. Pick it on the hotbar and press E (or Use) to eat it."},
 	"pancakes": {"name": "Pancakes", "desc": "A home-cooked meal: +60 energy. Pick it on the hotbar and press E (or Use) to eat it."},
@@ -288,6 +315,7 @@ const EXTRA_FIELD_SEEDS := ["seed_rice", "seed_barley", "seed_oats", "seed_soy",
 const FIELD_ITEMS := ["rice", "barley", "oats", "soybeans", "sunflower", "canola"]
 const PRODUCE := ["turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola", "egg", "milk",
 	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg", "fibre",
+	"butter", "oil", "honey", "apple", "cider", "cloth", "bread", "apple_pie", "pastries", "cake", "honey_cake", "smoked_sunfish", "smoked_carp", "smoked_perch", "smoked_bass", "smoked_trout", "smoked_catfish", "smoked_pike", "smoked_golden_carp",
 	# build-8n: fish and wild finds show in the basket, load into the truck and sell at the market.
 	"sunfish", "carp", "perch", "bass", "trout", "catfish", "pike", "golden_carp",
 	"morel", "dandelion", "blackberry", "wildflower", "chanterelle", "hazelnut", "holly", "pinecone"]
@@ -297,8 +325,8 @@ const HAND_HEAVY := 1 # heavy things you can carry by hand at once
 const HEAVY_WALK := 5.0 # by hand, every this many units walked with a heavy thing costs 1 energy
 ## Building materials are bulky: by hand you carry this many of each; the wheelbarrow takes
 ## a load (its capacity). Keep the rest in the storage shed: building uses it from there.
-const BULKY := {"lumber": 5, "stone": 5}
-const MATERIALS := ["lumber", "stone", "glass", "fuel"] # don't count toward what you carry
+const BULKY := {"lumber": 5, "stone": 5, "planks": 5}
+const MATERIALS := ["lumber", "stone", "glass", "planks", "fuel", "fertilizer"] # don't count toward what you carry
 const PLACEABLES := ["sprinkler", "sprinkler_q"] # hotbar items you put on the field (don't count either)
 const SILO_CAP := 100
 const LAND_SIZE := 24 # blank-canvas diorama is LAND_SIZE x LAND_SIZE build tiles of 1 unit
@@ -362,6 +390,23 @@ const PIECES := {
 		"rule": "Anywhere on your land. Put in up to 10 wheat; flour is ready the next morning."},
 	"press": {"name": "Cheese press", "size": 1, "cost": {}, "price": 1800, "sessions": 0, "animals": {},
 		"rule": "Anywhere on your land, once you have a barn. Put in up to 5 milk; cheese is ready the next morning."},
+	# build-9d: the production chains (prices from the chain map on the whiteboard).
+	"churn": {"name": "Butter churn", "size": 1, "cost": {}, "price": 1200, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Up to 5 milk; butter is ready the next morning."},
+	"oilpress": {"name": "Oil press", "size": 1, "cost": {}, "price": 2500, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Up to 6 sunflowers or canola; oil is ready the next morning."},
+	"hive": {"name": "Beehive", "size": 1, "cost": {}, "price": 800, "sessions": 0, "animals": {},
+		"rule": "Near flowers: every 4 tiles of flower beds, sunflowers or canola within 4 tiles of it make a jar of honey a day (up to 3). Bees rest in winter."},
+	"ciderpress": {"name": "Cider press", "size": 1, "cost": {}, "price": 1800, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Up to 10 apples; two make a bottle of cider, ready the next morning."},
+	"smokehouse": {"name": "Smokehouse", "size": 2, "cost": {}, "price": 1500, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Up to 6 fish; smoked fish is ready the next morning."},
+	"oven": {"name": "Bakery oven", "size": 2, "cost": {}, "price": 3000, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Bakes bread, pies, pastries and cakes from flour and more, up to 4 overnight."},
+	"sawmill": {"name": "Sawmill", "size": 2, "cost": {}, "price": 2000, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Up to 40 lumber; two make a plank, ready the next morning. The biggest buildings need planks."},
+	"loom": {"name": "Loom", "size": 1, "cost": {}, "price": 2200, "sessions": 0, "animals": {},
+		"rule": "Anywhere on your land. Up to 4 wool; cloth is ready the next morning."},
 	# build-9c (Marlon): storage for what comes off the big fields, and water for them.
 	"granary": {"name": "Granary", "size": 3, "cost": {"lumber": 80, "stone": 50}, "sessions": 5, "animals": {},
 		"rule": "Anywhere on your land. Stores big-field crops: drive the tractor up to it to empty the hopper. The mill takes wheat from it."},
@@ -380,6 +425,9 @@ const MEALS := {
 	"pancakes": {"needs": {"flour": 1, "egg": 1, "milk": 1}, "energy": 60},
 	"cheese_toast": {"needs": {"flour": 1, "cheese": 1}, "energy": 80},
 	"pumpkin_pie": {"needs": {"pumpkin": 1, "flour": 1, "egg": 1}, "energy": 100},
+	"fried_potatoes": {"needs": {"oil": 1, "potato": 2}, "energy": 90},
+	"pizza": {"needs": {"flour": 1, "cheese": 1, "tomato": 2}, "energy": 110},
+	"fish_dinner": {"needs": {"smoked": 1, "potato": 1, "butter": 1}, "energy": 130}, # ("smoked" = any smoked fish)
 }
 ## Decorations: painted onto single tiles in Build mode for coins; Erase gives half back.
 const DECOR := {
@@ -412,7 +460,25 @@ const MACHINES := {
 	"preserves": {"in": ["turnip", "carrot", "potato", "corn", "tomato", "melon", "pumpkin"], "batch": 5},
 	"mill": {"in": ["wheat"], "batch": 10},
 	"press": {"in": ["milk"], "batch": 5},
+	# build-9d: "recipes": what goes into one, and what comes out; "batch" = how many overnight.
+	"churn": {"in": [], "batch": 5, "recipes": [{"needs": {"milk": 1}, "out": "butter"}]},
+	"oilpress": {"in": [], "batch": 6, "recipes": [{"needs": {"sunflower": 1}, "out": "oil"}, {"needs": {"canola": 1}, "out": "oil"}]},
+	"hive": {"in": [], "batch": 0, "recipes": []},
+	"ciderpress": {"in": [], "batch": 5, "recipes": [{"needs": {"apple": 2}, "out": "cider"}]},
+	"smokehouse": {"in": [], "batch": 6, "recipes": [{"needs": {"sunfish": 1}, "out": "smoked_sunfish"}, {"needs": {"carp": 1}, "out": "smoked_carp"}, {"needs": {"perch": 1}, "out": "smoked_perch"}, {"needs": {"bass": 1}, "out": "smoked_bass"}, {"needs": {"trout": 1}, "out": "smoked_trout"}, {"needs": {"catfish": 1}, "out": "smoked_catfish"}, {"needs": {"pike": 1}, "out": "smoked_pike"}, {"needs": {"golden_carp": 1}, "out": "smoked_golden_carp"}]},
+	"oven": {"in": [], "batch": 4, "recipes": [{"needs": {"flour": 1}, "out": "bread"}, {"needs": {"flour": 1, "butter": 1}, "out": "pastries"},
+		{"needs": {"flour": 1, "egg": 1, "apple": 3}, "out": "apple_pie"}, {"needs": {"flour": 1, "egg": 1, "honey": 1}, "out": "honey_cake"},
+		{"needs": {"flour": 2, "egg": 2, "milk": 1, "butter": 1}, "out": "cake"}]},
+	"sawmill": {"in": [], "batch": 20, "recipes": [{"needs": {"lumber": 2}, "out": "planks"}]},
+	"loom": {"in": [], "batch": 4, "recipes": [{"needs": {"wool": 1}, "out": "cloth"}]},
 }
+const HIVE_REACH := 4 # tiles
+const HIVE_FLOWERS := 4 # flower tiles for a jar a day
+const HIVE_MAX := 3 # jars a day
+const HIVE_HOLD := 9 # it stops when this many are waiting
+## Apple trees (Build mode, Decor) bear this many a day in late summer and autumn, up to APPLE_HOLD.
+const APPLE_DAY := 2
+const APPLE_HOLD := 6
 ## Seasonal upkeep: what a repair takes. Until it's done the building works at half strength
 ## (hens lay and cows give milk every other day; the shed holds half). Never falls down.
 const REPAIR := {"coop": {"lumber": 5}, "barn": {"lumber": 10, "stone": 2}, "shed": {"lumber": 5}, "silo": {"stone": 4}, "stable": {"lumber": 5}}
@@ -431,7 +497,8 @@ const PIPE_PRICE := 25 # a tile of underground pipe
 const SHED_CAPS := [50, 100, 200]
 const SHED_UPGRADES := [{"lumber": 40, "stone": 15}, {"lumber": 80, "stone": 30}]
 const SHED_ITEMS := ["lumber", "stone", "glass", "turnip", "carrot", "potato", "tomato", "corn", "melon", "wheat", "pumpkin", "rice", "barley", "oats", "soybeans", "sunflower", "canola", "egg", "milk", "hay",
-	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg"]
+	"jar_turnip", "jar_carrot", "jar_potato", "jar_corn", "jar_tomato", "jar_melon", "jar_pumpkin", "flour", "cheese", "wool", "duck_egg",
+	"planks", "butter", "oil", "honey", "apple", "cider", "cloth", "bread", "apple_pie", "pastries", "cake", "honey_cake", "smoked_sunfish", "smoked_carp", "smoked_perch", "smoked_bass", "smoked_trout", "smoked_catfish", "smoked_pike", "smoked_golden_carp"]
 const BUILD_ENERGY := 10
 const BUILD_MINUTES := 60
 const HEN_NAMES := ["Pip", "Clucky", "Maple", "Nugget", "Dot", "Hazel", "Peaches", "Sunny", "Ginger", "Biscuit", "Pebble", "Honey"]
@@ -455,9 +522,13 @@ const NO_REBUILD := ["well", "pond"]
 const DUCK_NAMES := ["Puddle", "Waddles", "Bean", "Quackers", "Dumpling", "Lulu"]
 const SHEEP_NAMES := ["Cotton", "Fluffy", "Woolly", "Cloud", "Marsh", "Bramble"]
 const WOOL_DAYS := 3
-const ROOM := {"coop": [4, 8], "barn": [2, 4], "stable": [2]}
+const ROOM := {"coop": [4, 8, 12], "barn": [2, 4, 6], "stable": [2, 4]}
 ## Making a coop or barn bigger (one session of work).
-const ROOM_UPGRADES := {"coop": {"lumber": 40, "stone": 15}, "barn": {"lumber": 80, "stone": 30}}
+## (build-9d: the biggest ones take planks from the sawmill, and the barn some cloth.)
+const ROOM_UPGRADES := {"coop": [{"lumber": 40, "stone": 15}, {"planks": 40, "stone": 30}],
+	"barn": [{"lumber": 80, "stone": 30}, {"planks": 60, "stone": 50, "cloth": 2}],
+	"stable": [{"planks": 40, "stone": 20}]}
+const FROM_SHED := ["cloth"] # goods that building can take from the shed, like the materials
 const HAND_CAPACITY := 12
 const BARROW_CAPACITY := 40
 ## The watering can holds this much water (one tile each): plain, copper, iron. On blank-canvas
@@ -612,7 +683,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9c beta"
+const VERSION := "v0.9d beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -2426,7 +2497,7 @@ func milestone_progress(id: String) -> Array:
 		"maker":
 			var m := 0
 			for k in shipped:
-				if str(k).begins_with("jar_") or k in ["flour", "cheese", "wool", "duck_egg"]:
+				if str(k).begins_with("jar_") or str(k).begins_with("smoked_") or k in ["flour", "cheese", "wool", "duck_egg", "butter", "oil", "honey", "cider", "cloth", "bread", "apple_pie", "pastries", "cake", "honey_cake"]:
 					m += int(shipped[k])
 			return [mini(m, 10), 10]
 		"earn_10k": return [mini(earned_total, 10000), 10000]
@@ -2453,11 +2524,11 @@ func _log_shipped(id: String, n: int, coins_got: int) -> void:
 ## become friends: 10 points a heart, 10 hearts. Gifts at 3, 6 and 10 hearts.
 const VILLAGERS := {
 	"aiko": {"name": "Aiko", "role": "the baker", "outfit": "a", "gender": "f",
-		"likes": ["wheat", "flour", "egg", "milk", "pumpkin"],
+		"likes": ["wheat", "flour", "egg", "milk", "pumpkin", "bread", "butter"],
 		"gifts": [{"seed_wheat": 10}, {"pancakes": 2}, {"coins": 600}],
 		"lines": ["Morning! The oven's been on since five.", "Your eggs make the fluffiest cakes, you know.", "Come by the bakery sometime. I'll save you a bun."]},
 	"kenji": {"name": "Kenji", "role": "the fisherman", "outfit": "b", "gender": "m",
-		"likes": ["corn", "potato", "tomato", "cheese", "carrot"],
+		"likes": ["corn", "potato", "tomato", "cheese", "carrot", "honey", "cider"],
 		"gifts": [{"seed_corn": 8}, {"sprinkler": 2}, {"coins": 600}],
 		"lines": ["Quiet on the pond today. Just how I like it.", "A good harvest and a good catch. That's a fine week.", "If you ever want to learn to fish, you know where I am."]},
 	"taro": {"name": "Taro", "role": "the schoolboy", "outfit": "d", "gender": "m",
@@ -2503,6 +2574,9 @@ func _villager_pick(id: String, rng: RandomNumberGenerator) -> Array:
 		can["flour"] = true
 	if not done_piece("press").is_empty():
 		can["cheese"] = true
+	for made in [["churn", "butter"], ["oven", "bread"], ["hive", "honey"], ["ciderpress", "cider"]]:
+		if not done_piece(made[0]).is_empty() and (made[1] != "honey" or season() != "winter") and (made[1] != "cider" or season() == "autumn"):
+			can[made[1]] = true
 	for it in VILLAGERS[id].likes:
 		if can.has(it):
 			have.append(it)
@@ -2768,11 +2842,11 @@ func greet_villager(id: String) -> bool:
 const FESTIVALS := {
 	"spring": {"name": "Blossom Day", "favor": ["turnip", "carrot", "potato", "egg"],
 		"blurb": "The village celebrates the cherry blossom. Bring a basket of your best spring produce."},
-	"summer": {"name": "Firefly Festival", "favor": ["tomato", "melon", "corn", "milk"],
+	"summer": {"name": "Firefly Festival", "favor": ["tomato", "melon", "corn", "milk", "honey"],
 		"blurb": "Lanterns on the lane and fireworks after dark. Bring a basket of summer produce."},
-	"autumn": {"name": "Harvest Fair", "favor": ["pumpkin", "wheat", "corn", "flour"],
+	"autumn": {"name": "Harvest Fair", "favor": ["pumpkin", "wheat", "corn", "flour", "cider", "apple_pie", "bread"],
 		"blurb": "The biggest day of the year: who has the finest harvest? Bring your best basket."},
-	"winter": {"name": "Lantern Night", "favor": ["cheese", "flour", "egg", "milk"],
+	"winter": {"name": "Lantern Night", "favor": ["cheese", "flour", "egg", "milk", "honey_cake", "cake", "butter"],
 		"blurb": "Paper lanterns light the snowy lane. Bring a basket of good things for the winter feast."},
 }
 const FESTIVAL_PRIZES := [[800, "gold", 500], [400, "silver", 250], [150, "bronze", 100]] # score, ribbon, coins
@@ -2864,6 +2938,8 @@ func pick_request() -> Array:
 			match k:
 				"mill": pool.append(["flour", 2])
 				"press": pool.append(["cheese", 1])
+				"churn": pool.append(["butter", 1])
+				"oven": pool.append(["bread", 1])
 				"preserves":
 					for sid in season_seeds():
 						if ITEMS[sid].plants in MACHINES.preserves["in"]:
@@ -2883,6 +2959,8 @@ func count_text(id: String, n: int) -> String:
 		"cheese": ["round of cheese", "rounds of cheese"], "corn": ["ear of corn", "ears of corn"],
 		"wheat": ["bundle of wheat", "bundles of wheat"], "tomato": ["tomato", "tomatoes"], "potato": ["potato", "potatoes"],
 		"rice": ["sack of rice", "sacks of rice"], "barley": ["bundle of barley", "bundles of barley"], "oats": ["bundle of oats", "bundles of oats"],
+		"butter": ["pat of butter", "pats of butter"], "oil": ["bottle of oil", "bottles of oil"], "honey": ["jar of honey", "jars of honey"],
+		"cider": ["bottle of cider", "bottles of cider"], "bread": ["loaf of bread", "loaves of bread"], "cloth": ["roll of cloth", "rolls of cloth"],
 		"soybeans": ["basket of soybeans", "baskets of soybeans"], "canola": ["sack of canola", "sacks of canola"]}
 	if special.has(id):
 		return "%d %s" % [n, special[id][0 if n == 1 else 1]]
@@ -3010,14 +3088,34 @@ func buy_kitchen() -> bool:
 
 
 func can_cook(id: String) -> bool:
-	return kitchen and missing_text(MEALS[id].needs) == ""
+	return kitchen and (MEALS[id].needs as Dictionary).keys().all(func(k): return have_for(k) >= int(MEALS[id].needs[k]))
+
+
+## How many you're carrying for a recipe ("smoked" = any smoked fish).
+func have_for(k: String) -> int:
+	if k != "smoked":
+		return count(k)
+	var n := 0
+	for f in FISH:
+		n += count("smoked_" + f)
+	return n
 
 
 func cook(id: String) -> bool:
 	if not can_cook(id):
 		return false
 	for k in MEALS[id].needs:
-		remove_item(k, int(MEALS[id].needs[k]))
+		var n := int(MEALS[id].needs[k])
+		if k == "smoked": # the cheapest ones first
+			var list: Array = FISH.keys()
+			list.sort_custom(func(a, b): return int(ITEMS["smoked_" + a].sell) < int(ITEMS["smoked_" + b].sell))
+			for f in list:
+				var m := mini(n, count("smoked_" + f))
+				if m > 0:
+					remove_item("smoked_" + f, m)
+					n -= m
+			continue
+		remove_item(k, n)
 	add_item(id, 1)
 	advance_minutes(COOK_MINUTES)
 	hotbar_changed.emit(selected_slot)
@@ -3464,6 +3562,7 @@ func load_game() -> Dictionary:
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))
 		tractor.fuel = int(tractor.get("fuel", 0))
+		tractor["spread"] = int(tractor.get("spread", 0))
 	hotbar_order = (data.get("hotbar_order", []) as Array).map(func(x): return str(x))
 	selected_slot = clampi(int(data.get("selected_slot", 0)), -1, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
@@ -3838,6 +3937,8 @@ static func _clean_layout(d) -> Dictionary:
 	for k in dec:
 		if DECOR.has(str(dec[k].get("kind", ""))):
 			out.decor[str(k)] = {"kind": str(dec[k].kind), "rot": float(dec[k].get("rot", 0.0))}
+			if int(dec[k].get("apples", 0)) > 0:
+				out.decor[str(k)]["apples"] = int(dec[k].apples)
 	# Fields: a list (older saves had one "field").
 	var fl: Array = d.get("fields", [])
 	if fl.is_empty() and not (d.get("field", {}) as Dictionary).is_empty():
@@ -4179,6 +4280,105 @@ static func machine_output(kind: String, input: String) -> String:
 	return ""
 
 
+## What a machine's job makes (build-9d: a recipe says so; the first three go by what went in).
+static func job_output(p: Dictionary) -> String:
+	var j: Dictionary = p.get("job", {})
+	return str(j.get("out", machine_output(p.kind, str(j.get("in", "")))))
+
+
+## How many of a recipe you could make now, up to the machine's batch.
+func recipe_most(kind: String, r: Dictionary) -> int:
+	var n := int(MACHINES[kind].batch)
+	for id in r.needs:
+		var have := material_count(id) if id in MATERIALS else stock_count(id)
+		n = mini(n, have / int(r.needs[id]))
+	return n
+
+
+## Start n of a recipe: ready the next morning. Returns how many.
+func recipe_load(p: Dictionary, r: Dictionary, n := 999) -> int:
+	if not (p.get("job", {}) as Dictionary).is_empty():
+		return 0
+	n = mini(n, recipe_most(p.kind, r))
+	if n <= 0:
+		return 0
+	for id in r.needs:
+		var take := int(r.needs[id]) * n
+		if id in MATERIALS:
+			spend_cost({id: take})
+			continue
+		var hand := mini(take, count(id)) # what you carry first, then the granary
+		if hand > 0:
+			remove_item(id, hand)
+		_granary_remove(id, take - hand)
+	p["job"] = {"in": r.needs.keys()[0], "out": r.out, "n": n, "ready": day + 1}
+	return n
+
+
+## Flower tiles a beehive can reach: flower beds, and sunflowers or canola in the big fields
+## (a build tile is 4 crop tiles, counted as 1).
+func hive_flowers(p: Dictionary, plot) -> int:
+	var n := 0
+	var dec: Dictionary = layout.get("decor", {})
+	for k in dec:
+		var t := _key_tile(k)
+		if str(dec[k].kind) == "flowers" and maxi(absi(t.x - int(p.x)), absi(t.y - int(p.z))) <= HIVE_REACH:
+			n += 1
+	if plot:
+		var crops := 0
+		for t in plot.tiles:
+			if plot.tiles[t].crop in ["sunflower", "canola"]:
+				var w := world_tile(plot.tile_center(t))
+				if maxi(absi(w.x - int(p.x)), absi(w.y - int(p.z))) <= HIVE_REACH:
+					crops += 1
+		n += crops / 4
+	return n
+
+
+func hive_rate(p: Dictionary, plot) -> int:
+	return 0 if season() == "winter" else mini(HIVE_MAX, hive_flowers(p, plot) / HIVE_FLOWERS)
+
+
+## Morning: the bees have been busy, and the apple trees have ripened a few more.
+## Returns {"honey": n, "apples": n} (new today).
+func bees_and_apples(plot) -> Dictionary:
+	var out := {"honey": 0, "apples": 0}
+	for p in layout.get("pieces", []):
+		if p.kind != "hive" or not piece_done(p):
+			continue
+		var have := int(p.get("job", {}).get("n", 0))
+		var n := mini(hive_rate(p, plot), HIVE_HOLD - have)
+		if n > 0:
+			p["job"] = {"in": "", "out": "honey", "n": have + n, "ready": day}
+			out.honey += n
+	if apple_season():
+		for k in layout.get("decor", {}):
+			var d: Dictionary = layout.decor[k]
+			if str(d.kind) == "apple":
+				var n := mini(APPLE_DAY, APPLE_HOLD - int(d.get("apples", 0)))
+				if n > 0:
+					d["apples"] = int(d.get("apples", 0)) + n
+					out.apples += n
+	return out
+
+
+func apple_season() -> bool:
+	return season() == "autumn" or (season() == "summer" and day_of_season() > season_days / 2)
+
+
+## Pick a tree's apples (as many as you can carry). Returns how many.
+func pick_apples(key: String) -> int:
+	var d: Dictionary = layout.get("decor", {}).get(key, {})
+	var n := mini(int(d.get("apples", 0)), carry_room())
+	if n <= 0:
+		return 0
+	d["apples"] = int(d.apples) - n
+	if int(d.apples) <= 0:
+		d.erase("apples")
+	add_item("apple", n)
+	return n
+
+
 ## Put up to the batch size of an item in. Returns how many went in.
 func machine_load(p: Dictionary, input: String) -> int:
 	var m: Dictionary = MACHINES.get(p.kind, {})
@@ -4205,8 +4405,8 @@ func machine_collect(p: Dictionary) -> int:
 	if not machine_ready(p):
 		return 0
 	var j: Dictionary = p.job
-	var out := machine_output(p.kind, j["in"])
-	var n := mini(int(j.n), carry_room())
+	var out := job_output(p)
+	var n := mini(int(j.n), carry_limit(out) if out in MATERIALS else carry_room())
 	if n <= 0:
 		toast.emit(can_carry(out, 1), "wheelbarrow")
 		return 0
@@ -4310,7 +4510,7 @@ static func cost_text(cost: Dictionary) -> String:
 ## What's still missing for a cost from what you have, e.g. "14 lumber" ("" = you have it all).
 ## Building materials you have: carried, plus what's in the storage shed.
 func material_count(id: String) -> int:
-	return count(id) + (shed_count(id) if id in MATERIALS and shed_open() else 0)
+	return count(id) + (shed_count(id) if (id in MATERIALS or id in FROM_SHED) and shed_open() else 0)
 
 
 ## Can you get at what's in the shed? (Not while it's being rebuilt after a move.)
@@ -4339,7 +4539,7 @@ func spend_cost(cost: Dictionary) -> void:
 		var hand := mini(n, count(id))
 		remove_item(id, hand)
 		n -= hand
-		if n > 0 and id in MATERIALS and shed_open():
+		if n > 0 and (id in MATERIALS or id in FROM_SHED) and shed_open():
 			var k := mini(n, shed_count(id))
 			shed[id] = shed_count(id) - k
 			if shed[id] <= 0:
@@ -4529,6 +4729,21 @@ func hopper_to_granary() -> int:
 		if int(tractor.hopper[id]) <= 0:
 			tractor.hopper.erase(id)
 	return moved
+
+
+## Tiles of fertilizer you have: what's in the spreader, plus your bags.
+func fertilizer_left() -> int:
+	return int(tractor.get("spread", 0)) + material_count("fertilizer") * SPREAD_PER_BAG
+
+
+func use_fertilizer() -> bool:
+	if int(tractor.get("spread", 0)) <= 0:
+		if material_count("fertilizer") <= 0:
+			return false
+		spend_cost({"fertilizer": 1})
+		tractor["spread"] = SPREAD_PER_BAG
+	tractor["spread"] = int(tractor.spread) - 1
+	return true
 
 
 ## What a machine can use: what you carry, plus the granary.
