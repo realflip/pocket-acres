@@ -4,6 +4,16 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9f beta": [ # (testers had 0.9a last, so this sums up 9b to 9f)
+		"Animals: a finished coop or barn asks who moves in first (hens or ducks, a cow or a sheep). A pen on its own keeps 2 animals; add a building, then upgrade it (three sizes now) for more.",
+		"Moving a building, machine or pen means putting it back up before you can use it: click it, an hour a session, no new materials.",
+		"Water tower and pipes (Build → Buildings, and Field → Pipe) water whole big fields every morning. Sprinklers are for gardens and the greenhouse; ones you had in big fields are back in your bag.",
+		"Granary for big-field crops: drive the tractor up to it to empty the hopper, load the truck from it.",
+		"Two tractor tools: a plow that digs up dead crops, and a fertilizer spreader that ripens a crop a day sooner.",
+		"Eight machines: butter churn, oil press, bakery oven, beehive, cider press, smokehouse, sawmill and loom. Apple trees bear apples. Three new meals.",
+		"New sheep and horses that walk and graze, a voice for every animal, and a tune for each season.",
+		"Your farmer's rain and winter clothes are properly made now: a slicker with pockets and a sou'wester, a patterned sweater, a bobble hat and a scarf.",
+	],
 	"v0.9e beta": [
 		"New sheep and horses: rounder, friendlier models that really walk, graze and swish their tails. A horse you ride wears a saddle.",
 		"Every animal has its own voice now: sheep, horses and ducks too. You hear hooves when you ride.",

@@ -136,22 +136,18 @@ func set_wear(kind: String) -> void:
 	# Measure the farmer only: not a tool in hand (a fishing rod made a giant sleeve), a carried load or anything else added at runtime.
 	var torso := _local_box(_body, [_head, _arm_l, _arm_r, _leg_l, _leg_r] + _extras(_body))
 	var head := _local_box(_head, _hat_parts + _extras(_head))
-	var coat_c := Color("f2c230") if kind == "rain" else Color("b8473a")
-	var hat_c := Color("f2c230") if kind == "rain" else Color("3d6fd1")
-	# The coat: a rounded shell a little bigger than the torso.
-	var coat := MeshInstance3D.new()
-	var cm := CylinderMesh.new() # a slicker / sweater: narrower at the shoulders
-	cm.top_radius = torso.size.x * 0.4
-	cm.bottom_radius = torso.size.x * 0.53
-	cm.height = torso.size.y * 0.92
-	cm.radial_segments = 20
-	coat.mesh = cm
-	coat.material_override = _wear_mat(coat_c, 0.45 if kind == "rain" else 0.9)
-	coat.position = torso.get_center() + Vector3(0, -torso.size.y * 0.02, 0)
-	coat.scale = Vector3(1.0, 1.0, torso.size.z / maxf(0.001, torso.size.x) * 1.05)
-	_body.add_child(coat)
-	_wear_nodes.append(coat)
-	# Sleeves on the arms.
+	# build-9f: our own models (tools/make_art.py, wear_*), made to a unit size and fitted here.
+	var rain := kind == "rain"
+	var cols := {"WearA": Color("f2c230"), "WearB": Color("dfa71d"), "WearC": Color("7a5232")} if rain else {"WearA": Color("b8473a"), "WearB": Color("8e3329"), "WearC": Color("f6f2ea")}
+	var hat_cols := cols if rain else {"WearA": Color("3d6fd1"), "WearB": Color("f6f2ea"), "WearC": Color("f6f2ea")}
+	var scarf_cols := {"WearA": Color("3d6fd1"), "WearC": Color("f6f2ea")}
+	var gloss := 0.4 if rain else 0.95
+	# The coat over the torso.
+	var coat := _wear_model("wear_rain_coat" if rain else "wear_cold_coat", cols, gloss)
+	coat.scale = Vector3(torso.size.x * 0.94, torso.size.y * 0.95, torso.size.z * 0.99)
+	coat.position = Vector3(torso.get_center().x, torso.position.y, torso.get_center().z)
+	_put_on(_body, coat)
+	# Sleeves on the arms, with a cuff.
 	for arm in [_arm_l, _arm_r]:
 		if arm == null:
 			continue
@@ -161,57 +157,42 @@ func set_wear(kind: String) -> void:
 		sm.radius = maxf(ab.size.x, ab.size.z) * 0.6
 		sm.height = maxf(ab.size.y * 0.75, sm.radius * 2.0 + 0.01)
 		sl.mesh = sm
-		sl.material_override = coat.material_override
+		sl.material_override = _wear_mat(cols.WearA, gloss)
 		sl.position = ab.get_center() + Vector3(0, ab.size.y * 0.12, 0)
-		arm.add_child(sl)
-		_wear_nodes.append(sl)
-	# The hat: a dome on top of the head (+ a wide back brim for rain, a bobble for cold).
-	var r := minf(head.size.x, head.size.z) * 0.44
-	var top := head.position.y + head.size.y
-	var dome := MeshInstance3D.new()
-	var dm := SphereMesh.new()
-	dm.radius = r
-	dm.height = r * 2.0
-	dome.mesh = dm
-	dome.material_override = _wear_mat(hat_c, 0.5)
-	# A flattened cap over the top of the head.
-	dome.scale = Vector3(1.05, 0.62, 1.05)
-	dome.position = Vector3(head.get_center().x, top - r * 0.5, head.get_center().z)
-	_head.add_child(dome)
-	_wear_nodes.append(dome)
-	if kind == "rain":
-		var brim := MeshInstance3D.new()
-		var bm := CylinderMesh.new()
-		bm.top_radius = r * 1.35
-		bm.bottom_radius = r * 1.45
-		bm.height = r * 0.08
-		brim.mesh = bm
-		brim.material_override = dome.material_override
-		brim.position = dome.position + Vector3(0, -r * 0.12, -r * 0.12)
-		brim.rotation.x = 0.18
-		_head.add_child(brim)
-		_wear_nodes.append(brim)
-	else:
-		var bob := MeshInstance3D.new()
-		var sb := SphereMesh.new()
-		sb.radius = r * 0.28
-		sb.height = r * 0.56
-		bob.mesh = sb
-		bob.material_override = _wear_mat(Color("f6f2ea"), 0.9)
-		bob.position = dome.position + Vector3(0, r * 0.5, 0)
-		_head.add_child(bob)
-		_wear_nodes.append(bob)
-		# Scarf: a ring round the neck.
-		var sc := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = cm.top_radius * 0.7
-		tm.outer_radius = cm.top_radius * 1.15
-		sc.mesh = tm
-		sc.material_override = _wear_mat(Color("f6f2ea"), 0.9)
-		sc.position = Vector3(torso.get_center().x, torso.position.y + torso.size.y * 0.95, torso.get_center().z)
-		sc.scale = Vector3(1.0, 0.55, 1.0)
-		_body.add_child(sc)
-		_wear_nodes.append(sc)
+		_put_on(arm, sl)
+	# The hat, down over the hair.
+	var r := minf(head.size.x, head.size.z) * 0.47
+	var hat := _wear_model("wear_rain_hat" if rain else "wear_cold_hat", hat_cols, gloss)
+	hat.scale = Vector3(r, r * 0.85, r)
+	hat.position = Vector3(head.get_center().x, head.end.y - r * 0.5, head.get_center().z)
+	_put_on(_head, hat)
+	if not rain:
+		var sc := _wear_model("wear_scarf", scarf_cols, 0.95)
+		var n := torso.size.x * 0.34
+		sc.scale = Vector3(n, n * 0.8, n * torso.size.z / maxf(0.001, torso.size.x) * 1.1)
+		sc.position = Vector3(torso.get_center().x, torso.end.y - n * 0.28, torso.get_center().z)
+		_put_on(_body, sc)
+
+
+func _put_on(where: Node3D, n: Node3D) -> void:
+	where.add_child(n)
+	_wear_nodes.append(n)
+
+
+func _wear_model(file: String, cols: Dictionary, rough: float) -> Node3D:
+	var path := "res://assets/art/%s.glb" % file
+	if not ResourceLoader.exists(path):
+		return Node3D.new()
+	var m := (load(path) as PackedScene).instantiate() as Node3D
+	var mats := {}
+	for mi in m.find_children("*", "MeshInstance3D", true, false):
+		for si in (mi as MeshInstance3D).mesh.get_surface_count():
+			var src: Material = (mi as MeshInstance3D).mesh.surface_get_material(si)
+			var nm: String = (src.resource_name if src else "").get_slice(".", 0)
+			if not mats.has(nm):
+				mats[nm] = _wear_mat(cols.get(nm, Color.WHITE), rough)
+			(mi as MeshInstance3D).set_surface_override_material(si, mats[nm])
+	return m
 
 
 ## Children of a pivot that aren't part of the chibi model (its parts are CH_*, Hair_*, Pivot_*).
@@ -246,7 +227,7 @@ func _local_box(pivot: Node3D, skip: Array) -> AABB:
 			if n is Node3D:
 				xf = (n as Node3D).transform * xf
 			n = n.get_parent()
-		if inside_skip or mi in _wear_nodes or not (mi as MeshInstance3D).is_visible_in_tree():
+		if inside_skip or not (mi as MeshInstance3D).is_visible_in_tree():
 			continue
 		var b: AABB = xf * (mi as MeshInstance3D).get_aabb()
 		out = b if first else out.merge(b)

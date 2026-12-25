@@ -28,6 +28,7 @@ COLORS = {
     "RoofBrown": "6d4c3d", "RoofRed": "a2483a", "Brick": "a0503a", "DoorDark": "6b3a2e",
     "Burlap": "c9a66b",
     "Coat": "a35f34", "CoatLight": "f3e7d3", "Mane": "3b2719", "Hoof": "35302c", "Muzzle": "6b4030", "Eye": "1d1714", "Pupil": "1d1714",
+    "WearA": "f2c230", "WearB": "e0a81c", "WearC": "f6f2ea", "WearD": "7a5232",
     "Wool": "f5efe2", "Face": "3a3230", "Leather": "8a4f2a", "Blanket": "3f6f8f", "BlanketTrim": "f3e6c8",
     "TruckBody": "86aecb", "Chrome": "d9dcdf", "TailLight": "d8453a",
 }
@@ -1564,6 +1565,121 @@ def _sheep():
         L.append(ball(c, "wl", 0.066, (x, y, 0.27), "Wool", sub=2, scale=(1, 1, 0.8)))
         part(c, L, nm, (x, y, 0.3))
     return c, 1.6
+
+
+# ---------------------------------------------------------------- build-9f: weather clothes
+# Made to a unit size; chibi.gd scales them to the farmer. Coats: 1 wide, 1 tall, standing on 0.
+# Hats: head radius 1, sitting at 0. The scarf: neck radius 1.
+def lathe(c, name, profile, material, segs=28, wave=0, amp=0.0, shape=None):
+    """Spin (radius, height) points round Z. wave/amp: ribs. shape(angle, i, r, z) -> (r, z)."""
+    bm = bmesh.new()
+    rows = []
+    for i, (r, z) in enumerate(profile):
+        row = []
+        for k in range(segs):
+            a = 2 * math.pi * k / segs
+            rr, zz = r * (1 + amp * math.cos(wave * a)), z
+            if shape:
+                rr, zz = shape(a, i, rr, zz)
+            row.append(bm.verts.new((math.cos(a) * rr, math.sin(a) * rr, zz)))
+        rows.append(row)
+    for i in range(len(rows) - 1):
+        for k in range(segs):
+            j = (k + 1) % segs
+            bm.faces.new((rows[i][k], rows[i][j], rows[i + 1][j], rows[i + 1][k]))
+    for row in (rows[0], rows[-1]):
+        if (row[0].co - row[segs // 2].co).length > 1e-4:
+            bm.faces.new(row)
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-5)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return mesh_obj(name, bm, c, material, smooth=True)
+
+
+@builder("wear_rain_coat")
+def _wear_rain_coat():
+    c = new_coll("wear_rain_coat")
+    fold = lambda a, i, r, z: (r * (1 + 0.03 * math.cos(7 * a) * max(0.0, 1 - z * 1.8)), z)
+    P = [lathe(c, "coat", [(0.5, 0.0), (0.575, 0.0), (0.585, 0.035), (0.56, 0.06), (0.53, 0.3), (0.495, 0.55), (0.455, 0.78), (0.39, 0.92), (0.27, 0.99)], "WearA", 42, shape=fold)]
+    P.append(lathe(c, "yoke", [(0.505, 0.6), (0.515, 0.6), (0.478, 0.79), (0.41, 0.93), (0.3, 1.0)], "WearB", 32))
+    P.append(lathe(c, "collar", [(0.3, 0.93), (0.4, 0.93), (0.415, 1.03), (0.37, 1.07), (0.32, 1.03)], "WearA", 28))
+    P.append(box(c, "placket", (0.13, 0.03, 0.88), (0, -0.505, 0.45), "WearB", rot=(-0.15, 0, 0), bevel=0.01))
+    for k, (y, z) in enumerate(((-0.585, 0.17), (-0.555, 0.4), (-0.52, 0.63))):
+        P.append(cyl(c, "btn", 0.035, 0.035, 0.03, (0, y, z), "WearC", verts=12, rot=(math.pi / 2, 0, 0)))
+    for s in (-1, 1):
+        a = s * 0.62
+        P.append(box(c, "pocket", (0.2, 0.05, 0.17), (math.sin(a) * 0.55, -math.cos(a) * 0.55, 0.26), "WearB", rot=(-0.1, 0, a), bevel=0.02))
+        P.append(box(c, "flap", (0.22, 0.06, 0.06), (math.sin(a) * 0.553, -math.cos(a) * 0.553, 0.35), "WearA", rot=(-0.1, 0, a), bevel=0.015))
+    finish(c, P, "RainCoat")
+    return c, 1.9
+
+
+@builder("wear_rain_hat")
+def _wear_rain_hat():
+    c = new_coll("wear_rain_hat")
+    P = [lathe(c, "crown", [(1.0, -0.02), (0.97, 0.2), (0.86, 0.42), (0.64, 0.58), (0.36, 0.67), (0.0, 0.7)], "WearA", 32, wave=8, amp=0.012)]
+    def brim(a, i, r, z):                    # short and turned up in front, long and low behind
+        back = 0.5 + 0.5 * math.sin(a)       # 1 at the back (+Y), 0 in front
+        k = (r - 0.97) / 0.5
+        side = abs(math.cos(a))
+        return 0.97 + k * (0.3 + 0.52 * back), z + k * (0.1 * (1 - back) - 0.42 * back - 0.08 * side)
+    P.append(lathe(c, "brim", [(0.97, 0.03), (1.2, 0.02), (1.47, 0.0), (1.47, -0.06), (1.2, -0.05), (0.97, -0.05)], "WearA", 40, shape=brim))
+    P.append(lathe(c, "band", [(1.0, 0.02), (1.035, 0.02), (1.025, 0.13), (0.985, 0.13)], "WearB", 32))
+    P.append(ball(c, "top", 0.07, (0, 0, 0.71), "WearB", sub=2, scale=(1, 1, 0.5)))
+    finish(c, P, "RainHat")
+    return c, 4.2
+
+
+@builder("wear_cold_coat")
+def _wear_cold_coat():
+    c = new_coll("wear_cold_coat")
+    P = [lathe(c, "body", [(0.47, 0.08), (0.555, 0.1), (0.57, 0.2), (0.545, 0.45), (0.49, 0.72), (0.41, 0.9), (0.28, 0.98)], "WearA", 32)]
+    P.append(lathe(c, "hem", [(0.46, 0.0), (0.535, 0.0), (0.545, 0.07), (0.535, 0.13), (0.46, 0.13)], "WearB", 72, wave=24, amp=0.018))
+    P.append(lathe(c, "neck", [(0.27, 0.9), (0.385, 0.9), (0.395, 0.98), (0.375, 1.06), (0.27, 1.06)], "WearB", 60, wave=20, amp=0.02))
+    P.append(lathe(c, "band", [(0.545, 0.46), (0.552, 0.46), (0.518, 0.66), (0.51, 0.66)], "WearC", 32))
+    for k in range(18):                      # a row of little diamonds, and dots above and below
+        a = 2 * math.pi * k / 18
+        P.append(box(c, "dia", (0.075, 0.02, 0.075), (math.cos(a) * 0.54, math.sin(a) * 0.54, 0.56), "WearA" if k % 2 else "WearB", rot=(0, math.pi / 4, a + math.pi / 2)))
+        for z, r in ((0.38, 0.558), (0.73, 0.492)):
+            P.append(box(c, "dot", (0.035, 0.02, 0.035), (math.cos(a + 0.17) * r, math.sin(a + 0.17) * r, z), "WearC", rot=(0, 0, a + 0.17 + math.pi / 2)))
+    finish(c, P, "Sweater")
+    return c, 1.9
+
+
+@builder("wear_cold_hat")
+def _wear_cold_hat():
+    c = new_coll("wear_cold_hat")
+    P = [lathe(c, "cap", [(1.0, 0.05), (1.0, 0.25), (0.9, 0.5), (0.68, 0.7), (0.38, 0.82), (0.0, 0.86)], "WearA", 80, wave=20, amp=0.02)]
+    P.append(lathe(c, "cuff", [(0.98, -0.1), (1.09, -0.1), (1.12, 0.05), (1.09, 0.22), (0.98, 0.22)], "WearC", 88, wave=22, amp=0.022))
+    P.append(lathe(c, "stripe", [(0.99, 0.34), (1.0, 0.34), (0.935, 0.47), (0.92, 0.47)], "WearB", 80, wave=20, amp=0.02))
+    prims = [("b", (0, 0, 1.02), 0.2)]
+    for k in range(26):
+        a = k * 2.39996
+        u = 1 - 2 * (k + 0.5) / 26
+        r = math.sqrt(1 - u * u)
+        prims.append(("b", (math.cos(a) * r * 0.2, math.sin(a) * r * 0.2, 1.02 + u * 0.2), 0.075))
+    P.append(clay(c, "bob", prims, "WearC", 0.035, 1, 500))
+    finish(c, P, "KnitHat")
+    return c, 3.6
+
+
+@builder("wear_scarf")
+def _wear_scarf():
+    c = new_coll("wear_scarf")
+    prims = []
+    for k in range(30):
+        a = 2 * math.pi * k / 30
+        prims.append(("b", (math.cos(a) * 0.86, math.sin(a) * 0.86, 0.05 * math.sin(3 * a)), 0.27, (1, 1, 0.95)))
+        prims.append(("b", (math.cos(a) * 0.8, math.sin(a) * 0.8, 0.27 + 0.05 * math.cos(2 * a)), 0.23))
+    P = [clay(c, "ring", prims, "WearC", 0.05, 3, 900)]
+    P.append(ball(c, "knot", 0.26, (0.34, -1.02, 0.03), "WearC", sub=2, scale=(1, 0.8, 1)))
+    for x, y, L, rz in ((0.28, -1.13, 1.25, -0.08), (0.56, -1.02, 0.95, 0.16)):
+        P.append(box(c, "tail", (0.34, 0.12, L), (x, y, -L / 2 - 0.05), "WearC", rot=(0.06, rz, 0), bevel=0.04))
+        for q in (0.62, 0.78):
+            P.append(box(c, "st", (0.35, 0.13, 0.09), (x - math.sin(rz) * L * (q - 0.5) , y, -L * q - 0.05), "WearA", rot=(0.06, rz, 0), bevel=0.02))
+        for k in range(5):
+            P.append(box(c, "fr", (0.035, 0.05, 0.14), (x - 0.13 + k * 0.065 - math.sin(rz) * L * 0.52, y - 0.0, -L - 0.1), "WearC", rot=(0, rz, 0)))
+    finish(c, P, "Scarf")
+    return c, 4.4
 
 
 def export(coll, name):

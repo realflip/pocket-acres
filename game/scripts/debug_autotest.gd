@@ -3862,6 +3862,29 @@ func _test_9b() -> void:
 	await _stage_out(keep)
 
 
+## build-9f: the modelled weather clothes, front and back, on two farmers.
+func _test_9f() -> void:
+	if not Game.is_blank() or main.player.chibi == null:
+		return
+	var keep: Dictionary = await _stage_in({})
+	Game.put_away()
+	var wx := Game.weather
+	for w in ["rain", "snow"]:
+		Game.weather = w
+		main._update_wear()
+		for turn in [0.6, 3.6]:
+			main.player.model.rotation.y = turn
+			_focus(main.player.global_position + Vector3(0, 0.45, 0), 1.7)
+			await _frames(25)
+			main.player.model.rotation.y = turn
+			await _frames(2)
+			await _shot("9f_%s_%s" % [w, "front" if turn < 1.0 else "back"])
+	Game.weather = wx
+	main._update_wear()
+	_log("9f clothes: %s" % [["wear_rain_coat", "wear_rain_hat", "wear_cold_coat", "wear_cold_hat", "wear_scarf"].map(func(f): return ResourceLoader.exists("res://assets/art/%s.glb" % f))])
+	await _stage_out(keep)
+
+
 ## build-9e: our own sheep and horse, walking, grazing and ridden.
 func _test_9e() -> void:
 	if not Game.is_blank() or main.build == null:
