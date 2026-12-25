@@ -90,16 +90,16 @@ func _recipes(body: VBoxContainer, lead: Label, m: Dictionary, nm: String) -> vo
 		v.add_child(UiKit.label("%s  ·  sells for %d" % [Game.item_name(r.out), Game.ITEMS[r.out].sell] if Game.ITEMS[r.out].has("sell") else "%s  ·  for the biggest buildings" % Game.item_name(r.out), 20))
 		var need := PackedStringArray()
 		for id in r.needs:
-			need.append("%d %s (you have %d)" % [r.needs[id], Game.item_name(id).to_lower(), Game.material_count(id) if id in Game.MATERIALS else Game.stock_count(id)])
+			need.append("%d %s (%d)" % [r.needs[id], Game.item_name(id).to_lower(), Game.material_count(id) if id in Game.MATERIALS else Game.stock_count(id)])
 		v.add_child(UiKit.label(", ".join(need), 15, UiKit.MUTED, false))
-		v.custom_minimum_size.x = 400
+		v.custom_minimum_size.x = 430
 		row.add_child(v)
 		var b := UiKit.button("Make %d" % most if most > 0 else "Make", "green", 18)
 		b.disabled = most <= 0
 		b.pressed.connect(func():
 			var n := Game.recipe_load(piece, r)
 			if n > 0:
-				Sfx.play("plant", -2.0)
+				Sfx.play({"sawmill": "saw", "oven": "fire", "smokehouse": "fire"}.get(piece.kind, "machine"), -2.0)
 				Game.toast.emit("The %s is making %d %s: ready tomorrow" % [nm, n, Game.item_name(r.out).to_lower()], r.out)
 			closed.emit())
 		row.add_child(b)

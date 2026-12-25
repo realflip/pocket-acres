@@ -237,6 +237,12 @@ func _ready() -> void:
 ## A horse (local +Z forward, like the other animals): chestnut or grey, dark mane and tail.
 ## Also used, turned to face +X, as the ride under the farmer.
 static func build_horse(grey: bool) -> Node3D:
+	var rig := AnimalRig.make("horse", {"Coat": ["b7b1a8" if grey else "a35f34", 0.8], "CoatLight": ["e9e4da" if grey else "f3e7d3", 0.85],
+		"Muzzle": ["7d766e" if grey else "6b4030", 0.85], "Mane": ["6a645e" if grey else "3b2719", 0.9], "Hoof": ["35302c", 0.7], "Eye": ["1d1714", 0.2],
+		"Leather": ["8a4f2a", 0.6], "Blanket": ["b8453a" if grey else "3f6f8f", 0.95], "BlanketTrim": ["f3e6c8", 0.95], "Brass": ["d8b25a", 0.35]}, 1.0, 0.42)
+	if rig:
+		rig.part("Saddle", false)
+		return rig
 	var root := Node3D.new()
 	var coat := StandardMaterial3D.new()
 	coat.albedo_color = Color("b9b2a6") if grey else Color("9a5a32")
@@ -322,6 +328,10 @@ static func build_horse(grey: bool) -> Node3D:
 
 ## A round, fluffy sheep: a cloud of wool balls, a dark face and little legs.
 func _build_sheep(black: bool) -> Node3D:
+	var rig := AnimalRig.make("sheep", {"Wool": ["4a4340" if black else "f5efe2", 0.98], "Face": ["efe7da" if black else "3a3230", 0.85],
+		"Muzzle": ["d9c7b8" if black else "5a4c48", 0.85], "Eye": ["1d1714" if black else "f7f3ea", 0.3], "Pupil": ["1d1714", 0.2], "Hoof": ["26211f", 0.7]}, 0.75, 0.2)
+	if rig:
+		return rig
 	var root := Node3D.new()
 	var wool := _mat(Color("3a3533") if black else Color("f4efe6"))
 	var face := _mat(Color("2e2a28") if not black else Color("f4efe6"))
@@ -613,6 +623,10 @@ func _update_sleep(c: Critter, delta: float) -> bool:
 	return false
 
 
+static func voice_of(kind: String) -> String:
+	return {"cow": "moo", "sheep": "baa", "horse": "neigh", "duck": "quack"}.get(kind, "cluck")
+
+
 ## Hens and ducks dash away from a running farmer; hungry cows and sheep come to you.
 func _react(c: Critter, delta: float) -> void:
 	if player == null or not player.visible:
@@ -633,7 +647,7 @@ func _react(c: Critter, delta: float) -> void:
 			c.wait = 0.0
 			_play(c, "Walk")
 			if _rng.randf() < 0.5:
-				Sfx.play("cluck", -10.0, 0.2)
+				Sfx.play(voice_of(c.kind), -10.0, 0.2)
 	elif c.kind in ["cow", "sheep", "horse"] and int(Game.pen(pen_key).hay) == 0 and in_pen(pp) and d < 3.5:
 		c.follow_t -= delta
 		if c.follow_t <= 0.0:
@@ -651,7 +665,8 @@ func _process(delta: float) -> void:
 	if _voice_t <= 0.0:
 		_voice_t = _rng.randf_range(10.0, 22.0)
 		if Game.clock_running and Game.hour() >= 6.0 and Game.hour() < 20.0:
-			Sfx.play("moo" if _rng.randf() < 0.35 else "cluck", _rng.randf_range(-18.0, -12.0), 0.12)
+			if not critters.is_empty(): # build-9e: someone who really lives here
+				Sfx.play(voice_of(critters.values()[_rng.randi() % critters.size()].kind), _rng.randf_range(-18.0, -12.0), 0.12)
 	_water_marker.position.y = TROUGH.y + 0.95 + sin(_marker_t * 3.0) * 0.08
 	_feeder_marker.position.y = FEEDER.y + 1.0 + sin(_marker_t * 3.0 + 1.0) * 0.08
 	for id in critters:
@@ -698,7 +713,7 @@ func _process(delta: float) -> void:
 		elif c.kind == "duck":
 			c.model.rotation.z = sin(c.t * 10.0) * 0.12 # waddle
 		elif c.kind == "sheep":
-			c.model.position.y = absf(sin(c.t * 8.0)) * 0.02
+			c.model.position.y = 0.0 if c.model is AnimalRig else absf(sin(c.t * 8.0)) * 0.02
 
 
 func _near_spot(from: Vector3, r: float) -> Vector3:
@@ -715,6 +730,8 @@ func _near_spot(from: Vector3, r: float) -> Vector3:
 
 
 func _play(c: Critter, n: String) -> void:
+	if c.model is AnimalRig:
+		(c.model as AnimalRig).act = n
 	if c.anim and c.anim.has_animation(n) and c.anim.current_animation != n:
 		c.anim.play(n, 0.2)
 

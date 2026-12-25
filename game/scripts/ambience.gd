@@ -447,7 +447,8 @@ func _update_smoke(delta: float) -> void:
 	for k in _smoke:
 		var p = _smoke[k]
 		if is_instance_valid(p):
-			p.emitting = on
+			# build-9e: the oven and the smokehouse smoke while they're working.
+			p.emitting = bool(k.get_meta("job")) if is_instance_valid(k) and k.has_meta("job") else on
 
 
 # ---------- lit windows ----------

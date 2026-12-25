@@ -6,6 +6,11 @@ const SFX_DIR := "res://audio/sfx/"
 const POOL_SIZE := 14
 const MUSIC_DAY := "res://audio/music/music_day.ogg"
 const MUSIC_NIGHT := "res://audio/music/music_night.ogg"
+## build-9e: a day tune for each season and a new night one (written and played in code,
+## tools/synth_seasons.py). Without them, or with SEASONAL false, the two older loops play.
+const SEASONAL := true
+const MUSIC_SEASON := "res://audio/music/music_%s.ogg"
+const MUSIC_NIGHT_NEW := "res://audio/music/music_night2.ogg"
 ## UI sounds from the Kenney UI Pack (CC0, build-8b): a call to the old name plays the Kenney
 ## file instead, trimmed (dB) to sit at the level of our own sounds. Our synth versions stay as
 ## a fallback if a file is missing.
@@ -41,8 +46,10 @@ func _ready() -> void:
 		p.bus = "SFX"
 		add_child(p)
 		_pool.append(p)
-	_day_player = _music_player(MUSIC_DAY)
-	_night_player = _music_player(MUSIC_NIGHT)
+	_day_player = _music_player(_day_track())
+	_night_player = _music_player(MUSIC_NIGHT_NEW if SEASONAL and ResourceLoader.exists(MUSIC_NIGHT_NEW) else MUSIC_NIGHT)
+	_track = _day_track()
+	Game.day_started.connect(func(_d): _season_music())
 	_night_player.volume_db = -60.0
 	_day_player.play()
 	_night_player.play()
@@ -58,6 +65,34 @@ func _ready() -> void:
 	Game.coins_changed.connect(_on_coins)
 	Game.chores_changed.connect(_on_chores)
 	Game.hotbar_changed.connect(func(_s): play("select", -4.0))
+
+
+var _track := ""
+
+
+func _day_track() -> String:
+	var p := MUSIC_SEASON % Game.season()
+	return p if SEASONAL and ResourceLoader.exists(p) else MUSIC_DAY
+
+
+## A new season (or a loaded farm in another one): fade over to its tune.
+func _season_music() -> void:
+	var want := _day_track()
+	if want == _track or _day_player == null:
+		return
+	_track = want
+	var st: AudioStream = load(want)
+	if st is AudioStreamOggVorbis:
+		st.loop = true
+	if _music_tween:
+		_music_tween.kill()
+	_music_tween = create_tween()
+	_music_tween.tween_property(_day_player, "volume_db", -60.0, 0.1 if _night else 2.0)
+	_music_tween.tween_callback(func():
+		_day_player.stream = st
+		_day_player.play())
+	if not _night:
+		_music_tween.tween_property(_day_player, "volume_db", 0.0, 2.0)
 
 
 func _music_player(path: String) -> AudioStreamPlayer:
@@ -101,6 +136,11 @@ func stream_name(name: String) -> String:
 
 func step() -> void:
 	play("step%d" % randi_range(0, 3), -6.0, 0.1, 120)
+
+
+## Horse hooves.
+func hoof() -> void:
+	play("hoof%d" % randi_range(0, 1), -7.0, 0.1, 120)
 
 
 func _on_coins(v: int) -> void:
@@ -165,3 +205,4 @@ func _crossfade() -> void:
 func sync() -> void:
 	_coins = Game.coins
 	_chores_done = Game.chores_rewarded
+	_season_music()

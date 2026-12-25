@@ -345,7 +345,10 @@ func _physics_process(delta: float) -> void:
 		_step_t -= delta
 		if _step_t <= 0.0 and visible:
 			_step_t = 0.27 if running else 0.38
-			Sfx.step()
+			if ride == null:
+				Sfx.step()
+			elif ride.get_child_count() > 0 and ride.get_child(0) is AnimalRig: # (the tractor has no feet)
+				Sfx.hoof()
 			if running:
 				Vfx.dust(get_parent(), global_position, 3, Color("c9a77c"))
 	elif _action_lock <= 0.0:

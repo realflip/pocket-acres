@@ -144,3 +144,46 @@ def chuffs(n, gap, d=0.16):
 train = mix((0, chuffs(14, 0.24) * 0.5), (0.25, whistle(0.55, 0.01)), (0.95, whistle(1.0, 0.01)))
 save("train", lp(train, 3000), 0.5)
 print("ok", len(os.listdir(OUT)))
+
+# --- build-9e: more animal voices, hooves, the new machines. (After everything else, like the
+# train, so the random draws above stay the same.)
+def voice(f, d, formants, rough=0.0, att=0.05, rel=0.12):
+    """A buzzy source through a few resonances: f = the pitch curve (Hz per sample)."""
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    src = sum(np.sin(k * ph) / k ** 0.8 for k in range(1, 26)) + rough * noise(d)[:len(f)] * 2
+    y = sum(g * bp(src, lo, hi) for lo, hi, g in formants)
+    tt = np.arange(len(f)) / SR
+    return y * np.minimum(1, tt / att) * np.minimum(1, np.maximum(0, d - tt) / rel)
+def baa(d=0.85, f0=310):
+    tt = t(d)
+    wob = np.clip((tt - 0.1) / 0.1, 0, 1)
+    f = f0 * (1.0 + 0.07 * np.sin(np.pi * tt / d) - 0.1 * tt / d + 0.035 * wob * np.sin(2 * np.pi * 8.5 * tt))
+    y = voice(f, d, ((600, 1000, 1.0), (1500, 2100, 0.7), (2500, 3200, 0.25)), 0.12)
+    return lp(y * (1 - 0.42 * wob * (0.5 + 0.5 * np.sin(2 * np.pi * 8.5 * tt))), 4200)
+save("baa", baa(), 0.42)
+def neigh(d=1.35):
+    tt = t(d)
+    f = np.interp(tt, [0, 0.12, 0.35, 0.9, d], [650, 1050, 980, 620, 380]) * (1 + 0.06 * np.sin(2 * np.pi * 11 * tt) * np.clip(tt / 0.2, 0, 1))
+    y = voice(f, d, ((700, 1300, 1.0), (1700, 2700, 0.6)), 0.18, 0.05, 0.25)
+    y *= 1 - 0.4 * (0.5 + 0.5 * np.sin(2 * np.pi * 11 * tt))
+    snort = bp(noise(0.4), 250, 1500) * env(int(SR * 0.4), 0.02, curve=5) * (0.6 + 0.4 * np.sin(2 * np.pi * 24 * t(0.4)))
+    return lp(mix((0, y / np.max(np.abs(y))), (1.3, snort * 0.7)), 4000)
+save("neigh", neigh(), 0.4)
+def quack(f0, d=0.17):
+    tt = t(d)
+    f = f0 * (1.12 - 0.3 * tt / d)
+    return voice(f, d, ((900, 1500, 1.0), (2000, 2900, 0.6)), 0.25, 0.012, 0.06)
+save("quack", mix((0, quack(255)), (0.23, quack(240) * 0.9), (0.44, quack(225) * 0.7)), 0.4)
+for i in range(2):   # hooves on grass
+    d = 0.12
+    y = mix((0, lp(noise(d), 700 + i * 120) * env(int(SR * d), 0.001, curve=13)), (0, sine_sweep(190 - i * 25, 85, 0.07) * env(int(SR * 0.07), 0.001, curve=9) * 0.7))
+    save(f"hoof{i}", mix((0, y), (0.085, y * 0.6)), 0.4)
+wood = lambda f: tone(f, 0.1, (1, 0.4, 0.2), 20) + lp(noise(0.1), 1800) * env(int(SR * 0.1), 0.001, curve=22) * 0.6
+save("machine", mix((0, wood(210)), (0.12, bp(noise(0.5), 500, 2200) * np.abs(np.sin(np.linspace(0, 14, int(SR * 0.5)))) ** 3 * 0.5), (0.2, wood(170) * 0.6), (0.42, wood(190) * 0.6), (0.66, wood(240) * 0.8)), 0.45)
+d = 0.9; tt = t(d)
+saw_n = bp(noise(d), 1800, 6500) * (0.55 + 0.45 * np.sin(2 * np.pi * 5.5 * tt)) + 0.35 * sum(np.sin(2 * np.pi * 620 * k * tt * (1 + 0.02 * np.sin(2 * np.pi * 5.5 * tt))) / k for k in range(1, 5))
+save("saw", saw_n * np.minimum(1, tt / 0.08) * np.minimum(1, (d - tt) / 0.25), 0.3)
+d = 1.4; tt = t(d)
+buzz = sum(np.sin(2 * np.pi * np.cumsum(f * (1 + 0.03 * np.sin(2 * np.pi * r * tt + r))) / SR) * w for f, r, w in ((215, 3.1, 1), (228, 2.3, .8), (430, 3.7, .5), (652, 2.9, .25)))
+save("bees", lp(buzz, 1800) * np.sin(np.pi * tt / d) ** 1.5, 0.22)
+save("fire", mix((0, lp(noise(0.9), 500) * np.sin(np.pi * np.linspace(0, 1, int(SR * 0.9))) * 0.5), *[(rng.uniform(0.05, 0.8), bp(noise(0.03), 1500, 6000) * env(int(SR * 0.03), 0.001, curve=9) * rng.uniform(0.4, 1)) for _ in range(12)]), 0.35)

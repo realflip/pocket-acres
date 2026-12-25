@@ -2084,7 +2084,7 @@ func _do_interact(t: Dictionary) -> void:
 				ride_horse(t.id)
 				return
 			player.do_action(apos, "reach")
-			Sfx.play({"cow": "moo", "sheep": "pet"}.get(a.kind, "cluck"), -4.0, 0.1)
+			Sfx.play(AnimalsScript.voice_of(a.kind), -4.0, 0.1)
 			var did := false
 			var prod := Game.product_of(a.kind)
 			if Game.milk_cow(t.id):
@@ -3343,7 +3343,7 @@ func open_first_animals(p: Dictionary) -> void:
 		close_panels()
 		if Game.choose_first(p, kind):
 			layout_changed()
-			Sfx.play("moo" if kind in ["cow", "sheep"] else "cluck", -4.0)
+			Sfx.play(AnimalsScript.voice_of(kind), -4.0)
 			Vfx.sparkle(self, world.piece_center(p) + Vector3(0, 0.8, 0), Color("ffe27a"), 20)
 			Game.toast.emit({"chicken": "Two hens have moved in!", "duck": "Two ducks have moved in!", "cow": "A cow has moved in!", "sheep": "A sheep has moved in!"}[kind], kind))
 	hud.open_modal(panel)
@@ -3510,6 +3510,8 @@ func use_machine(p: Dictionary) -> void:
 		if n > 0:
 			player.do_action(world.piece_center(p), "reach")
 			Sfx.play("harvest", -2.0)
+			if p.kind == "hive":
+				Sfx.play("bees", -4.0)
 			Vfx.float_item(self, world.piece_center(p) + Vector3(0, 0.8, 0), out, n)
 			world.refresh_pieces()
 			main_season_adopt()
@@ -3583,11 +3585,13 @@ func ride_horse(id: String) -> void:
 	var ride := Node3D.new()
 	var h: Node3D = animals.build_horse(id.hash() % 2 == 0)
 	h.rotation.y = PI / 2.0 # the ride faces +X
+	if h is AnimalRig:
+		(h as AnimalRig).part("Saddle", true)
 	ride.add_child(h)
 	player.mount(ride, Game.HORSE_SPEED, Vector3(0.0, 0.5, 0.0), 0.22)
 	ride_kind = "horse"
 	_ride_horse = id
-	Sfx.play("pet", -2.0)
+	Sfx.play("neigh", -6.0)
 	Game.toast.emit("Riding %s. Press E to hop off" % Game.animals[id].name, "horse")
 
 

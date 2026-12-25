@@ -1207,6 +1207,7 @@ func _run_build() -> void:
 	await _test_9b()
 	await _test_9c()
 	await _test_9d()
+	await _test_9e()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3858,6 +3859,77 @@ func _test_9b() -> void:
 	var m0 := Game.material_count("lumber")
 	Game.start_rebuild(Game.layout.pieces[-1])
 	_log("9b shed: lumber you can use %d -> %d while it's rebuilt; well needs %d sessions" % [m0, Game.material_count("lumber"), Game.rebuild_sessions({"kind": "well", "built": 1})])
+	await _stage_out(keep)
+
+
+## build-9e: our own sheep and horse, walking, grazing and ridden.
+func _test_9e() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	var barn := _new_piece(940, "barn", 3, 11, PI / 2.0)
+	barn["first"] = "sheep"
+	barn.level = 2
+	barn.extra = 3
+	var st := _new_piece(941, "stable", 12, 11, PI / 2.0)
+	st.others = {"horse": 2}
+	var keep: Dictionary = await _stage_in({"pieces": [barn, st], "pens": [{"id": 3, "x": 6, "z": 10, "w": 5, "h": 5}, {"id": 4, "x": 14, "z": 10, "w": 5, "h": 5}]})
+	for k in ["3", "4"]:
+		Game.pen(k).hay = 9
+		Game.pen(k).water = 9
+	main.refresh_herds()
+	var kinds := {}
+	var rigs := 0
+	for h in main.herds:
+		for id in h.critters:
+			kinds[h.critters[id].kind] = int(kinds.get(h.critters[id].kind, 0)) + 1
+			if h.critters[id].model is AnimalRig:
+				rigs += 1
+	_log("9e animals %s, with the new models %d" % [kinds, rigs])
+	await get_tree().create_timer(2.0).timeout
+	_focus(Game.tile_world(8, 12), 4.0)
+	await _frames(20)
+	await _shot("9e_sheep")
+	_focus(Game.tile_world(16, 12), 4.0)
+	await _frames(20)
+	await _shot("9e_horses")
+	var miss := []
+	for s in ["baa", "neigh", "quack", "hoof0", "hoof1", "machine", "saw", "bees", "fire"]:
+		if Sfx.stream_name(s) == "":
+			miss.append(s)
+	var tracks := []
+	var d1 := Game.day
+	for q in 4:
+		Game.day = 1 + q * Game.season_days
+		tracks.append(Sfx._day_track().get_file())
+	Game.day = d1
+	_log("9e sounds missing %s; day tunes %s" % [miss, tracks])
+	# A walking horse swings its legs; a grazing one puts its head down.
+	var hh = main.herd_by_key("4")
+	var hid: String = hh.critters.keys()[0]
+	var rig: AnimalRig = hh.critters[hid].model
+	var swing := 0.0
+	hh.critters[hid].target = Game.tile_world(18, 14)
+	hh.critters[hid].wait = 0.0
+	for k in 60:
+		await _frames(1)
+		swing = maxf(swing, absf(rig._legs[0][0].rotation.x))
+	hh.set_process(false)
+	rig.act = "Eating"
+	await get_tree().create_timer(1.4).timeout
+	_log("9e horse: leg swing up to %.2f, head down %.2f, saddle hidden %s" % [swing, rig._head.rotation.x, not (rig.find_child("Saddle", true, false) as Node3D).visible])
+	_focus(rig.global_position, 2.6)
+	await _frames(20)
+	await _shot("9e_horse_grazing")
+	hh.set_process(true)
+	main.player.global_position = Game.tile_world(12, 16) + Vector3(0, 0.05, 0)
+	main.ride_horse(hid)
+	main.go_to(Game.tile_world(18, 17), 0.2)
+	await _frames(35)
+	_focus(main.player.global_position, 3.0)
+	await _frames(12)
+	await _shot("9e_riding")
+	await _wait_walk()
+	main.hop_off()
 	await _stage_out(keep)
 
 

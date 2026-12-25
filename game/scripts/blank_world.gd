@@ -1897,6 +1897,9 @@ func refresh_pieces() -> void:
 			_add_repair_sign(n, p)
 		elif Game.MACHINES.has(p.kind) and not p.get("job", {}).is_empty():
 			_add_machine_sign(n, p)
+		if p.kind in ["oven", "smokehouse"]:
+			for mk in n.find_children("ChimneyTop", "Marker3D", true, false):
+				mk.set_meta("job", not p.get("job", {}).is_empty() and not Game.machine_ready(p) and Game.piece_done(p))
 		n.position = piece_center(p)
 		n.rotation.y = p.rot
 		add_child(n)

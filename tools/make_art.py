@@ -27,6 +27,8 @@ COLORS = {
     "Cream": "f3e6c8", "Blue": "3f6f8f", "Light": "fff3c4",
     "RoofBrown": "6d4c3d", "RoofRed": "a2483a", "Brick": "a0503a", "DoorDark": "6b3a2e",
     "Burlap": "c9a66b",
+    "Coat": "a35f34", "CoatLight": "f3e7d3", "Mane": "3b2719", "Hoof": "35302c", "Muzzle": "6b4030", "Eye": "1d1714", "Pupil": "1d1714",
+    "Wool": "f5efe2", "Face": "3a3230", "Leather": "8a4f2a", "Blanket": "3f6f8f", "BlanketTrim": "f3e6c8",
     "TruckBody": "86aecb", "Chrome": "d9dcdf", "TailLight": "d8453a",
 }
 
@@ -1418,6 +1420,150 @@ def _m_loom():
         P.append(ball(c, "yarn", 0.07, (-0.33 + dx, -0.34 + dy, 0.15), m))
     finish(c, P, "Loom")
     return c, 2.0
+
+
+# ---------------------------------------------------------------- build-9e: sheep and horse
+# Parts stay separate objects, each with its origin at the joint, so the game can move them
+# (game/scripts/animal_rig.gd): Body, Head, Tail, LegFL, LegFR, LegBL, LegBR, Saddle.
+def clay(c, name, prims, material, voxel=0.018, smooth=6, faces=900):
+    """Balls and limbs melted into one soft shape. prims: ("b", centre, radius, scale) or
+    ("r", a, b, r1, r2)."""
+    obs = []
+    for q in prims:
+        if q[0] == "b":
+            obs.append(ball(c, "p", q[2], q[1], material, sub=3, scale=q[3] if len(q) > 3 else (1, 1, 1)))
+        else:
+            a, b = Vector(q[1]), Vector(q[2])
+            n = max(2, int((b - a).length / (min(q[3], q[4]) * 0.45)))
+            for i in range(n + 1):
+                t = i / n
+                obs.append(ball(c, "p", q[3] + (q[4] - q[3]) * t, a.lerp(b, t), material, sub=2))
+    ob = join(c, obs, name)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    m = ob.modifiers.new("r", "REMESH"); m.mode = "VOXEL"; m.voxel_size = voxel; m.use_smooth_shade = True
+    s = ob.modifiers.new("s", "SMOOTH"); s.iterations = smooth; s.factor = 0.5
+    apply_mods(ob)
+    k = len(ob.data.polygons)
+    if k > faces:
+        d = ob.modifiers.new("d", "DECIMATE"); d.ratio = faces / k
+        apply_mods(ob)
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
+def part(c, obs, name, pivot):
+    """Join obs into one named part whose origin is the joint."""
+    ob = join(c, obs, name)
+    bpy.context.view_layer.objects.active = ob
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    ob.data.transform(Matrix.Translation(-Vector(pivot)))
+    ob.location = pivot
+    return ob
+
+
+@builder("horse")
+def _horse():
+    c = new_coll("horse")
+    body = clay(c, "b", [("b", (0, 0.3, 0.7), 0.225, (0.95, 1.05, 1.0)), ("b", (0, 0.02, 0.69), 0.205, (0.98, 1.3, 0.98)),
+                         ("b", (0, -0.27, 0.72), 0.215, (0.92, 1.0, 1.02)), ("b", (0, -0.42, 0.78), 0.13),
+                         ("b", (0.09, 0.36, 0.62), 0.14), ("b", (-0.09, 0.36, 0.62), 0.14),
+                         ("b", (0.09, -0.3, 0.62), 0.12), ("b", (-0.09, -0.3, 0.62), 0.12)], "Coat", 0.02, 8, 900)
+    part(c, [body], "Body", (0, 0, 0))
+    # head and neck, turning where the neck meets the shoulders
+    nk = (0, -0.36, 0.8)
+    H = [clay(c, "h", [("r", (0, -0.33, 0.78), (0, -0.53, 1.16), 0.15, 0.1), ("b", (0, -0.57, 1.2), 0.125, (0.92, 1.05, 1.0)),
+                       ("r", (0, -0.6, 1.19), (0, -0.78, 1.06), 0.105, 0.085)], "Coat", 0.016, 6, 800)]
+    H.append(ball(c, "muz", 0.095, (0, -0.815, 1.035), "Muzzle", sub=2, scale=(0.92, 0.95, 0.88)))
+    bz = ball(c, "blaze", 0.1, (0, -0.655, 1.165), "CoatLight", sub=2, scale=(0.32, 1.5, 0.5))
+    bz.rotation_euler = (0.62, 0, 0)
+    bz.location = (0, -0.7, 1.175)
+    H.append(bz)
+    for s in (-1, 1):
+        H.append(ball(c, "nos", 0.016, (s * 0.045, -0.893, 1.06), "Hoof", sub=1))
+        H.append(ball(c, "eye", 0.026, (s * 0.103, -0.625, 1.215), "Eye", sub=2, scale=(0.6, 1, 1.25)))
+        H.append(ball(c, "gl", 0.008, (s * 0.118, -0.635, 1.228), "CoatLight", sub=1))
+        e = cyl(c, "ear", 0.042, 0.008, 0.13, (s * 0.062, -0.525, 1.36), "Coat", verts=8, rot=(-0.12, s * 0.22, 0))
+        e.scale = (1, 0.6, 1)
+        H.append(e)
+        e2 = cyl(c, "earin", 0.024, 0.004, 0.09, (s * 0.062, -0.545, 1.35), "Muzzle", verts=6, rot=(-0.12, s * 0.22, 0))
+        e2.scale = (1, 0.5, 1)
+        H.append(e2)
+    mane = []
+    for k in range(8):                       # the mane, falling to one side
+        t = k / 7.0
+        y, z = -0.27 - 0.23 * t, 0.98 + 0.33 * t
+        mane.append(("b", (0.0, y, z), 0.052, (0.8, 1.1, 1.0)))
+        mane.append(("b", (0.075, y - 0.01, z - 0.07), 0.052, (0.7, 1.05, 1.3)))
+        if k < 6:
+            mane.append(("b", (0.115, y - 0.02, z - 0.16), 0.042, (0.65, 1.0, 1.3)))
+    mane += [("b", (0, -0.57, 1.335), 0.055), ("b", (0.01, -0.635, 1.3), 0.045, (0.9, 1, 1.2)), ("b", (0.02, -0.675, 1.255), 0.032, (0.9, 0.9, 1.4))]
+    H.append(clay(c, "mane", mane, "Mane", 0.014, 2, 700))
+    part(c, H, "Head", nk)
+    part(c, [clay(c, "t", [("r", (0, 0.5, 0.86), (0, 0.6, 0.78), 0.05, 0.065), ("r", (0, 0.6, 0.78), (0, 0.63, 0.5), 0.068, 0.075),
+                           ("r", (0, 0.63, 0.5), (0, 0.6, 0.32), 0.07, 0.02)], "Mane", 0.016, 3, 260)], "Tail", (0, 0.5, 0.84))
+    for nm, x, y in (("LegFL", 0.115, -0.3), ("LegFR", -0.115, -0.3), ("LegBL", 0.115, 0.34), ("LegBR", -0.115, 0.34)):
+        back = y > 0
+        kn = (x, y + (0.05 if back else -0.01), 0.33)
+        L = [clay(c, "l", [("r", (x, y, 0.62), kn, 0.1 if back else 0.085, 0.055), ("r", kn, (x, y, 0.13), 0.05, 0.046)], "Coat", 0.014, 4, 260)]
+        L.append(cyl(c, "sock", 0.062, 0.05, 0.13, (x, y, 0.125), "CoatLight", verts=12, bevel=0.012))
+        L.append(cyl(c, "hoof", 0.072, 0.056, 0.075, (x, y - 0.006, 0.038), "Hoof", verts=12, bevel=0.01))
+        part(c, L, nm, (x, y, 0.6))
+    # the saddle, shown while you ride
+    S = []
+    bl = clay(c, "bk", [("b", (0, 0.03, 0.715), 0.215, (1.04, 0.95, 1.0))], "Blanket", 0.018, 2, 500)
+    bm = bmesh.new(); bm.from_mesh(bl.data)
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < 0.66], context="VERTS"); bm.to_mesh(bl.data); bm.free()
+    S.append(bl)
+    for s in (-1, 1):
+        S.append(rod(c, "strap", (s * 0.2, 0.0, 0.78), (s * 0.225, 0.0, 0.5), 0.014, "Leather"))
+        S.append(cyl(c, "stir", 0.045, 0.045, 0.02, (s * 0.232, 0.0, 0.47), "Brass", verts=12, rot=(0, math.pi / 2, 0)))
+    S.append(clay(c, "seat", [("b", (0, 0.02, 0.905), 0.12, (1.0, 1.15, 0.42)), ("b", (0, 0.15, 0.94), 0.085, (1.2, 0.5, 0.8)), ("b", (0, -0.1, 0.945), 0.045, (0.9, 0.9, 1.3))], "Leather", 0.014, 3, 420))
+    part(c, S, "Saddle", (0, 0, 0))
+    return c, 2.2
+
+
+@builder("sheep")
+def _sheep():
+    c = new_coll("sheep")
+    rnd = random.Random(5)
+    prims = [("b", (0, 0.02, 0.42), 0.24, (1.0, 1.3, 0.95))]
+    for k in range(46):                      # curls all over a barrel
+        a = k * 2.39996
+        u = 1 - 2 * (k + 0.5) / 46
+        r = math.sqrt(1 - u * u)
+        p = Vector((math.cos(a) * r * 0.225, 0.02 + u * 0.3, 0.42 + math.sin(a) * r * 0.21))
+        prims.append(("b", p, 0.068 + rnd.random() * 0.018))
+    body = clay(c, "b", prims, "Wool", 0.017, 1, 1700)
+    part(c, [body], "Body", (0, 0, 0))
+    nk = (0, -0.28, 0.5)
+    H = [clay(c, "f", [("b", (0, -0.4, 0.57), 0.1, (0.92, 1.0, 1.05)), ("r", (0, -0.42, 0.56), (0, -0.51, 0.49), 0.085, 0.066), ("r", (0, -0.28, 0.5), (0, -0.38, 0.56), 0.09, 0.085)], "Face", 0.014, 5, 520)]
+    H.append(ball(c, "mz", 0.052, (0, -0.548, 0.475), "Muzzle", sub=2, scale=(1.05, 0.7, 0.8)))
+    for s in (-1, 1):
+        H.append(ball(c, "nos", 0.009, (s * 0.018, -0.582, 0.487), "Hoof", sub=1))
+        H.append(ball(c, "eye", 0.026, (s * 0.068, -0.47, 0.6), "Eye", sub=2, scale=(0.8, 0.8, 1)))
+        H.append(ball(c, "pup", 0.0155, (s * 0.075, -0.489, 0.6), "Pupil", sub=2, scale=(0.8, 0.8, 1.15)))
+        e = ball(c, "ear", 0.05, (s * 0.135, -0.385, 0.6), "Face", sub=2, scale=(1.35, 0.5, 0.68))
+        e.rotation_euler = (0, s * 0.42, s * 0.2)
+        H.append(e)
+    top = [("b", (0, -0.36, 0.665), 0.075)]
+    for k in range(7):
+        a = k * 2 * math.pi / 7
+        top.append(("b", (math.cos(a) * 0.055, -0.37 + math.sin(a) * 0.06, 0.66), 0.044))
+    H.append(clay(c, "top", top, "Wool", 0.014, 1, 300))
+    ruff = []
+    for k in range(9):
+        a = k * 2 * math.pi / 9
+        ruff.append(("b", (math.cos(a) * 0.1, -0.29, 0.5 + math.sin(a) * 0.1), 0.066))
+    H.append(clay(c, "ruff", ruff + [("b", (0, -0.27, 0.5), 0.12)], "Wool", 0.017, 1, 420))
+    part(c, H, "Head", nk)
+    part(c, [clay(c, "t", [("b", (0, 0.35, 0.46), 0.05), ("b", (0, 0.385, 0.42), 0.05, (0.9, 0.9, 1.1)), ("b", (0, 0.39, 0.375), 0.036)], "Wool", 0.014, 1, 160)], "Tail", (0, 0.33, 0.46))
+    for nm, x, y in (("LegFL", 0.115, -0.17), ("LegFR", -0.115, -0.17), ("LegBL", 0.115, 0.2), ("LegBR", -0.115, 0.2)):
+        L = [cyl(c, "l", 0.034, 0.042, 0.24, (x, y, 0.17), "Face", verts=10)]
+        L.append(cyl(c, "h", 0.046, 0.036, 0.055, (x, y - 0.004, 0.028), "Hoof", verts=10, bevel=0.008))
+        L.append(ball(c, "wl", 0.066, (x, y, 0.27), "Wool", sub=2, scale=(1, 1, 0.8)))
+        part(c, L, nm, (x, y, 0.3))
+    return c, 1.6
 
 
 def export(coll, name):

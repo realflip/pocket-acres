@@ -669,7 +669,7 @@ func _animal_row(kind: String) -> void:
 		if why == "":
 			spent += int(info.price)
 			Game.toast.emit("A new %s arrives tomorrow morning" % str(info.name).to_lower(), kind)
-			Sfx.play("moo" if kind == "cow" else "cluck", -4.0)
+			Sfx.play({"cow": "moo", "sheep": "baa", "horse": "neigh", "duck": "quack"}.get(kind, "cluck"), -4.0)
 		else:
 			Game.toast.emit(why, kind)
 		_refresh()))

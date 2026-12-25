@@ -4,6 +4,12 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9e beta": [
+		"New sheep and horses: rounder, friendlier models that really walk, graze and swish their tails. A horse you ride wears a saddle.",
+		"Every animal has its own voice now: sheep, horses and ducks too. You hear hooves when you ride.",
+		"A new tune for each season, and one for the night.",
+		"The bakery oven and the smokehouse smoke while they work.",
+	],
 	"v0.9d beta": [
 		"Eight new machines (Build → Machines): butter churn, oil press, bakery oven, beehive, cider press, smokehouse, sawmill and loom. Fill one today, collect tomorrow.",
 		"Bake bread, pastries, apple pies, honey cakes and layer cakes. Smoke your fish. Press oil and cider.",
