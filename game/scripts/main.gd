@@ -796,6 +796,8 @@ func _process(delta: float) -> void:
 		_hammer_shown = want_hammer
 		player.force_tool = "hammer" if want_hammer else ""
 	_check_piles(delta)
+	if world:
+		world.update_gates(player.global_position if player.visible else Vector3.INF, delta)
 	if build and build.active:
 		cursor.visible = false
 		return
@@ -1090,6 +1092,11 @@ func use_pressed() -> void:
 		enter_house() # build-8u: the door takes you inside (the bed is in there)
 		return
 	if not plot.has_tile(_target):
+		var gk: int = world.gate_at(player.facing_point(0.5)) if world else -1
+		if gk < 0 and world:
+			gk = world.gate_at(here)
+		if gk >= 0:
+			toggle_gate(gk)
 		return
 	var item := Game.selected_item()
 	var tgt := _target
@@ -1586,7 +1593,7 @@ func _thing_at(p: Vector3) -> Dictionary:
 	if world and Game.has_village() and world.mailbox_pos != Vector3.INF and (_flat(p - world.mailbox_pos) < 0.4 \
 			or (world.notice_pos != Vector3.INF and _flat(p - world.notice_pos) < 0.55)):
 		return {"kind": "mailbox", "id": ""}
-	if pet and pet.hit(p) and not truck.hit(p):
+	if pet and pet.hit(p) and not truck.hit(p) and not _work_at(p):
 		return {"kind": "pet", "id": ""}
 	var a: String = _herd_animal_at(p)
 	if a != "":
@@ -1598,6 +1605,8 @@ func _thing_at(p: Vector3) -> Dictionary:
 			return {"kind": "feeder", "id": "", "pen": h.pen_key}
 		if h.eggs_hit(p):
 			return {"kind": "eggs", "id": "", "pen": h.pen_key}
+	if world and world.gate_at(p) >= 0:
+		return {"kind": "gate", "id": world.gate_at(p)}
 	if world:
 		var pr: Dictionary = world.prop_at(Game.world_tile(p))
 		if not pr.is_empty() and Game.CLEARING.has(pr.kind):
@@ -1630,8 +1639,41 @@ func _thing_at(p: Vector3) -> Dictionary:
 	return {}
 
 
+## build-9a (tester): is there something to do at p that comes before patting the pet: a field
+## tile with a tool or seeds in your hand, a tree or rock with its tool, a trough, a feeder, eggs?
+func _work_at(p: Vector3) -> bool:
+	var item := Game.selected_item()
+	if item != "" and item != "rod" and not Game.MEALS.has(item):
+		if plot.has_tile(plot.world_to_tile_raw(p)):
+			return true
+		if world and item == "sapling":
+			return true
+		if world:
+			var pr: Dictionary = world.prop_at(Game.world_tile(p))
+			if not pr.is_empty() and str(Game.CLEARING.get(pr.kind, {}).get("tool", "")) == item:
+				return true
+	return herds.any(func(h): return h.water_hit(p) or h.feeder_hit(p) or h.eggs_hit(p))
+
+
+## build-9a: the middle of the tile you're working (or pointing at with a tool) when the pet at
+## `at` is on it, else INF. It steps aside.
+func pet_in_way(at: Vector3) -> Vector3:
+	var spots: Array[Vector3] = []
+	for t in job_queue.slice(0, 2):
+		spots.append(plot.tile_center(t))
+	var item := Game.selected_item()
+	if item != "" and plot.has_tile(hover_tile) and plot.action_for(hover_tile, item) != "":
+		spots.append(plot.tile_center(hover_tile))
+	for s in spots:
+		if _flat(at - s) < 0.6:
+			return Vector3(s.x, 0, s.z)
+	return Vector3.INF
+
+
 func _thing_prompt(t: Dictionary) -> String:
 	match t.kind:
+		"gate":
+			return "Open the gate" if bool(Game.pen_by_id(int(t.id)).get("shut", false)) else "Close the gate"
 		"pile":
 			return "Pick up " + _pile_words(Game.pile_by_id(t.id))
 		"stall":
@@ -1777,6 +1819,8 @@ func _slot_key(item: String) -> String:
 
 func _interact_pos(t: Dictionary) -> Vector3:
 	match t.kind:
+		"gate":
+			return world.gates[int(t.id)].mid if world and world.gates.has(int(t.id)) else player.global_position
 		"hana": return hana.talk_spot if hana.talk_spot != Vector3.INF else hana.position
 		"mailbox":
 			if world and world.notice_pos != Vector3.INF:
@@ -1816,6 +1860,7 @@ func _interact_pos(t: Dictionary) -> Vector3:
 
 func _interact_range(t: Dictionary) -> float:
 	match t.kind:
+		"gate": return 0.95
 		"hana": return 0.45 if hana.talk_spot != Vector3.INF else hana.TALK_RANGE
 		"villager": return 0.45
 		"mailbox": return 0.35
@@ -1872,6 +1917,23 @@ func _process_interact() -> void:
 			go_to(pos, _interact_range(t) * 0.6)
 
 
+## build-9a (tester): close or open a pen's gate. A closed one still lets you through: it swings
+## open when you're next to it and shuts behind you (world.update_gates).
+func toggle_gate(id: int) -> void:
+	var q: Dictionary = Game.pen_by_id(id)
+	if q.is_empty():
+		return
+	player.do_action(world.gates[id].mid if world.gates.has(id) else Vector3.INF, "reach")
+	if bool(q.get("shut", false)):
+		q.erase("shut")
+		Game.toast.emit("Gate open", "pen")
+	else:
+		q["shut"] = true
+		Game.toast.emit("Gate closed. It lets you through and shuts behind you", "pen")
+	_animal_sig = _pen_signature() # (nothing moved: the animals stay as they are)
+	Sfx.play("door", -6.0)
+
+
 ## What the farmer should turn to face when they get there (the person, not the spot).
 func _look_pos(t: Dictionary) -> Vector3:
 	match t.kind:
@@ -1895,6 +1957,9 @@ func _do_interact(t: Dictionary) -> void:
 		return
 	if t.kind == "pile":
 		_pick_up_pile(t.id, true)
+		return
+	if t.kind == "gate":
+		toggle_gate(int(t.id))
 		return
 	if t.kind == "stall":
 		open_stall()

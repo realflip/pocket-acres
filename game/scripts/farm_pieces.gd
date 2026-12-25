@@ -1710,6 +1710,44 @@ static func tree(v: int) -> Node3D:
 	return root
 
 
+## build-9a (tester): a planted tree on its way up, g = 0 (just planted) to 1. First a twig with a
+## few leaves tied to a stake, then a thin little tree, then a young one of the kind it will be.
+static func young_tree(v: int, g: float) -> Node3D:
+	if g >= 0.66:
+		var big := tree(v)
+		big.scale *= lerpf(0.42, 0.62, clampf((g - 0.66) / 0.34, 0.0, 1.0))
+		return big
+	var root := Node3D.new()
+	root.name = "Sapling"
+	var small := g < 0.33
+	var bark := mat("8a6240")
+	var leaf := mat("5fae3d", 0.9, "leafsGreen")
+	var dark := mat("3f8a35", 0.9, "leafsDark")
+	_ball(root, 0.15, Vector3(0, 0, 0), mat("7a5236", 0.98)).scale = Vector3(1.0, 0.3, 1.0) # the dug earth
+	var h := lerpf(0.3, 0.42, g / 0.33) if small else lerpf(0.5, 0.62, (g - 0.33) / 0.33)
+	var stem := Node3D.new()
+	stem.add_to_group("sway")
+	root.add_child(stem)
+	_cyl(stem, 0.01 if small else 0.018, 0.016 if small else 0.028, h, Vector3(0, h * 0.5, 0), bark)
+	if small:
+		for k in 5:
+			var a := k * 2.4 + v
+			var y := h * (0.45 + 0.13 * k)
+			var lf := _ball(stem, 0.06, Vector3(cos(a) * 0.06, y, sin(a) * 0.06), leaf if k % 2 == 0 else dark)
+			lf.scale = Vector3(1.25, 0.45, 0.75)
+			lf.rotation = Vector3(0, -a, 0.45)
+	elif v % 4 == 3: # a pine
+		for k in 3:
+			_cyl(stem, 0.0, 0.17 - k * 0.04, 0.2, Vector3(0, h * 0.55 + k * 0.12, 0), dark)
+	else:
+		for p in [[Vector3(0, h, 0), 0.15], [Vector3(0.1, h - 0.08, 0.04), 0.1], [Vector3(-0.09, h - 0.06, -0.05), 0.11], [Vector3(0.0, h + 0.11, -0.02), 0.1]]:
+			_ball(stem, p[1], p[0], leaf if p[1] > 0.1 else dark)
+	# The stake that holds it straight, and its tie.
+	_cyl(root, 0.012, 0.014, h * 0.85, Vector3(0.075, h * 0.42, 0.03), mat("d8b98a"))
+	_box(root, Vector3(0.1, 0.018, 0.03), Vector3(0.036, h * 0.62, 0.015), mat("f3ead8"))
+	return root
+
+
 static func _trunk(root: Node3D, top: float, bottom: float, h: float, m: Material) -> void:
 	var mi := MeshInstance3D.new()
 	var cm := CylinderMesh.new()

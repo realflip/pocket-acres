@@ -8,6 +8,10 @@ extends Node3D
 ## gate is on the west fence); on a blank-canvas farm `configure()` sets them from the pen
 ## you've built.
 var PEN := Rect2(1.65, 2.75, 5.45, 4.3)
+## build-9a: the tiles of an odd-shaped pen (empty = the whole PEN box).
+var CELLS := {}
+var TROUGH_ROT := 0.0
+var FEEDER_ROT := 0.0
 var GATE_OUT := Vector3(0.75, 0.0, 4.6)
 var GATE_IN := Vector3(2.05, 0.0, 4.6)
 var TROUGH := Vector3(2.6, 0.0, 2.95)
@@ -41,6 +45,9 @@ func configure(spec: Dictionary) -> void:
 	pen_key = str(spec.get("key", "0"))
 	HOME = spec.get("home", Vector3.INF)
 	PEN = spec.rect
+	CELLS = spec.get("cells", {})
+	TROUGH_ROT = float(spec.get("trough_rot", 0.0))
+	FEEDER_ROT = float(spec.get("feeder_rot", 0.0))
 	TROUGH = spec.trough
 	TROUGH_STAND = spec.trough_stand
 	FEEDER = spec.feeder
@@ -143,11 +150,13 @@ func _ready() -> void:
 	inside.mesh = im
 	inside.material_override = _mat(Color("6b4528"))
 	inside.position = TROUGH + Vector3(0, 0.281, 0)
+	inside.rotation.y = TROUGH_ROT
 	add_child(inside)
 	# Raised rim so the trough reads as a basin the water can sit in.
 	var rim_mat := _mat(Color("a8754a"))
 	var rim := Node3D.new()
 	rim.position = TROUGH
+	rim.rotation.y = TROUGH_ROT
 	add_child(rim)
 	for sz in [-1, 1]:
 		_box(rim, Vector3(1.1, 0.09, 0.05), Vector3(0, 0.32, sz * 0.155), rim_mat)
@@ -162,12 +171,14 @@ func _ready() -> void:
 	water_mat.roughness = 0.08
 	water_mat.metallic_specular = 0.8
 	_water.material_override = water_mat
+	_water.rotation.y = TROUGH_ROT
 	add_child(_water)
 	_water_marker = _marker("water", TROUGH + Vector3(0, 0.95, 0))
 
 	# Hay feeder: wooden manger on legs with slatted sides; hay lumps show how full it is.
 	var feeder := Node3D.new()
 	feeder.position = FEEDER
+	feeder.rotation.y = FEEDER_ROT
 	add_child(feeder)
 	if _placed:
 		_feeder_hay = Node3D.new()
@@ -468,9 +479,54 @@ func _random_spot() -> Vector3:
 			if Vector2(p.x - a[0].x, p.z - a[0].z).length() < a[1]:
 				ok = false
 				break
-		if ok:
+		if ok and inside(p):
 			return p
+	if not CELLS.is_empty():
+		var t: Vector2i = CELLS.keys()[_rng.randi() % CELLS.size()]
+		return Game.tile_world(t.x, t.y)
 	return Vector3(PEN.get_center().x, 0, PEN.get_center().y)
+
+
+## build-9a: is p inside the pen, a little clear of its fence? (Any shape.)
+func inside(p: Vector3) -> bool:
+	if not PEN.has_point(Vector2(p.x, p.z)):
+		return false
+	if CELLS.is_empty():
+		return true
+	for o in [Vector3(0.3, 0, 0.3), Vector3(-0.3, 0, 0.3), Vector3(0.3, 0, -0.3), Vector3(-0.3, 0, -0.3)]:
+		if not CELLS.has(Game.world_tile(p + o)):
+			return false
+	return true
+
+
+## build-9a: where to head next from a to get to b without cutting across a corner that isn't
+## part of the pen: b itself if the straight line stays inside, else the next tile of the way round.
+func _next_step(a: Vector3, b: Vector3) -> Vector3:
+	if CELLS.is_empty():
+		return b
+	var ta := Game.world_tile(a)
+	var tb := Game.world_tile(b)
+	if ta == tb or not CELLS.has(ta) or not CELLS.has(tb):
+		return b
+	var n := int(a.distance_to(b) / 0.15) + 1
+	var clear := true
+	for k in n + 1:
+		if not CELLS.has(Game.world_tile(a.lerp(b, float(k) / n))):
+			clear = false
+			break
+	if clear:
+		return b
+	var prev := {tb: tb} # breadth-first from the goal back to here
+	var queue: Array[Vector2i] = [tb]
+	while not queue.is_empty() and not prev.has(ta):
+		var t: Vector2i = queue.pop_front()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if CELLS.has(t + d) and not prev.has(t + d):
+				prev[t + d] = t
+				queue.append(t + d)
+	if not prev.has(ta):
+		return b
+	return Game.tile_world(prev[ta].x, prev[ta].y)
 
 
 # ---------- behaviour ----------
@@ -514,6 +570,8 @@ func _update_sleep(c: Critter, delta: float) -> bool:
 			c.node.visible = false
 			return true
 		var step := minf(to.length(), c.speed * delta)
+		to = _next_step(c.node.position, home) - c.node.position
+		to.y = 0
 		c.node.position += to.normalized() * step
 		c.node.rotation.y = lerp_angle(c.node.rotation.y, atan2(to.x, to.z), 8.0 * delta)
 		_play(c, "Walk")
@@ -548,7 +606,7 @@ func _react(c: Critter, delta: float) -> void:
 			var goal := c.node.position + dir * 1.3
 			goal.x = clampf(goal.x, PEN.position.x, PEN.end.x)
 			goal.z = clampf(goal.z, PEN.position.y, PEN.end.y)
-			c.target = goal
+			c.target = goal if inside(goal) else _near_spot(c.node.position, 1.3)
 			c.wait = 0.0
 			_play(c, "Walk")
 			if _rng.randf() < 0.5:
@@ -557,7 +615,7 @@ func _react(c: Critter, delta: float) -> void:
 		c.follow_t -= delta
 		if c.follow_t <= 0.0:
 			c.follow_t = 1.0
-			if d > 1.0:
+			if d > 1.0 and inside(pp + away.normalized() * 0.9):
 				c.target = pp + away.normalized() * 0.9
 				c.wait = 0.0
 				_play(c, "Walk")
@@ -604,6 +662,10 @@ func _process(delta: float) -> void:
 			_play(c, "Eating" if _rng.randf() < 0.5 else "Idle")
 			c.model.position.y = 0.0
 			continue
+		if not CELLS.is_empty():
+			to = _next_step(c.node.position, c.target) - c.node.position
+			to.y = 0
+			d = maxf(to.length(), 0.001)
 		var step := minf(d, c.speed * (3.0 if c.flee > 0.0 else 1.0) * delta)
 		c.node.position += to / d * step
 		c.node.rotation.y = lerp_angle(c.node.rotation.y, atan2(to.x, to.z), 8.0 * delta)
@@ -619,7 +681,7 @@ func _process(delta: float) -> void:
 func _near_spot(from: Vector3, r: float) -> Vector3:
 	for i in 10:
 		var p := from + Vector3(_rng.randf_range(-r, r), 0, _rng.randf_range(-r, r))
-		if PEN.has_point(Vector2(p.x, p.z)):
+		if inside(p):
 			var ok := true
 			for a in AVOID:
 				if Vector2(p.x - a[0].x, p.z - a[0].z).length() < a[1]:
@@ -702,16 +764,32 @@ func refresh() -> void:
 	_water_marker.visible = int(st.water) == 0
 	for h in _feeder_hay.get_children():
 		h.queue_free()
-	for i in mini(int(st.hay), n):
-		var lump := MeshInstance3D.new()
-		var sm := SphereMesh.new()
-		sm.radius = 0.12
-		sm.height = 0.16
-		lump.mesh = sm
-		lump.material_override = _mat(Color("e9c15a") if i % 2 == 0 else Color("f2cf6a"))
-		lump.position = Vector3(0, 0.38, -0.36 + i * (0.72 / maxf(1, n - 1)))
-		_feeder_hay.add_child(lump)
+	# build-9a (tester): full has to look full. It used to be one lump per animal, so a pen of two
+	# hens showed a lump at each end and nothing between. Now the hay lies along the whole manger
+	# and gets lower as they eat.
+	var fill := hay_level()
+	if fill > 0.0:
+		for i in HAY_LUMPS:
+			var lump := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.15
+			sm.height = 0.3
+			sm.radial_segments = 12
+			sm.rings = 6
+			lump.mesh = sm
+			lump.material_override = _mat(Color("e9c15a") if i % 2 == 0 else Color("f2cf6a"))
+			lump.scale = Vector3(1.0 + 0.15 * fill, lerpf(0.35, 1.0, fill), 1.0)
+			lump.position = Vector3(0.03 * (1 if i % 2 == 0 else -1), lerpf(0.27, 0.45, fill), -0.34 + i * 0.68 / (HAY_LUMPS - 1))
+			_feeder_hay.add_child(lump)
 	_feeder_marker.visible = int(st.hay) == 0
+
+
+const HAY_LUMPS := 7
+
+
+## How full the feeder looks, 0 to 1 (1 = one hay for each animal, which is when it says full).
+func hay_level() -> float:
+	return clampf(float(int(Game.pen(pen_key).hay)) / maxi(1, critters.size()), 0.0, 1.0)
 
 
 # ---------- hit-testing & helpers ----------
@@ -731,11 +809,13 @@ func animal_at(p: Vector3) -> String:
 
 
 func water_hit(p: Vector3) -> bool:
-	return active and absf(p.x - TROUGH.x) < 0.65 and absf(p.z - TROUGH.z) < 0.35
+	var q := (p - TROUGH).rotated(Vector3.UP, -TROUGH_ROT)
+	return active and absf(q.x) < 0.65 and absf(q.z) < 0.35
 
 
 func feeder_hit(p: Vector3) -> bool:
-	return active and absf(p.x - FEEDER.x) < 0.35 and absf(p.z - FEEDER.z) < 0.6
+	var q := (p - FEEDER).rotated(Vector3.UP, -FEEDER_ROT)
+	return active and absf(q.x) < 0.35 and absf(q.z) < 0.6
 
 
 func eggs_hit(p: Vector3) -> bool:
@@ -747,7 +827,7 @@ func position_of(id: String) -> Vector3:
 
 
 func in_pen(p: Vector3) -> bool:
-	return PEN.grow(0.25).has_point(Vector2(p.x, p.z))
+	return PEN.grow(0.25).has_point(Vector2(p.x, p.z)) and (CELLS.is_empty() or CELLS.has(Game.world_tile(p)))
 
 
 ## Path from a to b that goes through the gate if one is inside the pen and the other isn't.

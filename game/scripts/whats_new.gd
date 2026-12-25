@@ -4,6 +4,16 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9a beta": [
+		"Pens: Build → Pen has four new buttons. Shape makes a pen any shape, Gate lights up every spot the gate can go, Trough and Feeder move those where you like. All free.",
+		"Click a pen's gate to close or open it. A closed gate lets you through and shuts behind you.",
+		"Paths turn: drag and the stones follow your drag, or press R (Rotate) to choose.",
+		"Drag the hotbar's slots into the order you like.",
+		"The market asks \"Buy this?\" before each purchase. You can switch that off in Settings (Ask before buying).",
+		"Your dog or cat no longer gets in the way of a field tile you want to work, and it steps aside.",
+		"A tree you plant starts as a small sapling and grows day by day. The axe has a new look.",
+		"Fixed: a full hay feeder now looks full.",
+	],
 	"v0.8z beta": [
 		"Harvesting an area leaves your sprinklers standing. To take one up, click it by itself with the sickle.",
 		"The Journal scrolls, so its Close button is always on screen.",

@@ -16,6 +16,7 @@ func _ready() -> void:
 		queue_free()
 		return
 	DirAccess.make_dir_recursive_absolute(out_dir)
+	Settings.skip_ask = true # (_test_9a checks the question itself)
 	# Never touch the player's real save.
 	Game.save_path = "user://autotest_save.json"
 	Game.delete_save()
@@ -51,6 +52,17 @@ func _run() -> void:
 		return
 	if "--look" in OS.get_cmdline_user_args():
 		await _run_look()
+		return
+	if "--only9a" in OS.get_cmdline_user_args(): # with --art: just the Dec 24 tester list (~1 min)
+		Game.tutorial_step = -1
+		await _frames(30)
+		main.title_layer.get_child(0).continue_pressed.emit()
+		await _frames(30)
+		Game.minutes = 10 * 60
+		Game.time_changed.emit(Game.day, Game.minutes)
+		Game.clock_running = false
+		await _test_9a()
+		_finish()
 		return
 	if "--art" in OS.get_cmdline_user_args():
 		await _run_art()
@@ -1180,6 +1192,7 @@ func _run_build() -> void:
 	await _test_8x()
 	await _test_8y()
 	await _test_8z()
+	await _test_9a()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3610,6 +3623,341 @@ func _test_8z() -> void:
 	main.plot.from_dict(keep_plot)
 	main.world.refresh_fence()
 	await _frames(10)
+
+
+## build-9a: the tester's list of Dec 24.
+func _slot_mouse(at: Vector2, pressed: bool) -> void:
+	var ev := InputEventMouseButton.new()
+	ev.button_index = MOUSE_BUTTON_LEFT
+	ev.pressed = pressed
+	ev.position = get_viewport().get_screen_transform() * at
+	ev.global_position = ev.position
+	Input.parse_input_event(ev)
+
+
+func _test_9a() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	main.close_panels()
+	var keep: Dictionary = Game.layout
+	var keep_plot: Dictionary = main.plot.to_dict()
+	var keep_order: Array = Game.hotbar_order.duplicate()
+	var keep_animals: Dictionary = Game.animals.duplicate(true)
+	var keep_state: Dictionary = Game.pen_state.duplicate(true)
+	var keep_inv: Dictionary = Game.inventory.duplicate(true)
+	var keep_pos: Vector3 = main.player.global_position
+	var keep_clock: bool = Game.clock_running
+	var keep_min: int = Game.minutes
+	var keep_tut: int = Game.tutorial_step
+	Game.tutorial_step = -1
+	Game.clock_running = false
+	Game.minutes = 10 * 60
+	Game.time_changed.emit(Game.day, Game.minutes)
+	var L: Dictionary = keep.duplicate(true)
+	L.house = {"x": 10, "z": 3, "rot": 0.0, "level": 1}
+	L.fields = [{"x": 14, "z": 13, "w": 3, "h": 3, "kind": "garden"}]
+	L.props = [{"id": 1, "kind": "well", "x": 1, "z": 1, "v": 0}]
+	for k in 6:
+		L.props.append({"id": 10 + k, "kind": "young_tree", "x": 13 + k, "z": 9, "v": k % 4, "age": k})
+	L.props.append({"id": 30, "kind": "tree", "x": 19, "z": 9, "v": 0})
+	L.decor = {}
+	L.roads = {}
+	L.stop = {}
+	L.erase("path_rot")
+	L.pieces = [{"id": 900, "kind": "coop", "x": 5, "z": 11, "rot": 0.0, "pen": 77, "built": 99, "stocked": true, "level": 1, "extra": 0, "incoming": 0, "others": {}, "inc_others": {}, "job": {}, "paint": 0, "repair": false, "delivered": {}}]
+	L.pens = [{"id": 77, "x": 4, "z": 10, "w": 5, "h": 5}]
+	L.owned = Game.parcels().map(func(p): return p.id)
+	Game.layout = L
+	# All the land is yours in here: take the crops and blockers off the fields for sale.
+	for id in main.world._parcel_nodes.keys():
+		main.world._parcel_nodes[id].free()
+	main.world._parcel_nodes.clear()
+	main.world.refresh_fence()
+	var redo := func():
+		main.world.refresh_field()
+		main.world.refresh_roads()
+		main.world.refresh_house()
+		main.world.refresh_pieces()
+		main.world.refresh_pen()
+		main.layout_changed()
+	for id in main.world._prop_nodes.keys():
+		main.world._prop_nodes[id].queue_free()
+	main.world._prop_nodes.clear()
+	for p in L.props:
+		main.world._add_prop(p)
+	redo.call()
+	var b = main.build
+	main.player.global_position = Game.tile_world(11, 12) + Vector3(0, 0.05, 0)
+	await _frames(20)
+
+	# 1. Hay: "full" looks full, with two hens and with many.
+	var h = main.herd_by_key("77")
+	Game.pen("77").hay = Game.herd("77").size()
+	h.refresh()
+	await _frames(2)
+	var zs: Array = h._feeder_hay.get_children().filter(func(n): return not n.is_queued_for_deletion()).map(func(n): return snappedf(n.position.z, 0.01))
+	_log("9a hay: %d hens, hay %d, level %.2f, lumps along the manger at %s" % [Game.herd("77").size(), Game.pen("77").hay, h.hay_level(), zs])
+	_focus(h.FEEDER, 2.6)
+	await _frames(20)
+	await _shot("9a_hay_full")
+	Game.pen("77").hay = 1
+	h.refresh()
+	await _frames(8)
+	await _shot("9a_hay_half")
+	Game.pen("77").hay = Game.herd("77").size()
+	h.refresh()
+
+	# 2. Saplings: planted today up to the day before they're grown, next to a full tree.
+	_focus(Game.tile_world(16, 9) + Vector3(0, 0.5, 0), 5.0)
+	await _frames(25)
+	await _shot("9a_saplings")
+
+	# 3. Paths: a sideways drag lays the stones sideways; R turns them; a click re-lays one.
+	b.enter()
+	b.select_tool("path")
+	b._mouse = Vector2(-1, -1)
+	b._press(Vector2i(9, 16))
+	b._drag_to(Vector2i(10, 16))
+	b._drag_to(Vector2i(11, 16))
+	b._drag_to(Vector2i(11, 15))
+	b._release(Vector2i(11, 15))
+	var r1: Dictionary = L.get("path_rot", {}).duplicate()
+	b.rotate_house()
+	b._press(Vector2i(9, 16))
+	b._release(Vector2i(9, 16))
+	b._press(Vector2i(9, 15))
+	b._drag_to(Vector2i(10, 15))
+	b._release(Vector2i(10, 15))
+	_log("9a paths: dragged across then down %s; after R (step %d) %s rotate button=%s" % [r1, b.path_step, L.path_rot, b._rotate_btn.visible])
+	b.select_tool("erase")
+	b._press(Vector2i(9, 15))
+	b._release(Vector2i(9, 15))
+	_log("9a paths: bulldozed one: road gone=%s turn gone=%s" % [not L.roads.has("9,15"), not L.path_rot.has("9,15")])
+	_focus(Game.tile_world(10, 15), 4.5)
+	await _frames(25)
+	await _shot("9a_paths")
+
+	# 4. Pen shape: add two tiles east, cut two off a corner; refuse to split, to use the coop's tile.
+	var pen: Dictionary = L.pens[0]
+	b.select_tool("penshape")
+	b._press(Vector2i(9, 13))
+	b._drag_to(Vector2i(10, 13))
+	b._release(Vector2i(10, 13))
+	b._press(Vector2i(8, 10))
+	b._drag_to(Vector2i(7, 10))
+	b._release(Vector2i(7, 10))
+	pen = L.pens[0]
+	_log("9a shape: area %d (expect 25) box %dx%d off=%d joined=%s" % [Game.pen_area(pen), pen.w, pen.h, (pen.get("off", []) as Array).size(), Game.cells_joined(Game.pen_cells(pen))])
+	b._press(Vector2i(9, 13))
+	b._release(Vector2i(9, 13))
+	_log("9a shape: cutting it in two: '%s'" % b._status.text)
+	b._press(Vector2i(4, 11))
+	b._drag_to(Vector2i(5, 11))
+	b._release(Vector2i(5, 11))
+	_log("9a shape: the coop's tile: '%s' area %d" % [b._status.text, Game.pen_area(L.pens[0])])
+	b._press(Vector2i(6, 12))
+	b._release(Vector2i(6, 12))
+	_log("9a shape: middle: '%s'" % b._status.text)
+
+	# 5. Gate, trough and feeder where you want them.
+	b.select_tool("pengate")
+	_focus(Game.tile_world(7, 12), 8.0)
+	await _frames(20)
+	await _shot("9a_gate_tool")
+	b._mouse = Vector2(-1, -1)
+	b._press(Vector2i(6, 15)) # just outside the south fence
+	b._release(Vector2i(6, 15))
+	var pp: Dictionary = main.world.pen_parts(L.pens[0])
+	_log("9a gate: in=%s dir=%s '%s' marks=%s" % [pp.gate_in, pp.gate_dir, b._status.text, b._marks != null])
+	b.select_tool("pentrough")
+	b._press(Vector2i(10, 13))
+	b._release(Vector2i(10, 13))
+	b.select_tool("penfeeder")
+	b._press(Vector2i(8, 12))
+	b._release(Vector2i(8, 12))
+	b._press(pp.gate_in)
+	b._release(pp.gate_in)
+	var refused: String = b._status.text
+	pp = main.world.pen_parts(L.pens[0])
+	_log("9a fixtures: trough=%s feeder=%s; on the gate: '%s'" % [pp.trough_tile, pp.feeder_tile, refused])
+	b.exit()
+	await _frames(10)
+	h = main.herd_by_key("77")
+	_log("9a fixtures: animals' trough matches=%s feeder matches=%s reach trough=%s feeder=%s" % [h.TROUGH.is_equal_approx(pp.trough), h.FEEDER.is_equal_approx(pp.feeder),
+		main.world.reaches(main.player.global_position, pp.trough_stand), main.world.reaches(main.player.global_position, pp.feeder_stand)])
+	main.camera.target = null
+	_focus(Game.tile_world(7, 12), 8.0)
+	await _frames(25)
+	await _shot("9a_pen_shape")
+	# The hens stay inside the shape.
+	var outside := 0
+	Engine.time_scale = 6.0
+	for k in 240:
+		await _frames(1)
+		for id in h.critters:
+			if not Game.pen_has(L.pens[0], Game.world_tile(h.critters[id].node.position)):
+				outside += 1
+	Engine.time_scale = 1.0
+	_log("9a hens outside the pen: %d checks" % outside)
+
+	# 6. Close the gate with a click; it lets the farmer through and shuts again.
+	var g: Dictionary = main.world.gates[77]
+	main.player.global_position = g.mid + Vector3(0, 0.05, 1.6)
+	Game.put_away()
+	if main.pet:
+		main.pet.position = g.mid + Vector3(4.0, 0, 2.0)
+	await _frames(5)
+	_log("9a gate: thing there=%s reach=%s" % [main._thing_at(g.mid), main.world.reaches(main.player.global_position, Game.tile_world(6, 13))])
+	await _click_world(g.mid)
+	await _wait_interact()
+	await _frames(5)
+	var shut: bool = L.pens[0].get("shut", false)
+	main.player.global_position = g.mid + Vector3(0, 0.05, 2.5)
+	await _frames(60)
+	var a_far: float = absf(angle_difference(g.leaf.rotation.y, g.shut))
+	await _shot("9a_gate_shut")
+	main.go_to(Game.tile_world(6, 13), 0.15)
+	var a_near := 9.0
+	for k in 400:
+		await _frames(1)
+		if Vector2(main.player.global_position.x - g.mid.x, main.player.global_position.z - g.mid.z).length() < 0.35:
+			a_near = minf(a_near, absf(angle_difference(g.leaf.rotation.y, g.open)))
+		if not main.player.is_auto_walking():
+			break
+	await _frames(60)
+	_log("9a gate: shut=%s angle off when away %.2f, off open while walking through %.2f, inside now=%s, shut behind %.2f" % [shut, a_far, a_near,
+		Game.pen_has(L.pens[0], Game.world_tile(main.player.global_position)), absf(angle_difference(g.leaf.rotation.y, g.shut))])
+
+	# 7. The dog on a field tile: the click works the field, and the dog moves off.
+	if main.pet:
+		var ft := Vector2i(2, 2)
+		var fw: Vector3 = main.plot.tile_center(ft)
+		main.player.global_position = fw + Vector3(0.9, 0.05, 0.3)
+		Game.select_item("hoe")
+		_focus(fw, 4.0)
+		await _frames(6)
+		main.pet.position = Vector3(fw.x, 0, fw.z)
+		main.pet._state = "idle"
+		var on_field: Dictionary = main._thing_at(fw)
+		Game.put_away()
+		var empty_hand: Dictionary = main._thing_at(main.pet.position)
+		Game.select_item("hoe")
+		main.pet.position = Vector3(fw.x, 0, fw.z)
+		await _click_world(fw)
+		await _wait_idle()
+		await _frames(90)
+		_log("9a dog: with the hoe the tile is '%s', empty-handed '%s'; tilled=%s; dog now %.2f away; pet card open=%s" % [on_field.get("kind", "field"), empty_hand.get("kind", "?"),
+			main.plot.tiles[ft].tilled, Vector2(main.pet.position.x - fw.x, main.pet.position.z - fw.z).length(), main.hud.is_modal_open()])
+
+	# 8. Hotbar: drag the first slot onto the third with the mouse; a click still picks.
+	var hb0: Array = Game.hotbar().duplicate()
+	Game.select_slot(1)
+	await _frames(4)
+	var c0: Vector2 = main.hud.slots[0].get_global_rect().get_center()
+	var c2: Vector2 = main.hud.slots[2].get_global_rect().get_center()
+	_motion_screen(c0)
+	await _frames(2)
+	_slot_mouse(c0, true)
+	await _frames(2)
+	for k in 6:
+		_motion_screen(c0.lerp(c2, (k + 1) / 6.0))
+		await _frames(2)
+	await _shot("9a_hotbar_drag")
+	_slot_mouse(c2, false)
+	await _frames(4)
+	var hb1: Array = Game.hotbar().duplicate()
+	_log("9a hotbar: %s -> %s held still '%s' (was '%s')" % [hb0.slice(0, 4), hb1.slice(0, 4), Game.selected_item(), hb0[1]])
+	var c3: Vector2 = main.hud.slots[3].get_global_rect().get_center()
+	_slot_mouse(c3, true)
+	await _frames(2)
+	_slot_mouse(c3, false)
+	await _frames(3)
+	_log("9a hotbar: a click picks '%s' (slot 4 is '%s')" % [Game.selected_item(), hb1[3]])
+
+	# 9. The axe.
+	await _hold("axe")
+	main.player.model.rotation.y = 0.5
+	main.player.global_position = Game.tile_world(11, 14) + Vector3(0, 0.05, 0)
+	for id in ["axe", "pickaxe"]:
+		await _hold(id)
+		main.player.model.rotation.y = 0.5
+		_focus(main.player.global_position + Vector3(0, 0.45, 0), 2.2)
+		await _frames(20)
+		await _shot("9a_%s" % id)
+
+	# 10. The market asks before it takes your coins.
+	var mk = load("res://scripts/market_panel.gd").new()
+	main.hud.add_child(mk)
+	await _frames(5)
+	Settings.skip_ask = false
+	Game.add_coins(500)
+	var coins0 := Game.coins
+	var key := "buy1:hay"
+	mk.buttons[key].pressed.emit()
+	await _frames(6)
+	var asked: bool = mk.ask != null
+	await _shot("9a_market_ask")
+	if asked:
+		mk.ask.buttons.no.pressed.emit()
+	await _frames(3)
+	var after_no := Game.coins
+	mk.buttons[key].pressed.emit()
+	await _frames(3)
+	mk.ask.buttons.yes.pressed.emit()
+	await _frames(3)
+	_log("9a market: asked=%s, No: coins %+d, Yes: coins %+d (hay is %d), closed=%s" % [asked, after_no - coins0, Game.coins - coins0, Game.ITEMS.hay.buy, mk.ask == null])
+	Settings.skip_ask = true
+	Game.remove_cargo("hay", 1) if Game.has_method("remove_cargo") else null
+	mk.queue_free()
+	Game.add_coins(coins0 - 500 - Game.coins)
+
+	# 11. Everything new survives a save.
+	var j1 := JSON.stringify([L.pens, L.path_rot, L.roads], "", true)
+	var back: Dictionary = Game._clean_layout(JSON.parse_string(JSON.stringify(L)))
+	var j2 := JSON.stringify([back.pens, back.path_rot, back.roads], "", true)
+	var full: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
+	_log("9a save: pens and paths identical=%s hotbar order saved=%s" % [j1 == j2, (full.get("hotbar_order", []) as Array) == Game.hotbar_order])
+	if j1 != j2:
+		_log("9a save: %s\n%s" % [j1, j2])
+	# A moved pen takes its shape, gate, trough and feeder along; old pens (plain boxes) are as before.
+	b.enter()
+	b.select_tool("pen")
+	b._zone_idx = 0
+	b._drag_corner = 4
+	var rr := Rect2i(int(L.pens[0].x), int(L.pens[0].z) - 4, int(L.pens[0].w), int(L.pens[0].h))
+	var p0: Dictionary = L.pens[0].duplicate(true)
+	b._apply_pen(rr, true)
+	var p1: Dictionary = Game.pens()[0]
+	_log("9a moved pen: '%s' shape kept=%s gate %s->%s trough %s->%s" % [b._status.text.left(40), p0.get("off") == p1.get("off"), p0.get("gate_at"), p1.get("gate_at"), p0.get("trough_at"), p1.get("trough_at")])
+	b._drag_corner = -1
+	b.exit()
+
+	Game.hotbar_order = keep_order
+	Game.layout = keep
+	Game.animals = keep_animals
+	Game.pen_state = keep_state
+	Game.inventory = keep_inv
+	Game.cargo_changed.emit()
+	for id in main.world._prop_nodes.keys():
+		main.world._prop_nodes[id].queue_free()
+	main.world._prop_nodes.clear()
+	for p in keep.get("props", []):
+		main.world._add_prop(p)
+	redo.call()
+	for pc in Game.parcels():
+		if not pc.id in keep.get("owned", []):
+			main.world._add_parcel(pc)
+	main.rebuild_herds()
+	main.plot.from_dict(keep_plot)
+	main.world.refresh_fence()
+	Game.minutes = keep_min
+	Game.time_changed.emit(Game.day, Game.minutes)
+	Game.clock_running = keep_clock
+	Game.tutorial_step = keep_tut
+	Game.select_slot(0)
+	main.player.global_position = keep_pos
+	main.camera.target = main.player
+	await _frames(15)
 
 
 func _test_8y() -> void:

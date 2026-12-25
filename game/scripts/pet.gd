@@ -34,6 +34,8 @@ var _collar: Node3D
 var _bowl: Node3D
 var _bowl_food: Node3D
 var _eat_t := 0.0
+var _aside := Vector3.INF # build-9a: the tile it's stepping off, until it's clear of it
+var _aside_to := Vector3.ZERO
 
 
 func setup(m: Node3D, k: String) -> void:
@@ -297,6 +299,21 @@ func pat() -> void:
 	_state = "idle"
 
 
+## build-9a: the nearest spot clear of the tile at `work` that's still close to the farmer at
+## `pp` (else it would trot straight back over the tile to catch up).
+func _beside(work: Vector3, pp: Vector3) -> Vector3:
+	var best := work + Vector3(0.75, 0, 0)
+	var best_d := INF
+	for k in 12:
+		var q := work + Vector3(cos(k * TAU / 12.0), 0, sin(k * TAU / 12.0)) * 0.75
+		var d := Vector2(q.x - pp.x, q.z - pp.z).length()
+		var cost := Vector2(q.x - position.x, q.z - position.z).length() + maxf(0.0, 0.45 - d) * 6.0 + maxf(0.0, d - 1.3) * 6.0
+		if cost < best_d:
+			best_d = cost
+			best = q
+	return best
+
+
 func _process(delta: float) -> void:
 	_t += delta
 	if (_bowl == null or Engine.get_process_frames() % 30 == 0) and is_inside_tree() and main:
@@ -372,6 +389,16 @@ func _process(delta: float) -> void:
 			_eat_t -= delta
 			_state = "idle"
 			target = position
+		# build-9a (tester): it doesn't sit on the tile you're about to work.
+		var work: Vector3 = main.pet_in_way(position) if main.has_method("pet_in_way") else Vector3.INF
+		if work == Vector3.INF and _aside != Vector3.INF and Vector2(position.x - _aside_to.x, position.z - _aside_to.z).length() > 0.12:
+			work = _aside # finish stepping off
+		if work != _aside and work != Vector3.INF:
+			_aside_to = _beside(work, pp)
+		_aside = work
+		if work != Vector3.INF and fetch_state == "" and _eat_t <= 0.0 and _dig_t <= 0.0:
+			_state = "follow"
+			target = _aside_to
 		# Staying put at midday on a dry day: it lies down in the sun.
 		var pv: Vector3 = main.player.velocity if "velocity" in main.player else Vector3.ZERO
 		_still_t = _still_t + delta if pv.length() < 0.05 and _state == "idle" else 0.0

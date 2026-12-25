@@ -589,7 +589,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.8z beta"
+const VERSION := "v0.9a beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -733,7 +733,68 @@ func pen_used(key: String, with_incoming := true) -> int:
 
 
 static func pen_area(q: Dictionary) -> int:
-	return 0 if q.is_empty() else int(q.w) * int(q.h)
+	return 0 if q.is_empty() else int(q.w) * int(q.h) - (q.get("off", []) as Array).size()
+
+
+## build-9a (tester): pens can have any shape. "off" lists the tiles of the pen's x/z/w/h box that
+## aren't part of it, counted from its corner, so the shape moves with the pen.
+static func pen_cells(q: Dictionary) -> Dictionary:
+	var out := {}
+	if q.is_empty():
+		return out
+	for i in int(q.w):
+		for j in int(q.h):
+			out[Vector2i(int(q.x) + i, int(q.z) + j)] = true
+	for o in q.get("off", []):
+		out.erase(Vector2i(int(q.x) + int(o[0]), int(q.z) + int(o[1])))
+	return out
+
+
+static func pen_has(q: Dictionary, t: Vector2i) -> bool:
+	if q.is_empty() or t.x < int(q.x) or t.y < int(q.z) or t.x >= int(q.x) + int(q.w) or t.y >= int(q.z) + int(q.h):
+		return false
+	for o in q.get("off", []):
+		if int(o[0]) == t.x - int(q.x) and int(o[1]) == t.y - int(q.z):
+			return false
+	return true
+
+
+## The pen `q` with exactly these tiles (its box and "off" worked out again), all else kept.
+static func pen_with_cells(q: Dictionary, cells: Dictionary) -> Dictionary:
+	var out := q.duplicate(true)
+	var lo := Vector2i(9999, 9999)
+	var hi := Vector2i(-9999, -9999)
+	for t in cells:
+		lo = Vector2i(mini(lo.x, t.x), mini(lo.y, t.y))
+		hi = Vector2i(maxi(hi.x, t.x), maxi(hi.y, t.y))
+	out["x"] = lo.x
+	out["z"] = lo.y
+	out["w"] = hi.x - lo.x + 1
+	out["h"] = hi.y - lo.y + 1
+	var off := []
+	for i in int(out.w):
+		for j in int(out.h):
+			if not cells.has(lo + Vector2i(i, j)):
+				off.append([i, j])
+	out.erase("off")
+	if not off.is_empty():
+		out["off"] = off
+	return out
+
+
+## Are these tiles all joined up (side to side)?
+static func cells_joined(cells: Dictionary) -> bool:
+	if cells.is_empty():
+		return false
+	var seen := {cells.keys()[0]: true}
+	var queue: Array = seen.keys()
+	while not queue.is_empty():
+		var t: Vector2i = queue.pop_back()
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if cells.has(t + d) and not seen.has(t + d):
+				seen[t + d] = true
+				queue.append(t + d)
+	return seen.size() == cells.size()
 
 
 ## A building's animals by kind (kind -> n), as sync_blank_animals counts them.
@@ -2661,6 +2722,57 @@ func market_open_reason() -> String:
 # ---------- hotbar ----------
 ## Tools plus this season's seed packets.
 func hotbar() -> Array:
+	var items := _hotbar_items()
+	if hotbar_order.is_empty():
+		return items
+	# build-9a (tester): your own order; anything new goes at the end.
+	var out := []
+	for k in hotbar_order:
+		for id in items:
+			if _slot_key_of(id) == k and not id in out:
+				out.append(id)
+	for id in items:
+		if not id in out:
+			out.append(id)
+	return out
+
+
+## build-9a: the order you dragged the hotbar into (item ids; "#garden" / "#field" for the seed
+## slots, which hold a different seed from day to day). Empty = the usual order.
+var hotbar_order: Array = []
+
+
+static func _slot_key_of(id: String) -> String:
+	return "#" + seed_group(id) if ITEMS.get(id, {}).has("plants") else id
+
+
+## Drag slot `from` to where slot `to` is. What's in your hand stays in your hand.
+func move_slot(from: int, to: int) -> void:
+	var bar := hotbar()
+	if from == to or from < 0 or to < 0 or from >= bar.size() or to >= bar.size():
+		return
+	var held := selected_item()
+	var keys := bar.map(func(id): return _slot_key_of(id))
+	var old := hotbar_order.duplicate()
+	var k: String = keys.pop_at(from)
+	keys.insert(to, k)
+	# Things that aren't on the bar right now (a meal you've run out of) keep their place.
+	for i in old.size():
+		if not old[i] in keys:
+			keys.insert(keys.find(old[i - 1]) + 1 if i > 0 else 0, old[i])
+	hotbar_order = keys
+	selected_slot = hotbar().find(held) if held != "" else -1
+	hotbar_changed.emit(selected_slot)
+
+
+func reset_hotbar() -> void:
+	var held := selected_item()
+	hotbar_order = []
+	selected_slot = hotbar().find(held) if held != "" else -1
+	hotbar_changed.emit(selected_slot)
+
+
+func _hotbar_items() -> Array:
 	return TOOLS + hotbar_seed_slots() + PLACEABLES.filter(func(id): return count(id) > 0) \
 		+ MEALS.keys().filter(func(id): return count(id) > 0) + (CLEAR_TOOLS if is_blank() else ["shovel"]) \
 		+ (["rod"] if has_rod else []) + (["sapling"] if count("sapling") > 0 and is_blank() else [])
@@ -2906,7 +3018,7 @@ func to_dict(plot_data: Dictionary) -> Dictionary:
 		"animals": animals, "pen_state": _pen_state_out(), "barrow": barrow,
 		"hana": hana, "village": village, "ribbons": ribbons, "festival_entered": festival_entered, "tutorial": tutorial_step, "shed": shed, "shed_level": shed_level, "silo_hay": silo_hay, "season_days": season_days, "tools_up": tools_up, "barrow_tray": barrow_tray, "big_bed": big_bed, "has_rod": has_rod, "fish_caught": fish_caught, "stall": stall, "market": market, "interior": interior, "stall_today": stall_today, "truck_style": truck_style, "diary": diary, "diary_start": diary_start, "can_water": can_water, "kitchen": kitchen, "shipped": shipped, "earned_total": earned_total, "milestones": milestones_done,
 		"weather": weather, "weather_tomorrow": weather_tomorrow,
-		"farm_mode": farm_mode, "layout": layout,
+		"farm_mode": farm_mode, "layout": layout, "hotbar_order": hotbar_order,
 		"plot": plot_data,
 	}
 
@@ -3129,6 +3241,7 @@ func load_game() -> Dictionary:
 	if not tractor.is_empty():
 		tractor.hopper = _int_dict(tractor.get("hopper", {}))
 		tractor.fuel = int(tractor.get("fuel", 0))
+	hotbar_order = (data.get("hotbar_order", []) as Array).map(func(x): return str(x))
 	selected_slot = clampi(int(data.get("selected_slot", 0)), -1, TOOLS.size() + SEEDS.size() + CLEAR_TOOLS.size() - 1)
 	chores = []
 	for c in data.get("chores", []):
@@ -3291,6 +3404,7 @@ func reset_all(mode: String = "starter") -> void:
 	look = next_look.duplicate() if not next_look.is_empty() else {"outfit": "a", "gender": "m"}
 	pet = {"kind": "dog", "name": PET_NAMES.dog}
 	tractor = {}
+	hotbar_order = []
 	selected_slot = 0
 	hana = {"hearts": 0, "talked": false, "gift_given": false, "met": false, "request": {}, "done": 0}
 	village = {}
@@ -3486,6 +3600,10 @@ static func _clean_layout(d) -> Dictionary:
 	var hsite: Dictionary = d.get("house_site", {})
 	if not hsite.is_empty():
 		out["house_site"] = {"delivered": _int_dict(hsite.get("delivered", {})), "stocked": bool(hsite.get("stocked", false))}
+	# build-9a: which way each path tile's stones run (only the turned ones are listed).
+	var pr: Dictionary = d.get("path_rot", {})
+	if not pr.is_empty():
+		out["path_rot"] = _int_dict(pr)
 	var dec: Dictionary = d.get("decor", {})
 	for k in dec:
 		if DECOR.has(str(dec[k].get("kind", ""))):
@@ -3508,8 +3626,19 @@ static func _clean_layout(d) -> Dictionary:
 		if q.has("gate"):
 			cq["gate"] = int(q.gate)
 		var ga: Array = q.get("gate_at", [])
-		if ga.size() == 2:
-			cq["gate_at"] = [int(ga[0]), int(ga[1])]
+		if ga.size() >= 2:
+			cq["gate_at"] = ga.map(func(x): return int(x))
+		# build-9a: the pen's shape, where you put its trough and feeder, and a closed gate.
+		var off: Array = []
+		for o in q.get("off", []):
+			off.append([int(o[0]), int(o[1])])
+		if not off.is_empty():
+			cq["off"] = off
+		for f in ["trough_at", "feeder_at"]:
+			if (q.get(f, []) as Array).size() == 3:
+				cq[f] = (q[f] as Array).map(func(x): return int(x))
+		if bool(q.get("shut", false)):
+			cq["shut"] = true
 		out.pens.append(cq)
 	var single_pen: bool = pl.size() == 1 and not d.has("pens")
 	for k in ["house", "stop"]:

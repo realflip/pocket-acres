@@ -97,6 +97,16 @@ func _ready() -> void:
 		Sfx.play("select", -4.0))
 	mbr.add_child(mb)
 	buttons["miniature"] = mb
+	var abr := _row(right, "coin", "Ask before buying")
+	var ab := UiKit.button("On" if Settings.confirm_buy else "Off", "tan", 19)
+	ab.custom_minimum_size = Vector2(96, 46)
+	ab.tooltip_text = "The market asks Yes or No before each purchase"
+	ab.pressed.connect(func():
+		Settings.set_value("confirm_buy", not Settings.confirm_buy)
+		ab.text = "On" if Settings.confirm_buy else "Off"
+		Sfx.play("select", -4.0))
+	abr.add_child(ab)
+	buttons["confirm_buy"] = ab
 	var gfx_row := _row(left, "sun", "Graphics")
 	var gfx_btn := UiKit.button(Settings.graphics.capitalize(), "tan", 19)
 	gfx_btn.custom_minimum_size = Vector2(96, 46)

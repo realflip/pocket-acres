@@ -409,6 +409,7 @@ func _build_hotbar(root: Control) -> void:
 
 ## The hotbar holds the tools plus this season's seeds, so it's rebuilt when the season changes.
 func _rebuild_slots() -> void:
+	_end_slot_drag() # (the bar changed under a drag: let go)
 	var h := _hotbar_row
 	for c in h.get_children():
 		c.queue_free()
@@ -423,9 +424,11 @@ func _rebuild_slots() -> void:
 		slot.mouse_filter = Control.MOUSE_FILTER_STOP
 		var idx := i
 		slot.gui_input.connect(func(e: InputEvent):
-			if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-				Game.toggle_slot(idx))
-		attach_tip(slot, func(): return item_tip(Game.hotbar()[mini(idx, Game.hotbar().size() - 1)]))
+			_slot_input(idx, e))
+		attach_tip(slot, func():
+			var td := item_tip(Game.hotbar()[mini(idx, Game.hotbar().size() - 1)]).duplicate()
+			td[2] = (str(td[2]) + "\n" if td.size() > 2 and str(td[2]) != "" else "") + "Drag to move it along the hotbar"
+			return td)
 		h.add_child(slot)
 		var inner := Control.new()
 		inner.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -474,6 +477,72 @@ func _rebuild_slots() -> void:
 		_slot_faders.append([ic, cnt, key, disc])
 		slots.append(slot)
 		slot_counts.append(cnt)
+
+
+## build-9a (tester): drag a slot along the bar to change the order (mouse or finger). A click or
+## tap without dragging picks the item, as before (when you let go).
+const SLOT_DRAG := 16.0 # pixels before it counts as a drag
+var _drag_slot := -1
+var _drag_from := Vector2.ZERO
+var _drag_ghost: Control = null
+var _drag_mark: Panel = null
+
+
+func _slot_input(i: int, e: InputEvent) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			_drag_slot = i
+			_drag_from = e.global_position
+		elif _drag_slot >= 0:
+			var from := _drag_slot
+			var dragged := _drag_ghost != null
+			var to := slot_at_x(e.global_position.x)
+			_end_slot_drag()
+			if dragged:
+				if to != from:
+					Sfx.play("select", -4.0)
+				Game.move_slot(from, to)
+			else:
+				Game.toggle_slot(from)
+	elif e is InputEventMouseMotion and _drag_slot >= 0:
+		if _drag_ghost == null:
+			if e.global_position.distance_to(_drag_from) < SLOT_DRAG or _drag_slot >= slots.size():
+				return
+			_drag_ghost = _icon(Game.item_icon(_slot_ids[_drag_slot]), 72)
+			_drag_ghost.size = Vector2(72, 72)
+			_drag_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_root.add_child(_drag_ghost)
+			_drag_mark = Panel.new()
+			_drag_mark.add_theme_stylebox_override("panel", UiKit.box(Color(1.0, 0.85, 0.35, 0.35), Color("f0a529"), 16, 4, false, 0))
+			_drag_mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_root.add_child(_drag_mark)
+			slots[_drag_slot].modulate.a = 0.4
+			tip.visible = false
+			close_seed_picker()
+		_drag_ghost.global_position = e.global_position - Vector2(36, 60)
+		var s: Control = slots[slot_at_x(e.global_position.x)]
+		_drag_mark.global_position = s.global_position
+		_drag_mark.size = s.size
+
+
+## The slot nearest to screen x.
+func slot_at_x(x: float) -> int:
+	var best := 0
+	for i in slots.size():
+		if absf(slots[i].get_global_rect().get_center().x - x) < absf(slots[best].get_global_rect().get_center().x - x):
+			best = i
+	return best
+
+
+func _end_slot_drag() -> void:
+	if _drag_slot >= 0 and _drag_slot < slots.size():
+		slots[_drag_slot].modulate.a = 1.0
+	_drag_slot = -1
+	for n in [_drag_ghost, _drag_mark]:
+		if n != null and is_instance_valid(n):
+			n.queue_free()
+	_drag_ghost = null
+	_drag_mark = null
 
 
 ## build-8o: the hotbar badge colour for an item, by kind (Marlon's set B).
@@ -1058,6 +1127,8 @@ func attach_tip(c: Control, source: Callable) -> void:
 
 
 func show_tip(c: Control, source: Callable) -> void:
+	if _drag_ghost != null: # (not over a hotbar slot being dragged)
+		return
 	_tip_owner = c
 	_tip_source = source
 	_fill_tip()

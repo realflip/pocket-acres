@@ -119,6 +119,40 @@ func _price(text: String) -> Control:
 	return t
 
 
+## build-9a (tester): "Buy this for that much?" with Yes / No before any purchase. Settings has a
+## switch for it (Ask before buying).
+const ConfirmPanelScript := preload("res://scripts/confirm_panel.gd")
+var ask: Control = null
+
+
+func _confirm(what: String, price: int, icon: String, go: Callable) -> void:
+	if not Settings.confirm_buy or Settings.skip_ask:
+		go.call()
+		return
+	_close_ask()
+	var p := ConfirmPanelScript.new()
+	p.title = "Buy this?"
+	p.text = "%s for %d coins.\nYou have %d, so you'll have %d left." % [what, price, Game.coins, Game.coins - price]
+	p.yes_text = "Yes, buy"
+	p.no_text = "No"
+	p.yes_icon = icon if ResourceLoader.exists("res://ui/icons/%s.png" % icon) else "check"
+	p.confirmed.connect(func():
+		_close_ask()
+		go.call())
+	p.closed.connect(func():
+		_close_ask()
+		Sfx.play("close", -8.0))
+	add_child(p)
+	ask = p
+	Sfx.play("open", -8.0)
+
+
+func _close_ask() -> void:
+	if ask != null and is_instance_valid(ask):
+		ask.queue_free()
+	ask = null
+
+
 func _on_coins(_c: int) -> void:
 	_refresh()
 
@@ -419,7 +453,7 @@ func _refresh() -> void:
 		for qty in qtys:
 			var b := UiKit.button("+%d" % qty, "green" if qty == qtys[1] else "tan", 18)
 			b.disabled = Game.coins < price * qty or Game.cargo_free() < qty
-			b.pressed.connect(func(): _buy(id, qty))
+			b.pressed.connect(func(): _confirm("%d × %s" % [qty, Game.item_name(id)], price * qty, id, func(): _buy(id, qty)))
 			row.add_child(b)
 			buttons["buy%d:%s" % [qty, id]] = b
 		_buy_rows.add_child(_card(row))
@@ -466,12 +500,12 @@ func _upgrade_row(tool: String) -> void:
 	row.add_child(_price("%d" % info.price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = Game.coins < int(info.price)
-	b.pressed.connect(func():
+	b.pressed.connect(func(): _confirm(info.name, int(info.price), metal + "_" + tool, func():
 		if Game.buy_tool_upgrade(tool):
 			spent += int(info.price)
 			Game.toast.emit("New %s! %s" % [str(info.name).to_lower(), info.desc], metal + "_" + tool)
 			Sfx.play("chores_done", -4.0)
-		_refresh())
+		_refresh()))
 	row.add_child(b)
 	buttons["upgrade:" + tool] = b
 	_buy_rows.add_child(_card(row))
@@ -491,12 +525,12 @@ func _truck_row() -> void:
 	row.add_child(_price("%d" % up.price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = Game.coins < int(up.price)
-	b.pressed.connect(func():
+	b.pressed.connect(func(): _confirm(up.name, int(up.price), up.icon, func():
 		if Game.buy_truck_upgrade():
 			spent += int(up.price)
 			Game.toast.emit("%s! The truck holds %d now" % [up.name, Game.truck_capacity], up.icon)
 			Sfx.play("truck", -4.0)
-		_refresh())
+		_refresh()))
 	row.add_child(b)
 	buttons["truck_upgrade"] = b
 	_buy_rows.add_child(_card(row))
@@ -517,11 +551,11 @@ func _offer_row(icon: String, title: String, desc: String, price: int, key: Stri
 	row.add_child(_price("%d" % price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = Game.coins < price
-	b.pressed.connect(func():
+	b.pressed.connect(func(): _confirm(title, price, icon, func():
 		if buy.call():
 			spent += price
 			Sfx.play("chores_done", -4.0)
-		_refresh())
+		_refresh()))
 	row.add_child(b)
 	buttons[key] = b
 	_buy_rows.add_child(_card(row))
@@ -566,12 +600,12 @@ func _paint_row() -> void:
 	row.add_child(_price("%d" % Game.VEHICLE_REPAINT))
 	var rb := UiKit.button("Repaint", "tan", 18)
 	rb.disabled = _pick_paint < 0 or _pick_paint == Game.truck_paint or Game.coins < Game.VEHICLE_REPAINT
-	rb.pressed.connect(func():
+	rb.pressed.connect(func(): _confirm("A coat of %s paint" % str(Game.VEHICLE_PAINTS[_pick_paint][0]).to_lower(), Game.VEHICLE_REPAINT, "paint", func():
 		if Game.repaint_vehicle(_pick_paint):
 			spent += Game.VEHICLE_REPAINT
 			Sfx.play("water", -4.0)
 			Game.toast.emit("Your %s is %s now" % ["pickup" if Game.truck_kind == "pickup" else str(Game.VEHICLES[Game.truck_kind].name).to_lower(), str(Game.VEHICLE_PAINTS[Game.truck_paint][0]).to_lower()], "truck")
-		_refresh())
+		_refresh()))
 	row.add_child(rb)
 	buttons["repaint"] = rb
 	_buy_rows.add_child(_card(row))
@@ -625,7 +659,7 @@ func _animal_row(kind: String) -> void:
 	row.add_child(_price("%d" % info.price))
 	var b := UiKit.button("Buy", "green", 18)
 	b.disabled = home.is_empty() or Game.coins < int(info.price)
-	b.pressed.connect(func():
+	b.pressed.connect(func(): _confirm("A %s" % str(info.name).to_lower(), int(info.price), kind, func():
 		var why := Game.buy_animal(kind)
 		if why == "":
 			spent += int(info.price)
@@ -633,7 +667,7 @@ func _animal_row(kind: String) -> void:
 			Sfx.play("moo" if kind == "cow" else "cluck", -4.0)
 		else:
 			Game.toast.emit(why, kind)
-		_refresh())
+		_refresh()))
 	row.add_child(b)
 	buttons["animal:" + kind] = b
 	_buy_rows.add_child(_card(row))

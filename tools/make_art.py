@@ -1019,14 +1019,48 @@ def _tool_scythe():
     return c, 1.4
 
 
+def loft(c, name, rings, material, smooth=True):
+    """A closed skin through rings of points (each ring the same length)."""
+    bm = bmesh.new()
+    vs = [[bm.verts.new(p) for p in r] for r in rings]
+    n = len(rings[0])
+    for a, b in zip(vs, vs[1:]):
+        for k in range(n):
+            bm.faces.new((a[k], a[(k + 1) % n], b[(k + 1) % n], b[k]))
+    bm.faces.new(list(reversed(vs[0])))
+    bm.faces.new(vs[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return mesh_obj(name, bm, c, material, smooth)
+
+
 @builder("tool_axe")
 def _tool_axe():
-    """Head up: the blade faces forward."""
+    """build-9a: a proper felling axe. Head up, the blade faces forward (-Y): a curved handle with a
+    flared foot, a red head that narrows and then flares into a wide, bright cutting edge."""
     c = new_coll("tool_axe")
-    P = [shaft(c, -0.06, 0.34, r=0.019)]
-    P.append(box(c, "head", (0.04, 0.11, 0.07), (0, -0.03, 0.31), "Metal", bevel=0.007))
-    P.append(box(c, "poll", (0.042, 0.035, 0.06), (0, 0.04, 0.31), "Metal", bevel=0.007))
-    P.append(box(c, "bit", (0.018, 0.05, 0.14), (0, -0.095, 0.31), "Metal", bevel=0.005))
+    # Handle: (z, y, half width x, half depth y); it sweeps forward a little and flares at the foot.
+    S = 1.22 # a size up: it has to read from the game's camera
+    prof = [(-0.125, 0.030, 0.019, 0.032), (-0.112, 0.026, 0.023, 0.036), (-0.085, 0.014, 0.019, 0.026), (-0.03, 0.000, 0.018, 0.023),
+            (0.06, -0.006, 0.018, 0.023), (0.15, -0.003, 0.018, 0.023), (0.24, 0.002, 0.018, 0.024), (0.350, 0.004, 0.017, 0.024), (0.360, 0.004, 0.013, 0.019)]
+    P = [loft(c, "handle", [[(S * w * math.cos(a * math.tau / 10), S * (y + d * math.sin(a * math.tau / 10)), S * z) for a in range(10)] for z, y, w, d in prof], "Burlap")]
+    # Head: slices from the poll (back) to the edge: (y, z bottom, z top, half thickness).
+    head = [(0.060, 0.262, 0.338, 0.024), (0.050, 0.254, 0.346, 0.030), (0.022, 0.252, 0.346, 0.034), (-0.018, 0.254, 0.344, 0.032),
+            (-0.045, 0.244, 0.350, 0.024), (-0.072, 0.222, 0.366, 0.017)]
+    edge = [(-0.072, 0.222, 0.366, 0.0172), (-0.105, 0.190, 0.386, 0.011), (-0.135, 0.166, 0.400, 0.006), (-0.152, 0.156, 0.406, 0.0015)]
+
+    def slices(rows, bulge=0.0):
+        out = []
+        for k, (y, z0, z1, w) in enumerate(rows):
+            ring = []
+            zs = [z0 + (z1 - z0) * s / 4 for s in range(5)]
+            curve = [0.0, 0.72, 1.0, 0.72, 0.0] # the edge is a curve, not a straight line
+            f = bulge * k / max(1, len(rows) - 1)
+            ring += [(S * w, S * (y - f * curve[s]), S * z) for s, z in enumerate(zs)]
+            ring += [(-S * w, S * (y - f * curve[4 - s]), S * z) for s, z in enumerate(reversed(zs))]
+            out.append(ring)
+        return out
+    P.append(loft(c, "head", slices(head), "Red", smooth=False))
+    P.append(loft(c, "edge", slices(edge, 0.022), "Chrome", smooth=False))
     finish(c, P, "Axe")
     return c, 1.0
 

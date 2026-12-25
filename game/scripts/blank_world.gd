@@ -315,9 +315,8 @@ func _add_prop(p: Dictionary) -> void:
 		"weed": n = FarmPieces.weed(p.v)
 		"young_tree":
 			# build-8l: a planted tree, growing: a little sapling, then a young tree.
-			n = FarmPieces.tree(p.v)
-			var g := clampf(float(p.get("age", 0)) / float(Game.TREE_GROW_DAYS), 0.0, 1.0)
-			n.scale = Vector3.ONE * lerpf(0.28, 0.75, g)
+			# build-9a (tester): it used to be a small copy of the full tree; now it starts as a twig.
+			n = FarmPieces.young_tree(p.v, clampf(float(p.get("age", 0)) / float(Game.TREE_GROW_DAYS), 0.0, 1.0))
 		"forage": n = FarmPieces.forage(Game.FORAGE_ITEMS[clampi(int(p.v), 0, Game.FORAGE_ITEMS.size() - 1)])
 		_: n = FarmPieces.rock(p.v)
 	n.position = Game.tile_world(p.x, p.z)
@@ -585,9 +584,16 @@ func refresh_roads() -> void:
 			continue # painted into the grass (see _paint_paths)
 		var n := FarmPieces.road_tile(roads[key], t.x * 131 + t.y)
 		n.position = Game.tile_world(t.x, t.y)
+		n.rotation.y = path_angle(int(Game.layout.get("path_rot", {}).get(key, 0))) # build-9a
 		_roads.add_child(n)
 	_paint_paths()
 	queue_decor()
+
+
+## build-9a (tester): which way a path tile's stones run: 0 up-down, 1 diagonal, 2 across, 3 the
+## other diagonal.
+static func path_angle(step: int) -> float:
+	return posmod(step, 4) * PI / 4.0
 
 
 ## Flower beds, hedges, benches, lamps and friends (Build mode's Decor tools).
@@ -1402,8 +1408,22 @@ static func pen_tiles(pen: Dictionary) -> Array[Vector2i]:
 	var r := pen_rect(pen)
 	for i in r.size.x:
 		for j in r.size.y:
-			out.append(r.position + Vector2i(i, j))
+			if Game.pen_has(pen, r.position + Vector2i(i, j)):
+				out.append(r.position + Vector2i(i, j))
 	return out
+
+
+## North, south, west, east: the order of a pen's gate sides, and of the side a trough or feeder
+## stands against ("trough_at" / "feeder_at": [x, z, side]).
+const DIRS := [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]
+
+
+## Which side of pen tile t has a fence: the first of `prefs` that does, else the first of prefs.
+static func fence_side(cells: Dictionary, t: Vector2i, prefs: Array) -> int:
+	for s in prefs:
+		if not cells.has(t + DIRS[s]):
+			return s
+	return prefs[0]
 
 
 ## Where the pen's gate, trough and feeder go, and the barn door tile (if there's a barn).
@@ -1414,13 +1434,14 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 	if pen.is_empty():
 		return {}
 	var r := pen_rect(pen)
+	var cells := Game.pen_cells(pen) # (build-9a: any shape, so ask the tiles, not the box)
 	var barn_door := Vector2i(-99, -99)
 	var barn_out := Vector2i(-99, -99)
 	var doors: Array = [] # [door tile inside, tile outside] for each barn / stable opening in
 	var under := {} # pen tiles a building stands on (a barn or stable inside the pen)
 	for p in pieces:
-		if p.kind in ["barn", "stable"] and r.has_point(piece_door_tile(p)):
-			if r.has_point(Vector2i(p.x, p.z)):
+		if p.kind in ["barn", "stable"] and cells.has(piece_door_tile(p)):
+			if cells.has(Vector2i(p.x, p.z)):
 				for t in piece_tiles(p):
 					under[t] = true
 			var dt := piece_door_tile(p)
@@ -1441,25 +1462,24 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 	var valid: Array = [] # side indices a gate could go on
 	# build-8z: only when no side has its middle free does the gate look further along the sides, so
 	# gates that were fine stay where they are.
+	var lines := [] # the fence tiles of each side, the nearest to its middle first
+	for sd in sides:
+		var line: Array = cells.keys().filter(func(t): return not cells.has(t + sd[0]))
+		var mid: Vector2i = sd[1]
+		line.sort_custom(func(a, b):
+			var da: int = absi(a.x - mid.x) + absi(a.y - mid.y)
+			var db: int = absi(b.x - mid.x) + absi(b.y - mid.y)
+			return da < db or (da == db and (a.x < b.x or (a.x == b.x and a.y < b.y))))
+		sd[1] = line[0]
+		lines.append(line)
 	var middles := sides.any(func(s): return gate_spot_ok(pen, s[1], s[0], occ, doors, under))
 	for si in sides.size():
 		var sd: Array = sides[si]
 		# build-8z: the middle of the side if it's free, else the nearest free tile along it. (A barn
 		# over the middles used to push the gate onto the edge of your land, facing the hedge.)
-		var line: Array = []
-		if sd[0].x == 0:
-			for k in r.size.x:
-				line.append(Vector2i(r.position.x + k, sd[1].y))
-		else:
-			for k in r.size.y:
-				line.append(Vector2i(sd[1].x, r.position.y + k))
-		var mid: Vector2i = sd[1]
-		line.sort_custom(func(a, b):
-			var da: int = absi(a.x - mid.x) + absi(a.y - mid.y)
-			var db: int = absi(b.x - mid.x) + absi(b.y - mid.y)
-			return da < db or (da == db and (a.x < b.x or a.y < b.y)))
+		var line: Array = lines[si]
 		var spot := Vector2i(-99, -99)
-		for c in ([mid] if middles else line):
+		for c in ([line[0]] if middles else line):
 			if gate_spot_ok(pen, c, sd[0], occ, doors, under):
 				spot = c
 				break
@@ -1478,10 +1498,13 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 		best = sides[want]
 	# Or exactly where you put it (Pen tool: click a fence tile of the pen).
 	var ga: Array = pen.get("gate_at", [])
-	if ga.size() == 2:
+	if ga.size() >= 2:
 		var gt := Vector2i(int(ga[0]), int(ga[1]))
-		for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
-			if r.has_point(gt) and not r.has_point(gt + d) and gate_spot_ok(pen, gt, d, occ, doors, under):
+		var ds := DIRS.duplicate()
+		if ga.size() > 2: # build-9a: on a corner tile, the side you clicked
+			ds.push_front(DIRS[clampi(int(ga[2]), 0, 3)])
+		for d in ds:
+			if cells.has(gt) and not cells.has(gt + d) and gate_spot_ok(pen, gt, d, occ, doors, under):
 				best = [d, gt]
 				break
 	var gate_in: Vector2i = best[1]
@@ -1493,29 +1516,54 @@ func pen_parts(pen: Dictionary = first_pen(), pieces: Array = Game.layout.get("p
 	var nw := r.position
 	var se := r.end - Vector2i.ONE
 	var sw := Vector2i(r.position.x, r.end.y - 1)
-	var trough_t := ne
-	for c in [ne, nw, se, sw]:
-		if not c in taken:
-			trough_t = c
-			break
-	taken.append(trough_t)
-	var feeder_t := sw
-	for c in [sw, se, nw, ne]:
-		if not c in taken:
-			feeder_t = c
-			break
-	# Trough: long side along the north/south fence; feeder: along the west/east fence.
-	var tn := -1.0 if trough_t.y == r.position.y else 1.0
-	var fw := -1.0 if feeder_t.x == r.position.x else 1.0
-	var tc := Game.tile_world(trough_t.x, trough_t.y)
-	var fc := Game.tile_world(feeder_t.x, feeder_t.y)
+	# build-9a (tester): where you put them (Pen: Trough / Feeder), while that spot is still free.
+	var put := {}
+	for f in ["trough_at", "feeder_at"]:
+		var at: Array = pen.get(f, [])
+		if at.size() == 3:
+			var pt := Vector2i(int(at[0]), int(at[1]))
+			if cells.has(pt) and not pt in taken:
+				put[f] = [pt, clampi(int(at[2]), 0, 3)]
+				taken.append(pt)
+	# Else a corner that isn't in the way (in an odd-shaped pen, any tile along its fence).
+	var edge: Array = [] if not pen.has("off") else cells.keys().filter(func(t): return DIRS.any(func(d): return not cells.has(t + d)))
+	if not put.has("trough_at"):
+		put["trough_at"] = [ne, 0]
+		for c in [ne, nw, se, sw] + edge:
+			if cells.has(c) and not c in taken:
+				put["trough_at"] = [c, fence_side(cells, c, [0, 1, 3, 2])]
+				break
+		taken.append(put.trough_at[0])
+	if not put.has("feeder_at"):
+		put["feeder_at"] = [sw, 2]
+		for c in [sw, se, nw, ne] + edge:
+			if cells.has(c) and not c in taken:
+				put["feeder_at"] = [c, fence_side(cells, c, [2, 3, 1, 0])]
+				break
+	# Trough and feeder: the long side along the fence they stand against.
+	var trough_t: Vector2i = put.trough_at[0]
+	var feeder_t: Vector2i = put.feeder_at[0]
+	var ts := fixture_spot("trough", trough_t, put.trough_at[1], cells)
+	var fs := fixture_spot("feeder", feeder_t, put.feeder_at[1], cells)
 	return {
 		"rect": r, "gate_dir": best[0], "gate_in": gate_in, "gate_out": gate_in + best[0],
 		"gate_side": sides.find(best), "gate_sides": valid,
 		"barn_door": barn_door, "barn_out": barn_out, "doors": doors, "id": int(pen.get("id", -1)),
-		"trough_tile": trough_t, "trough": tc + Vector3(0, 0, tn * 0.22), "trough_stand": tc + Vector3(0, 0, -tn * 0.42),
-		"feeder_tile": feeder_t, "feeder": fc + Vector3(fw * 0.25, 0, 0), "feeder_stand": fc + Vector3(-fw * 0.42, 0, 0),
+		"trough_tile": trough_t, "trough": ts.pos, "trough_stand": ts.stand, "trough_rot": ts.rot, "trough_side": put.trough_at[1],
+		"feeder_tile": feeder_t, "feeder": fs.pos, "feeder_stand": fs.stand, "feeder_rot": fs.rot, "feeder_side": put.feeder_at[1],
+		"cells": cells,
 	}
+
+
+## build-9a: where a trough or feeder stands on tile t against side `side` (DIRS), how it's turned,
+## and where the farmer stands to use it.
+static func fixture_spot(what: String, t: Vector2i, side: int, cells := {}) -> Dictionary:
+	var c := Game.tile_world(t.x, t.y)
+	var d := Vector3(DIRS[side].x, 0, DIRS[side].y)
+	var turned := side >= 2 if what == "trough" else side < 2 # (the models lie along x and z)
+	# In an arm of the pen one tile wide there's a fence right behind you: stand closer.
+	var back := 0.42 if cells.is_empty() or cells.has(t - DIRS[side]) else 0.13
+	return {"pos": c + d * (0.22 if what == "trough" else 0.25), "stand": c - d * back, "rot": PI / 2.0 if turned else 0.0}
 
 
 ## Can the gate go on pen tile gt, opening in direction d (out of the pen)?
@@ -1537,7 +1585,7 @@ func first_pen() -> Dictionary:
 static func pen_index_at(t: Vector2i) -> int:
 	var pl: Array = Game.pens()
 	for k in pl.size():
-		if pen_rect(pl[k]).has_point(t):
+		if Game.pen_has(pl[k], t):
 			return k
 	return -1
 
@@ -1551,7 +1599,7 @@ func assign_pens() -> void:
 		var found := -1
 		var probe: Vector2i = Vector2i(p.x, p.z) if p.kind == "coop" else piece_door_tile(p)
 		for q in Game.pens():
-			if pen_rect(q).has_point(probe):
+			if Game.pen_has(q, probe):
 				found = int(q.id)
 				break
 		p["pen"] = found
@@ -1565,6 +1613,7 @@ func refresh_pen() -> void:
 	if pen_node:
 		pen_node.queue_free()
 		pen_node = null
+	gates.clear()
 	if Game.pens().is_empty():
 		return
 	pen_node = Node3D.new()
@@ -1591,7 +1640,13 @@ func _build_pen(pen: Dictionary) -> void:
 	pm.material = FarmPieces._mats["pen_floor"]
 	floor_mi.mesh = pm
 	floor_mi.position = Vector3(-size * 0.5 + r.position.x + r.size.x * 0.5, 0.006, -size * 0.5 + r.position.y + r.size.y * 0.5)
-	pen_node.add_child(floor_mi)
+	if pen.has("off"):
+		# build-9a: an odd shape gets its ground tile by tile.
+		floor_mi.free()
+		pm.size = Vector2.ONE
+		_multi(pen_node, pm, parts.cells.keys().map(func(t): return Game.tile_world(t.x, t.y) + Vector3(0, 0.006, 0)))
+	else:
+		pen_node.add_child(floor_mi)
 	# Fence: posts and three rails, open at the gate and at the barn door.
 	var posts := {}
 	var rx: Array = []
@@ -1628,7 +1683,11 @@ func _build_pen(pen: Dictionary) -> void:
 	var leaf := Node3D.new()
 	leaf.position = gmid - gal * 0.45
 	var swing := gal * 0.34 - Vector3(gd.x, 0, gd.y) * 0.94 # swung open, into the pen
-	leaf.rotation.y = atan2(-swing.z, swing.x)
+	# build-9a (tester): the gate can be closed; it still swings open for you.
+	var g := {"leaf": leaf, "open": atan2(-swing.z, swing.x), "shut": atan2(-gal.z, gal.x), "mid": gmid, "along": gal, "leaf_mid": leaf.position + swing * 0.43}
+	leaf.name = "GateLeaf"
+	leaf.rotation.y = g.shut if bool(pen.get("shut", false)) else g.open
+	gates[int(pen.id)] = g
 	pen_node.add_child(leaf)
 	for y in [0.2, 0.42]:
 		FarmPieces._box(leaf, Vector3(0.85, 0.07, 0.05), Vector3(0.43, y, 0), FarmPieces.mat("c98a4b"))
@@ -1637,28 +1696,67 @@ func _build_pen(pen: Dictionary) -> void:
 	# Trough and feeder.
 	var tr := FarmPieces.trough_base()
 	tr.position = parts.trough
+	tr.rotation.y = parts.trough_rot
 	pen_node.add_child(tr)
 	var fd := FarmPieces.feeder()
 	fd.position = parts.feeder
+	fd.rotation.y = parts.feeder_rot
 	pen_node.add_child(fd)
 	pen_node = holder
+
+
+## build-9a: can the farmer get from this pen's gate to its trough and its feeder?
+func pen_usable(pen: Dictionary) -> bool:
+	var pp := pen_parts(pen)
+	var from := Game.tile_world(pp.gate_in.x, pp.gate_in.y)
+	for s in [pp.trough_stand, pp.feeder_stand]:
+		var pts := find_path(from, s)
+		if pts.is_empty() or Vector2(pts[-1].x - s.x, pts[-1].z - s.z).length() > 0.45:
+			return false
+	return true
+
+
+## build-9a: each pen's gate: pen id -> {"leaf", "open", "shut" (leaf angles), "mid", ...}.
+var gates := {}
+const GATE_NEAR := 1.05
+
+
+## Swing the gates: a closed one opens while the farmer is next to it, then shuts again.
+func update_gates(farmer: Vector3, delta: float) -> void:
+	for id in gates:
+		var g: Dictionary = gates[id]
+		if not is_instance_valid(g.leaf):
+			continue
+		var shut: bool = bool(Game.pen_by_id(id).get("shut", false)) and Vector2(farmer.x - g.mid.x, farmer.z - g.mid.z).length() > GATE_NEAR
+		g.leaf.rotation.y = lerp_angle(g.leaf.rotation.y, g.shut if shut else g.open, minf(1.0, delta * 7.0))
+
+
+## Which pen's gate is at p (pen id, or -1)? The gateway itself, or the leaf standing open.
+func gate_at(p: Vector3) -> int:
+	for id in gates:
+		var g: Dictionary = gates[id]
+		var off: Vector3 = p - g.mid
+		var along: float = absf(off.dot(g.along))
+		var across := Vector2(off.x, off.z).length_squared() - along * along
+		if along < 0.5 and across < 0.05:
+			return id
+		if not bool(Game.pen_by_id(id).get("shut", false)) and Vector2(p.x - g.leaf_mid.x, p.z - g.leaf_mid.z).length() < 0.25:
+			return id
+	return -1
 
 
 ## Fence segments around the pen: [midpoint, along_x], leaving out the gate and the barn door.
 func pen_fence_segments(parts: Dictionary) -> Array:
 	var out := []
-	var r: Rect2i = parts.rect
-	for i in r.size.x:
-		for j in r.size.y:
-			var t := r.position + Vector2i(i, j)
-			for d in [Vector2i(0, -1), Vector2i(0, 1), Vector2i(-1, 0), Vector2i(1, 0)]:
-				if r.has_point(t + d):
-					continue
-				if t == parts.gate_in and d == parts.gate_dir:
-					continue
-				if parts.get("doors", []).any(func(dd): return dd[0] == t and dd[1] == t + d):
-					continue
-				out.append([Game.tile_world(t.x, t.y) + Vector3(d.x, 0, d.y) * 0.5, d.y != 0])
+	for t in parts.cells:
+		for d in DIRS:
+			if parts.cells.has(t + d):
+				continue
+			if t == parts.gate_in and d == parts.gate_dir:
+				continue
+			if parts.get("doors", []).any(func(dd): return dd[0] == t and dd[1] == t + d):
+				continue
+			out.append([Game.tile_world(t.x, t.y) + Vector3(d.x, 0, d.y) * 0.5, d.y != 0])
 	return out
 
 
@@ -1853,9 +1951,9 @@ func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
 	var eggs := Vector3.INF
 	var coop_c := Vector3.INF
 	for p in Game.layout.get("pieces", []):
-		if p.kind in ["barn", "stable"] and r.has_point(Vector2i(p.x, p.z)):
+		if p.kind in ["barn", "stable"] and parts.cells.has(Vector2i(p.x, p.z)):
 			avoid.append([piece_center(p), float(Game.PIECES[p.kind].size) * 0.62])
-		if p.kind == "coop" and r.has_point(Vector2i(p.x, p.z)):
+		if p.kind == "coop" and parts.cells.has(Vector2i(p.x, p.z)):
 			coop_c = piece_center(p)
 			var d := piece_dir(p)
 			eggs = coop_c + Vector3(d.x, 0, d.y) * 0.95
@@ -1865,7 +1963,8 @@ func pen_spec(pen: Dictionary = first_pen()) -> Dictionary:
 	return {"rect": rect, "trough": parts.trough, "trough_stand": parts.trough_stand,
 		"feeder": parts.feeder, "feeder_stand": parts.feeder_stand, "eggs": eggs, "coop": coop_c,
 		"avoid": avoid, "gate_in": Game.tile_world(gi.x, gi.y), "gate_out": Game.tile_world(go.x, go.y),
-		"key": str(int(pen.get("id", 0))),
+		"key": str(int(pen.get("id", 0))), "trough_rot": parts.trough_rot, "feeder_rot": parts.feeder_rot,
+		"cells": parts.cells if pen.has("off") else {}, # (only an odd shape needs them)
 		# Where they go in for the night: the coop's front, or the barn / stable door.
 		"home": eggs if eggs != Vector3.INF else (Game.tile_world(parts.doors[0][0].x, parts.doors[0][0].y) if not parts.doors.is_empty() else Vector3.INF)}
 
@@ -1946,8 +2045,8 @@ func _build_nav() -> void:
 			var mid: Vector3 = sg[0]
 			# Thick enough to catch the walking cells either side of the fence line.
 			_solid_box(mid, Vector2(0.56, 0.14) if sg[1] else Vector2(0.14, 0.56), 0.0)
-		_solid_box(parts.trough, Vector2(0.58, 0.2), 0.0)
-		_solid_box(parts.feeder, Vector2(0.2, 0.5), 0.0)
+		_solid_box(parts.trough, Vector2(0.58, 0.2), parts.trough_rot)
+		_solid_box(parts.feeder, Vector2(0.2, 0.5), parts.feeder_rot)
 	_nav_dirty = false
 
 
