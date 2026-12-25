@@ -12,7 +12,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var info: Dictionary = Game.PIECES[piece.kind]
 	var m: Dictionary = Game.MACHINES[piece.kind]
-	var parts := UiKit.modal(str(info.name), 620)
+	var parts := UiKit.modal(str(info.name), 800)
 	var root: Control = parts[0]
 	var body: VBoxContainer = parts[1]
 	add_child(root)
@@ -42,9 +42,13 @@ func _ready() -> void:
 			var t := UiKit.label("%s (you have %d) → %s, sells for %d" % [Game.item_name(id), Game.stock_count(id), Game.item_name(out), Game.ITEMS[out].sell], 18, UiKit.DARK, false)
 			t.custom_minimum_size.x = 400
 			row.add_child(t)
-			var b := UiKit.button("Put in %d" % mini(Game.stock_count(id), int(m.batch)), "green", 18)
+			var most := mini(Game.stock_count(id), int(m.batch))
+			var q := QtyPicker.make(most, 1, func(): return most, func(_n): pass)
+			row.add_child(q)
+			buttons["qty:" + id] = q.field
+			var b := UiKit.button("Put in", "green", 18)
 			b.pressed.connect(func():
-				var n := Game.machine_load(piece, id)
+				var n := Game.machine_load(piece, id, q.value)
 				if n > 0:
 					Sfx.play("plant", -2.0)
 					Game.toast.emit("Put %d %s in the %s" % [n, Game.item_name(id).to_lower(), str(info.name).to_lower()], out)
@@ -94,16 +98,22 @@ func _recipes(body: VBoxContainer, lead: Label, m: Dictionary, nm: String) -> vo
 		v.add_child(UiKit.label(", ".join(need), 15, UiKit.MUTED, false))
 		v.custom_minimum_size.x = 430
 		row.add_child(v)
-		var b := UiKit.button("Make %d" % most if most > 0 else "Make", "green", 18)
+		var key := str(r.out) + ":" + str(r.needs.keys()[0])
+		var q: QtyPicker = null
+		if most > 0:
+			q = QtyPicker.make(most, 1, func(): return most, func(_n): pass)
+			row.add_child(q)
+			buttons["qty:" + key] = q.field
+		var b := UiKit.button("Make", "green", 18)
 		b.disabled = most <= 0
 		b.pressed.connect(func():
-			var n := Game.recipe_load(piece, r)
+			var n := Game.recipe_load(piece, r, q.value)
 			if n > 0:
 				Sfx.play({"sawmill": "saw", "oven": "fire", "smokehouse": "fire"}.get(piece.kind, "machine"), -2.0)
 				Game.toast.emit("The %s is making %d %s: ready tomorrow" % [nm, n, Game.item_name(r.out).to_lower()], r.out)
 			closed.emit())
 		row.add_child(b)
-		buttons["make:" + str(r.out) + ":" + str(r.needs.keys()[0])] = b
+		buttons["make:" + key] = b
 		body.add_child(row)
 	if hidden.size() == (m.recipes as Array).size():
 		body.add_child(UiKit.label("Bring some fish: you catch them at the lane pond or your duck pond.", 18, UiKit.MUTED, false))

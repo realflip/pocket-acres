@@ -51,36 +51,21 @@ func _build() -> void:
 			var mine := Game.material_count(id)
 			var amt: int = clampi(int(amounts.get(id, mini(mine, left))), 0, mini(mine, left))
 			amounts[id] = amt
-			var minus := UiKit.button("\u2212", "tan", 18)
-			minus.custom_minimum_size.x = 40
-			minus.pressed.connect(func(): _step(id, -1))
-			row.add_child(minus)
-			var al := UiKit.label(str(amt), 21)
-			al.custom_minimum_size.x = 48
-			al.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			row.add_child(al)
-			var plus := UiKit.button("+", "tan", 18)
-			plus.custom_minimum_size.x = 40
-			plus.pressed.connect(func(): _step(id, 1))
-			row.add_child(plus)
+			var most := mini(mine, left)
+			var q := QtyPicker.make(amt, 0, func(): return most, func(n):
+				amounts[id] = n
+				buttons["drop:" + id].disabled = n <= 0)
+			row.add_child(q)
 			var drop := UiKit.button("Drop", "green", 18)
 			drop.disabled = amt <= 0
 			drop.pressed.connect(func(): _drop(id))
 			row.add_child(drop)
 			row.add_child(UiKit.label("you have %d" % mine, 17, UiKit.MUTED, false))
-			buttons["minus:" + id] = minus
-			buttons["plus:" + id] = plus
+			buttons["minus:" + id] = q.minus
+			buttons["plus:" + id] = q.plus
+			buttons["qty:" + id] = q.field
 			buttons["drop:" + id] = drop
 		add_child(row)
-
-
-func _step(id: String, dir: int) -> void:
-	var left := int(Game.upgrade_left(owner_piece, cost).get(id, 0))
-	var top := mini(Game.material_count(id), left)
-	var n: int = int(amounts.get(id, 0))
-	n += dir * (1 if n < 10 or (dir < 0 and n <= 10) else 5)
-	amounts[id] = clampi(n, 0, top)
-	_build()
 
 
 func _drop(id: String) -> void:

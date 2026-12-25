@@ -17,7 +17,7 @@ var buttons := {} # for autotest: "store_all:<id>", "take:<id>", "store_everythi
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var parts := UiKit.modal("Storage Shed", 760)
+	var parts := UiKit.modal("Storage Shed", 900)
 	var root: Control = parts[0]
 	var body: VBoxContainer = parts[1]
 	add_child(root)
@@ -132,39 +132,24 @@ func _refresh() -> void:
 		row.add_child(name_box)
 		row.add_child(_spacer(100, UiKit.label(str(have), 26)))
 		row.add_child(_spacer(80, UiKit.label(str(stored), 26)))
-		# How many: - n +, then Store or Take that many.
-		var most := maxi(have, stored)
-		var amt := clampi(int(_amt.get(id, 1)), 1, maxi(1, most))
-		_amt[id] = amt
-		var minus := UiKit.button("-", "tan", 20)
-		minus.custom_minimum_size = Vector2(40, 40)
-		minus.disabled = amt <= 1
-		minus.pressed.connect(func():
-			_amt[id] = maxi(1, int(_amt.get(id, 1)) - 1)
-			_refresh())
-		row.add_child(minus)
-		buttons["minus:" + id] = minus
-		var n_lbl := UiKit.label(str(amt), 24)
-		n_lbl.custom_minimum_size.x = 36
-		n_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		row.add_child(n_lbl)
-		var plus := UiKit.button("+", "tan", 20)
-		plus.custom_minimum_size = Vector2(40, 40)
-		plus.disabled = amt >= most
-		plus.pressed.connect(func():
-			_amt[id] = mini(most, int(_amt.get(id, 1)) + 1)
-			_refresh())
-		row.add_child(plus)
-		buttons["plus:" + id] = plus
+		# How many, then Store or Take that many: up to what fits, whichever way has more.
+		var most := maxi(1, maxi(mini(have, room), mini(stored, Game.carry_limit(id))))
+		_amt[id] = clampi(int(_amt.get(id, 1)), 1, most)
+		var q := QtyPicker.make(_amt[id], 1, func(): return most, func(n): _amt[id] = n)
+		row.add_child(q)
+		buttons["minus:" + id] = q.minus
+		buttons["plus:" + id] = q.plus
+		buttons["all:" + id] = q.all
+		buttons["qty:" + id] = q.field
 		var put := UiKit.button("Store", "green", 18)
 		put.disabled = have == 0 or room <= 0
-		put.pressed.connect(func(): _store(id, mini(amt, have)))
+		put.pressed.connect(func(): _store(id, mini(int(_amt[id]), have)))
 		row.add_child(put)
 		buttons["store:" + id] = put
 		buttons["store_all:" + id] = put
 		var take := UiKit.button("Take", "tan", 18)
 		take.disabled = stored == 0
-		take.pressed.connect(func(): _take(id, mini(amt, stored)))
+		take.pressed.connect(func(): _take(id, mini(int(_amt[id]), stored)))
 		row.add_child(take)
 		buttons["take:" + id] = take
 		_rows.add_child(row)

@@ -585,6 +585,8 @@ func refresh_herds() -> void:
 func _herd_animal_at(p: Vector3) -> String:
 	for h in herds:
 		var a: String = h.animal_at(p)
+		if a != "" and Game.animals[a].has("out") and _work_at(p):
+			continue # build-9g: a horse left standing on a field: the tool's click goes to the tile
 		if a != "":
 			return a
 	return ""
@@ -801,7 +803,13 @@ func _process(delta: float) -> void:
 		player.force_tool = "hammer" if want_hammer else ""
 	_check_piles(delta)
 	if world:
-		world.update_gates(player.global_position if player.visible else Vector3.INF, delta)
+		_update_horses(delta)
+		var who: Array = [player.global_position] if player.visible else []
+		for hid in _away:
+			if herd_of(hid).critters.has(hid):
+				who.append(herd_of(hid).position_of(hid))
+		world.update_gates(who, delta)
+		_horse_button()
 	if build and build.active:
 		cursor.visible = false
 		return
@@ -937,6 +945,11 @@ func _on_left_press(shift: bool) -> void:
 		return
 	if player.ride:
 		cancel_jobs()
+		# build-9g: a closed gate can be changed from the saddle too.
+		var rg: int = world.gate_at(_mouse_ground) if world else -1
+		if rg >= 0 and Game.gate_mode(Game.pen_by_id(rg)) == "closed":
+			toggle_gate(rg)
+			return
 		go_to(_mouse_ground, 0.15)
 		return
 	var thing := _thing_at(_mouse_ground)
@@ -1548,6 +1561,12 @@ static func _flat(v: Vector3) -> float:
 ## Walk somewhere, routing through the pen gate when needed.
 func go_to(p: Vector3, stop: float) -> void:
 	if Game.is_blank() and world:
+		# build-9g: a closed gate in the way: walk up to it and say so.
+		var shut_id: int = world.closed_gate_between(player.global_position, p)
+		if shut_id >= 0:
+			_closed_note(shut_id)
+			p = world.gate_side_spot(shut_id, player.global_position)
+			stop = 0.15
 		var pts: Array[Vector3] = world.find_path(player.global_position, p)
 		if pts.is_empty():
 			pts.append(p)
@@ -1691,7 +1710,8 @@ func _thing_prompt(t: Dictionary) -> String:
 		"pensite":
 			return "Put the pen back up  (1 hour, %d energy)" % Game.BUILD_ENERGY
 		"gate":
-			return "Open the gate" if bool(Game.pen_by_id(int(t.id)).get("shut", false)) else "Close the gate"
+			var gq: Dictionary = Game.pen_by_id(int(t.id))
+			return "Gate %s.  Click: %s" % [Game.GATE_TEXT[Game.gate_mode(gq)].to_lower(), Game.next_gate_mode(gq).capitalize()]
 		"pile":
 			return "Pick up " + _pile_words(Game.pile_by_id(t.id))
 		"stall":
@@ -1921,6 +1941,10 @@ func _begin_interact(t: Dictionary) -> void:
 	if player.ride:
 		Game.toast.emit("Hop off first (E)", ride_kind)
 		return
+	# build-9g: a gate changes from wherever you are, so a closed one can never trap you.
+	if t.kind == "gate":
+		toggle_gate(int(t.id))
+		return
 	_interact = t
 	_interact_tries = 0
 	if _flat(player.global_position - _interact_pos(t)) > _interact_range(t):
@@ -1942,6 +1966,9 @@ func _process_interact() -> void:
 		return
 	if not player.is_auto_walking():
 		_interact_tries += 1
+		if world and world.closed_gate_between(player.global_position, pos) >= 0:
+			_interact = {} # (go_to has already said why)
+			return
 		if _interact_tries > 3:
 			Game.toast.emit("Can't reach that spot", "")
 			_interact = {}
@@ -1949,21 +1976,36 @@ func _process_interact() -> void:
 			go_to(pos, _interact_range(t) * 0.6)
 
 
-## build-9a (tester): close or open a pen's gate. A closed one still lets you through: it swings
-## open when you're next to it and shuts behind you (world.update_gates).
+## build-9g (Marlon): each click steps a pen's gate on: Auto, Open, Closed.
 func toggle_gate(id: int) -> void:
 	var q: Dictionary = Game.pen_by_id(id)
 	if q.is_empty():
 		return
-	player.do_action(world.gates[id].mid if world.gates.has(id) else Vector3.INF, "reach")
-	if bool(q.get("shut", false)):
-		q.erase("shut")
-		Game.toast.emit("Gate open", "pen")
+	if world.gates.has(id) and _flat(player.global_position - world.gates[id].mid) < 1.2 and not player.ride:
+		player.do_action(world.gates[id].mid, "reach")
+	var mode: String = Game.next_gate_mode(q)
+	if mode == "auto":
+		q.erase("gate_mode")
 	else:
-		q["shut"] = true
-		Game.toast.emit("Gate closed. It lets you through and shuts behind you", "pen")
+		q["gate_mode"] = mode
 	_animal_sig = _pen_signature() # (nothing moved: the animals stay as they are)
+	world._nav_dirty = true
+	world.show_gate_mode(id)
 	Sfx.play("door", -6.0)
+	_closed_at = -100000
+
+
+var _closed_at := -100000
+
+
+## "The gate is closed", at most every 3 seconds.
+func _closed_note(id: int) -> void:
+	if Time.get_ticks_msec() - _closed_at < 3000:
+		return
+	_closed_at = Time.get_ticks_msec()
+	world.show_gate_mode(id)
+	Sfx.play("error", -8.0)
+	Game.toast.emit("The gate is closed. Click it to set it to Auto", "pen")
 
 
 ## What the farmer should turn to face when they get there (the person, not the spot).
@@ -3572,7 +3614,136 @@ func open_tractor() -> void:
 	player.input_enabled = false
 
 
-## Ride a horse from your pen: much faster than walking. E hops off and it goes back to the pen.
+## build-9g (Marlon): a horse waits where you get off. `out` in Game.animals (saved) is the spot;
+## _away is what it's doing about it: {"go": walking home, "pts": its path, "t": next look, "told"}.
+var _away := {}
+const HORSE_TROT := 2.4
+const HORSE_HOME_HOUR := 19.0 # in the evening it goes home by itself
+
+
+## Leave the horse here, beside the farmer (or in its pen, if that's where you are).
+func _leave_horse(id: String) -> void:
+	var h := herd_of(id)
+	if not h.critters.has(id):
+		return
+	var c = h.critters[id]
+	var at: Vector3 = player.global_position
+	var yaw: float = player.model.rotation.y
+	var spot := at
+	for turn in [PI / 2.0, -PI / 2.0, PI, 0.0]:
+		var q := at + Vector3(sin(yaw + turn), 0, cos(yaw + turn)) * 0.7
+		if world.reaches(at, q):
+			spot = q
+			break
+	c.node.visible = true
+	c.node.position = Vector3(spot.x, 0, spot.z)
+	c.node.rotation.y = yaw
+	c.target = Vector3.INF
+	c.wait = 3.0
+	if h.in_pen(spot):
+		return
+	Game.animals[id]["out"] = {"x": spot.x, "z": spot.z, "rot": yaw}
+	_away[id] = {"go": false, "pts": [], "t": 0.0, "told": false}
+	h._play(c, "Eating")
+	if not _horse_bedtime():
+		Game.toast.emit("%s waits here. Click %s to ride again" % [Game.animals[id].name, Game.animals[id].name], "horse")
+
+
+func _horse_bedtime() -> bool:
+	return Game.hour() >= HORSE_HOME_HOUR or Game.hour() < 5.5
+
+
+func send_horse_home(id: String) -> void:
+	if not _away.has(id) or _away[id].go:
+		return
+	_away[id].go = true
+	_away[id].t = 0.0
+	Sfx.play("neigh", -8.0)
+	Game.toast.emit("%s trots home" % Game.animals[id].name, "horse")
+
+
+## Horses outside their pen: graze where they were left, or walk home (evening, or sent).
+func _update_horses(delta: float) -> void:
+	for h in herds:
+		for id in h.critters:
+			if Game.animals.has(id) and Game.animals[id].has("out") and not _away.has(id):
+				_away[id] = {"go": false, "pts": [], "t": 0.0, "told": false} # (a loaded save)
+	for id in _away.keys():
+		var h := herd_of(id)
+		if not Game.animals.has(id) or not h.critters.has(id):
+			_away.erase(id)
+			continue
+		var c = h.critters[id]
+		if not Game.animals[id].has("out"): # a new morning: it's home
+			c.node.position = h._random_spot()
+			c.target = Vector3.INF
+			c.wait = 1.0
+			_away.erase(id)
+			continue
+		var st: Dictionary = _away[id]
+		if _horse_bedtime() and not st.go:
+			st.go = true
+			Game.toast.emit("%s is heading home for the night" % Game.animals[id].name, "horse")
+		var called: bool = _interact.get("kind", "") == "animal" and _interact.get("id", "") == id
+		if not st.go or called:
+			continue
+		st.t -= delta
+		var pos: Vector3 = c.node.position
+		if h.in_pen(pos):
+			Game.animals[id].erase("out")
+			c.target = h._random_spot()
+			c.wait = 0.0
+			h._play(c, "Walk")
+			_away.erase(id)
+			continue
+		if (st.pts as Array).is_empty():
+			if st.t > 0.0:
+				continue
+			st.t = 1.0
+			var goal: Vector3 = h.GATE_IN
+			var shut_id: int = world.closed_gate_between(pos, goal)
+			if shut_id >= 0:
+				goal = world.gate_side_spot(shut_id, pos)
+				if _flat(goal - pos) < 0.4:
+					h._play(c, "Eating")
+					if not st.told:
+						st.told = true
+						Game.toast.emit("%s is waiting at a closed gate" % Game.animals[id].name, "horse")
+					continue
+			st.pts = world.find_path(pos, goal)
+			if (st.pts as Array).is_empty():
+				continue # (no way through right now; it's home in the morning anyway)
+		var to: Vector3 = st.pts[0] - pos
+		to.y = 0.0
+		if to.length() < 0.12:
+			st.pts.remove_at(0)
+			# Look again at every turn: a gate may have been closed or a fence moved.
+			if not (st.pts as Array).is_empty() and world.closed_gate_between(pos, st.pts[-1]) >= 0:
+				st.pts = []
+			continue
+		var step := to.normalized() * minf(to.length(), HORSE_TROT * delta)
+		c.node.position = Vector3(pos.x + step.x, 0, pos.z + step.z)
+		c.node.rotation.y = lerp_angle(c.node.rotation.y, atan2(to.x, to.z), minf(1.0, 8.0 * delta))
+		h._play(c, "Walk")
+		Game.animals[id].out = {"x": c.node.position.x, "z": c.node.position.z, "rot": c.node.rotation.y}
+
+
+## The horse waiting within reach of the farmer ("" for none), for the Send home button.
+func horse_near() -> String:
+	if player.ride or not player.visible or hud.is_modal_open() or _sleeping or _on_trip or (build and build.active) or (fishing and fishing.busy()):
+		return ""
+	for id in _away:
+		if not _away[id].go and herd_of(id).critters.has(id) and _flat(player.global_position - herd_of(id).position_of(id)) < 2.2:
+			return id
+	return ""
+
+
+func _horse_button() -> void:
+	var id := horse_near()
+	hud.set_horse_button("" if id == "" else "Send %s home" % Game.animals[id].name, func(): send_horse_home(id))
+
+
+## Ride a horse, from its pen or from where it waits: much faster than walking. E hops off.
 func ride_horse(id: String) -> void:
 	if player.ride or not herd_of(id).critters.has(id):
 		return
@@ -3582,6 +3753,8 @@ func ride_horse(id: String) -> void:
 	# Swing up from where you stand (a spot you could walk to), facing the way the horse was.
 	player.model.rotation.y = c.node.rotation.y
 	c.node.visible = false
+	Game.animals[id].erase("out")
+	_away.erase(id)
 	var ride := Node3D.new()
 	var h: Node3D = animals.build_horse(id.hash() % 2 == 0)
 	h.rotation.y = PI / 2.0 # the ride faces +X
@@ -3622,12 +3795,7 @@ func hop_off() -> void:
 	if ride_kind == "horse":
 		player.mount(null)
 		ride_kind = ""
-		var hh := herd_of(_ride_horse)
-		if hh.critters.has(_ride_horse):
-			var c = hh.critters[_ride_horse]
-			c.node.visible = true
-			c.node.position = hh._random_spot()
-			Game.toast.emit("%s trots back to the pen" % Game.animals[_ride_horse].name, "horse")
+		_leave_horse(_ride_horse)
 		_ride_horse = ""
 		Sfx.play("pet", -4.0)
 		return

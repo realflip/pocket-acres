@@ -19,7 +19,7 @@ var _amt := {}
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var info: Dictionary = Game.PIECES[piece.kind]
-	var parts := UiKit.modal(str(info.name), 780)
+	var parts := UiKit.modal(str(info.name), 840)
 	add_child(parts[0])
 	var body: VBoxContainer = parts[1]
 	var cap := HBoxContainer.new()
@@ -133,26 +133,18 @@ func _refresh_granary() -> void:
 		var sl := UiKit.label(str(stored), 24)
 		sl.custom_minimum_size.x = 70
 		row.add_child(sl)
-		var amt := clampi(int(_amt.get(id, 10)), 1, stored)
-		for step in [["minus:", "-", -10], ["", "", 0], ["plus:", "+", 10], ["all:", "All", 99999]]:
-			if step[0] == "":
-				var n := UiKit.label(str(amt), 22)
-				n.custom_minimum_size.x = 48
-				n.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-				row.add_child(n)
-				continue
-			var b := UiKit.button(step[1], "tan", 18)
-			b.custom_minimum_size = Vector2(42, 40)
-			var d: int = step[2]
-			b.pressed.connect(func():
-				_amt[id] = clampi(amt + d, 1, stored)
-				_refresh())
-			row.add_child(b)
-			buttons[str(step[0]) + id] = b
+		var most := maxi(1, mini(stored, maxi(Game.cargo_room(id), Game.carry_limit(id))))
+		_amt[id] = clampi(int(_amt.get(id, 10)), 1, most)
+		var q := QtyPicker.make(_amt[id], 1, func(): return most, func(n): _amt[id] = n)
+		row.add_child(q)
+		buttons["minus:" + id] = q.minus
+		buttons["plus:" + id] = q.plus
+		buttons["all:" + id] = q.all
+		buttons["qty:" + id] = q.field
 		var tr := UiKit.button("To truck", "green", 18, "truck")
-		tr.disabled = Game.cargo_free() <= 0
+		tr.disabled = Game.cargo_room(id) <= 0
 		tr.pressed.connect(func():
-			var n := Game.granary_to_truck(id, amt)
+			var n := Game.granary_to_truck(id, int(_amt[id]))
 			if n > 0:
 				Sfx.play("hay", -4.0)
 				Game.toast.emit("Loaded %d %s in the truck" % [n, Game.item_name(id).to_lower()], "truck")
@@ -161,7 +153,7 @@ func _refresh_granary() -> void:
 		buttons["truck:" + id] = tr
 		var tk := UiKit.button("Take", "tan", 18)
 		tk.pressed.connect(func():
-			Game.granary_take(id, amt)
+			Game.granary_take(id, int(_amt[id]))
 			_refresh())
 		row.add_child(tk)
 		buttons["take:" + id] = tk

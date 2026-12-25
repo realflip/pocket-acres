@@ -4,6 +4,13 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9g beta": [
+		"Pen gates have three settings. Click a gate to step through them, from anywhere: Auto (opens for you, shuts behind you), Open, and Closed (nobody gets through, not even you). Gates start on Auto.",
+		"Your horse waits where you get off. Click it to ride again, or press Send home when you're beside it. In the evening it walks home by itself.",
+		"The market: set how many you want of each thing (type it, or hold + to count fast), then Purchase once for all of it.",
+		"The same quantity box is in the shed, truck, granary, roadside stall, machines and building upgrades, and for selling.",
+		"The truck counts by size now: 10 seeds share one space, 4 panes of glass, 2 lumber or stone.",
+	],
 	"v0.9f beta": [ # (testers had 0.9a last, so this sums up 9b to 9f)
 		"Animals: a finished coop or barn asks who moves in first (hens or ducks, a cow or a sheep). A pen on its own keeps 2 animals; add a building, then upgrade it (three sizes now) for more.",
 		"Moving a building, machine or pen means putting it back up before you can use it: click it, an hour a session, no new materials.",

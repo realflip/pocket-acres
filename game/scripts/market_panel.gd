@@ -22,7 +22,12 @@ var earned := 0
 var spent := 0
 ## The colour picked in the machine depot (for a vehicle you buy, or a repaint).
 var _pick_paint := -1
-var buttons := {} # for autotest: "sell_all", "sell:<id>", "buy5:<id>", "buy1:<id>", "home"
+var buttons := {} # for autotest: "sell_all", "sell:<id>", "qtysell:<id>", "qty:<id>", "purchase", "cancel", "home"
+## build-9g (Marlon): set how many of each thing you want, then Purchase once.
+var want := {} # item id -> how many
+var _pickers: Array[QtyPicker] = []
+var _want_label: Label
+var _want_sub: Label
 
 
 func _ready() -> void:
@@ -90,7 +95,7 @@ func _ready() -> void:
 	var foot := HBoxContainer.new()
 	foot.alignment = BoxContainer.ALIGNMENT_CENTER
 	var home := UiKit.button("  Drive home", "green", 26, "truck")
-	home.pressed.connect(func(): home_requested.emit())
+	home.pressed.connect(_go_home)
 	foot.add_child(home)
 	body.add_child(foot)
 	buttons["home"] = home
@@ -184,11 +189,12 @@ func _column(title: String, sub: String, sell: bool) -> Control:
 	else:
 		# The shop list is long (seeds, hardware, depot, ranch): it scrolls.
 		var sc := ScrollContainer.new()
-		sc.custom_minimum_size = Vector2(0, 420)
+		sc.custom_minimum_size = Vector2(0, 336)
 		sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		sc.add_child(rows)
 		v.add_child(sc)
+		v.add_child(_want_bar())
 	if sell:
 		_sell_rows = rows
 		var all := UiKit.button("Sell everything", "gold", 22, "coin")
@@ -230,7 +236,7 @@ func _refresh_tabs() -> void:
 		buttons["tab:" + tid] = b
 	for k in _sections:
 		_sections[k].visible = k == tab
-	_shop_sub.text = {"seeds": "Seeds and hay: they go into your truck", "hardware": "Materials ride home in the truck; upgrades are yours at once",
+	_shop_sub.text = {"seeds": "They go into your truck. Seeds come in sacks: %d seeds take 1 space" % Game.SEED_SACK, "hardware": "Materials ride home in the truck; upgrades are yours at once",
 		"depot": "Vehicles, machines and farm equipment", "ranch": "Animals arrive tomorrow morning, if there's room"}.get(tab, "")
 
 
@@ -258,12 +264,18 @@ func _refresh() -> void:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 10)
 		row.add_child(UiKit.icon(id, 46))
-		var nl := UiKit.label("%s ×%d" % [Game.item_name(id), n], 22)
-		nl.custom_minimum_size.x = 200
-		row.add_child(nl)
-		row.add_child(_price("%d each" % price))
+		var nv := VBoxContainer.new()
+		nv.add_theme_constant_override("separation", 0)
+		nv.custom_minimum_size.x = 150
+		nv.add_child(UiKit.label("%s ×%d" % [Game.item_name(id), n], 20))
+		nv.add_child(UiKit.label("%d each" % price, 15, UiKit.MUTED, false))
+		row.add_child(nv)
 		var b := UiKit.button("Sell  +%d" % (price * n), "gold", 18)
-		b.pressed.connect(func(): _sell(id, n))
+		b.custom_minimum_size.x = 130
+		var q := QtyPicker.make(n, 1, func(): return n, func(k): b.text = "Sell  +%d" % (price * k), false)
+		row.add_child(q)
+		buttons["qtysell:" + id] = q.field
+		b.pressed.connect(func(): _sell(id, q.value))
 		row.add_child(b)
 		buttons["sell:" + id] = b
 		_sell_rows.add_child(_card(row))
@@ -275,6 +287,13 @@ func _refresh() -> void:
 		for c in _sections[k].get_children():
 			_sections[k].remove_child(c)
 			c.queue_free()
+	_pickers.clear()
+	var wanted := want
+	want = {}
+	for id in wanted: # (coins or room may have changed: keep what's still possible)
+		var n := mini(int(wanted[id]), _can_buy(id))
+		if n > 0:
+			want[id] = n
 	_buy_rows = _sections.seeds
 	if Game.season_seeds().is_empty() and not Game.has_greenhouse():
 		var w := UiKit.label("No seeds in winter: nothing grows outside until spring.", 19, UiKit.MUTED, false)
@@ -451,15 +470,110 @@ func _refresh() -> void:
 		var tl := UiKit.label("in truck %d" % in_truck if in_truck > 0 else "", 17, UiKit.MUTED, false)
 		tl.custom_minimum_size.x = 80
 		row.add_child(tl)
-		var qtys := [1, 5, 10] if id in Game.MATERIALS else [1, 5]
-		for qty in qtys:
-			var b := UiKit.button("+%d" % qty, "green" if qty == qtys[1] else "tan", 18)
-			b.disabled = Game.coins < price * qty or Game.cargo_free() < qty
-			b.pressed.connect(func(): _confirm("%d × %s" % [qty, Game.item_name(id)], price * qty, id, func(): _buy(id, qty)))
-			row.add_child(b)
-			buttons["buy%d:%s" % [qty, id]] = b
+		var q := QtyPicker.make(int(want.get(id, 0)), 0, func(): return _can_buy(id), func(n): _set_want(id, n), false)
+		row.add_child(q)
+		_pickers.append(q)
+		buttons["qty:" + id] = q.field
+		buttons["plus:" + id] = q.plus
+		buttons["minus:" + id] = q.minus
 		_buy_rows.add_child(_card(row))
 	_refresh_tabs()
+	_update_want()
+
+
+## The most of this you can buy, next to everything else you've set.
+func _can_buy(id: String) -> int:
+	var left := Game.coins
+	for k in want:
+		if k != id:
+			left -= int(want[k]) * int(Game.ITEMS[k].buy)
+	return maxi(0, mini(Game.cargo_room(id, want), left / int(Game.ITEMS[id].buy)))
+
+
+func _set_want(id: String, n: int) -> void:
+	if n > 0:
+		want[id] = n
+	else:
+		want.erase(id)
+	_update_want()
+
+
+func _want_bar() -> Control:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiKit.box(Color("fffaf0"), Color("dcc39c"), 12, 3, false, 12))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	p.add_child(h)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	_want_label = UiKit.label("", 20)
+	_want_sub = UiKit.label("", 15, UiKit.MUTED, false)
+	v.add_child(_want_label)
+	v.add_child(_want_sub)
+	h.add_child(v)
+	var go := UiKit.button("Purchase", "green", 20, "coin")
+	go.pressed.connect(_purchase)
+	h.add_child(go)
+	var no := UiKit.button("Cancel", "tan", 20)
+	no.pressed.connect(func():
+		want = {}
+		_refresh())
+	h.add_child(no)
+	buttons["purchase"] = go
+	buttons["cancel"] = no
+	return p
+
+
+func _update_want() -> void:
+	var n := 0
+	var cost := 0
+	var fits := Game.cargo.duplicate()
+	for id in want:
+		n += int(want[id])
+		cost += int(want[id]) * int(Game.ITEMS[id].buy)
+		fits[id] = int(fits.get(id, 0)) + int(want[id])
+	var used := 0
+	for id in fits:
+		used += Game.spaces(id, int(fits[id]))
+	_want_label.text = "%d thing%s for %d coins" % [n, "" if n == 1 else "s", cost] if n > 0 else "Nothing picked yet"
+	_want_sub.text = "Leaves %d coins  ·  truck %d / %d" % [Game.coins - cost, used, Game.truck_capacity] if n > 0 else "Set how many you want, then Purchase"
+	buttons["purchase"].disabled = n == 0
+	buttons["cancel"].disabled = n == 0
+	for q in _pickers:
+		q.sync()
+
+
+func _purchase() -> void:
+	var buying := want
+	want = {}
+	var n := 0
+	var before := spent
+	for id in buying:
+		n += _buy(id, int(buying[id]))
+	if n > 0:
+		Sfx.play("coin", -4.0)
+		Game.toast.emit("Bought %d thing%s for %d coins" % [n, "" if n == 1 else "s", spent - before], "truck")
+
+
+## Driving off with things picked but not bought: ask first.
+func _go_home() -> void:
+	if want.is_empty() or Settings.skip_ask:
+		home_requested.emit()
+		return
+	_close_ask()
+	var p := ConfirmPanelScript.new()
+	p.title = "Leave without buying?"
+	p.text = "You picked things at the shop but haven't pressed Purchase."
+	p.yes_text = "Drive home"
+	p.no_text = "Stay"
+	p.confirmed.connect(func():
+		_close_ask()
+		home_requested.emit())
+	p.closed.connect(_close_ask)
+	add_child(p)
+	ask = p
 
 
 func _sell(id: String, n: int) -> void:
@@ -477,12 +591,13 @@ func _sell_everything() -> void:
 			_sell(id, n)
 
 
-func _buy(id: String, n: int) -> void:
+func _buy(id: String, n: int) -> int:
 	var price: int = Game.ITEMS[id].buy
 	var got := Game.buy_to_cargo(id, n)
 	if got > 0:
 		spent += got * price
 	_refresh()
+	return got
 
 
 ## A tool upgrade at the hardware store (replaces your tool; no truck space needed).

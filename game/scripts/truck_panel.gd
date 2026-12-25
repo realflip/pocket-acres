@@ -89,24 +89,13 @@ func _refresh() -> void:
 		row.add_child(name_box)
 		row.add_child(_spacer(100, UiKit.label(str(have), 26)))
 		row.add_child(_spacer(80, UiKit.label(str(loaded), 26)))
-		var cant_load := have == 0 or Game.cargo_free() == 0
-		# One amount picker (- n + All), then Load and Unload (8f: was six buttons a row).
+		var cant_load := have == 0 or Game.cargo_room(id) == 0
+		# One amount picker, then Load and Unload. Untouched (or All) it moves everything it can.
+		var most := maxi(1, maxi(mini(have, Game.cargo_room(id)), mini(loaded, Game.carry_limit(id))))
 		var amt: int = amounts.get(id, 0)
-		var minus := UiKit.button("−", "tan", 20)
-		minus.custom_minimum_size.x = 44
-		minus.pressed.connect(func(): _step(id, -1))
-		row.add_child(minus)
-		var amt_l := UiKit.label("All" if amt == 0 else str(amt), 24)
-		amt_l.custom_minimum_size.x = 56
-		amt_l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		row.add_child(amt_l)
-		var plus := UiKit.button("+", "tan", 20)
-		plus.custom_minimum_size.x = 44
-		plus.pressed.connect(func(): _step(id, 1))
-		row.add_child(plus)
-		var all := UiKit.button("All", "gold" if amt == 0 else "tan", 17)
-		all.pressed.connect(func(): set_amount(id, 0))
-		row.add_child(all)
+		var q := QtyPicker.make(most if amt == 0 else amt, 1, func(): return most, func(n): amounts[id] = 0 if n >= most else n)
+		q.all.pressed.connect(func(): amounts[id] = 0)
+		row.add_child(q)
 		var gap := Control.new()
 		gap.custom_minimum_size.x = 18
 		row.add_child(gap)
@@ -120,9 +109,10 @@ func _refresh() -> void:
 			var n := int(amounts.get(id, 0))
 			Game.unload_cargo(id, Game.cargo_count(id) if n == 0 else mini(n, Game.cargo_count(id))))
 		row.add_child(ub)
-		buttons["minus:" + id] = minus
-		buttons["plus:" + id] = plus
-		buttons["all:" + id] = all
+		buttons["minus:" + id] = q.minus
+		buttons["plus:" + id] = q.plus
+		buttons["all:" + id] = q.all
+		buttons["qty:" + id] = q.field
 		buttons["load:" + id] = lb
 		buttons["unload:" + id] = ub
 		_rows.add_child(row)
@@ -137,21 +127,6 @@ func _refresh() -> void:
 	_drive_btn.disabled = why != ""
 	var carry := "%s %d/%d" % ["Wheelbarrow" if Game.barrow.held else "Hands", Game.carried_count(), Game.carry_capacity()]
 	_reason.text = (why if why != "" else "Market trip: 1 hour each way. Open %s – %s." % [Game.time_text(Game.MARKET_OPEN), Game.time_text(Game.MARKET_CLOSE)]) + "\n" + carry + ("" if Game.barrow.held else "  ·  By hand: one heavy thing (hay, pumpkin) at a time")
-
-
-## The amount picker: "+" from All starts at 1; 1, 5, 10, 15...; "-" below 1 goes back to All.
-func _step(id: String, dir: int) -> void:
-	var n: int = amounts.get(id, 0)
-	if dir > 0:
-		n = 1 if n == 0 else (5 if n == 1 else n + 5)
-	else:
-		n = 0 if n <= 1 else (1 if n <= 5 else n - 5)
-	set_amount(id, n)
-
-
-func set_amount(id: String, n: int) -> void:
-	amounts[id] = maxi(0, n)
-	_refresh()
 
 
 func _load(id: String, n: int) -> void:

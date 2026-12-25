@@ -1688,10 +1688,20 @@ func _build_pen(pen: Dictionary) -> void:
 	var leaf := Node3D.new()
 	leaf.position = gmid - gal * 0.45
 	var swing := gal * 0.34 - Vector3(gd.x, 0, gd.y) * 0.94 # swung open, into the pen
-	# build-9a (tester): the gate can be closed; it still swings open for you.
 	var g := {"leaf": leaf, "open": atan2(-swing.z, swing.x), "shut": atan2(-gal.z, gal.x), "mid": gmid, "along": gal, "leaf_mid": leaf.position + swing * 0.43}
 	leaf.name = "GateLeaf"
-	leaf.rotation.y = g.shut if bool(pen.get("shut", false)) else g.open
+	leaf.rotation.y = g.open if Game.gate_mode(pen) == "open" else g.shut
+	# build-9g: a closed gate is a wall (switched on by update_gates once nobody stands in it).
+	var gb := StaticBody3D.new()
+	var gc := CollisionShape3D.new()
+	var gs := BoxShape3D.new()
+	gs.size = gal * 1.0 + Vector3(0.1, 0.7, 0.1)
+	gc.shape = gs
+	gc.position = gmid + Vector3(0, 0.35, 0)
+	gc.disabled = true
+	gb.add_child(gc)
+	pen_node.add_child(gb)
+	g["wall"] = gc
 	gates[int(pen.id)] = g
 	pen_node.add_child(leaf)
 	for y in [0.2, 0.42]:
@@ -1730,14 +1740,58 @@ var gates := {}
 const GATE_NEAR := 1.05
 
 
-## Swing the gates: a closed one opens while the farmer is next to it, then shuts again.
-func update_gates(farmer: Vector3, delta: float) -> void:
+## Swing the gates. who: where the farmer (and any horse walking home) is; an auto gate opens for
+## them and shuts behind them.
+func update_gates(who: Array, delta: float) -> void:
 	for id in gates:
 		var g: Dictionary = gates[id]
 		if not is_instance_valid(g.leaf):
 			continue
-		var shut: bool = bool(Game.pen_by_id(id).get("shut", false)) and Vector2(farmer.x - g.mid.x, farmer.z - g.mid.z).length() > GATE_NEAR
-		g.leaf.rotation.y = lerp_angle(g.leaf.rotation.y, g.shut if shut else g.open, minf(1.0, delta * 7.0))
+		var mode := Game.gate_mode(Game.pen_by_id(id))
+		var near := false
+		var in_way := false
+		for w in who:
+			var off: Vector3 = w - g.mid
+			off.y = 0.0
+			near = near or off.length() <= GATE_NEAR
+			in_way = in_way or (absf(off.dot(g.along)) < 0.75 and (off - g.along * off.dot(g.along)).length() < 0.26)
+		# Closed while someone stands in the gateway: it waits until they've stepped out, then it's shut.
+		g["barred"] = mode == "closed" and (bool(g.get("barred", false)) or not in_way)
+		var open: bool = mode == "open" or (mode == "auto" and near) or (mode == "closed" and not g.barred)
+		g.wall.disabled = not g.barred
+		g.leaf.rotation.y = lerp_angle(g.leaf.rotation.y, g.open if open else g.shut, minf(1.0, delta * 7.0))
+
+
+## The closed gate between a and b (pen id), or -1: a is in a pen b isn't in, or the other way.
+func closed_gate_between(a: Vector3, b: Vector3) -> int:
+	for q in Game.pens():
+		if Game.gate_mode(q) == "closed" and Game.pen_has(q, Game.world_tile(a)) != Game.pen_has(q, Game.world_tile(b)):
+			return int(q.id)
+	return -1
+
+
+## Where to wait at a gate, on the side `from` is on.
+func gate_side_spot(id: int, from: Vector3) -> Vector3:
+	var pp := pen_parts(Game.pen_by_id(id))
+	var t: Vector2i = pp.gate_in if Game.pen_has(Game.pen_by_id(id), Game.world_tile(from)) else pp.gate_out
+	return Game.tile_world(t.x, t.y)
+
+
+## build-9g: a bubble over a gate for a moment, naming its new setting.
+func show_gate_mode(id: int) -> void:
+	if not gates.has(id):
+		return
+	var g: Dictionary = gates[id]
+	if is_instance_valid(g.get("bubble")):
+		g.bubble.queue_free()
+	var mode := Game.gate_mode(Game.pen_by_id(id))
+	var b := WorldBubble.make("pen", mode.capitalize(), {"auto": "ready", "open": "plain", "closed": "alert"}[mode])
+	b.position = g.mid + Vector3(0, 1.0, 0)
+	pen_node.add_child(b)
+	g["bubble"] = b
+	var tw := b.create_tween()
+	tw.tween_interval(2.6)
+	tw.tween_callback(b.queue_free)
 
 
 ## Which pen's gate is at p (pen id, or -1)? The gateway itself, or the leaf standing open.
@@ -1749,7 +1803,7 @@ func gate_at(p: Vector3) -> int:
 		var across := Vector2(off.x, off.z).length_squared() - along * along
 		if along < 0.5 and across < 0.05:
 			return id
-		if not bool(Game.pen_by_id(id).get("shut", false)) and Vector2(p.x - g.leaf_mid.x, p.z - g.leaf_mid.z).length() < 0.25:
+		if Game.gate_mode(Game.pen_by_id(id)) == "open" and Vector2(p.x - g.leaf_mid.x, p.z - g.leaf_mid.z).length() < 0.25:
 			return id
 	return -1
 
@@ -2147,6 +2201,9 @@ func _build_nav() -> void:
 			var mid: Vector3 = sg[0]
 			# Thick enough to catch the walking cells either side of the fence line.
 			_solid_box(mid, Vector2(0.56, 0.14) if sg[1] else Vector2(0.14, 0.56), 0.0)
+		if Game.gate_mode(q) == "closed":
+			var gm: Vector3 = Game.tile_world(parts.gate_in.x, parts.gate_in.y) + Vector3(parts.gate_dir.x, 0, parts.gate_dir.y) * 0.5
+			_solid_box(gm, Vector2(0.56, 0.14) if parts.gate_dir.y != 0 else Vector2(0.14, 0.56), 0.0)
 		_solid_box(parts.trough, Vector2(0.58, 0.2), parts.trough_rot)
 		_solid_box(parts.feeder, Vector2(0.2, 0.5), parts.feeder_rot)
 	_nav_dirty = false

@@ -683,7 +683,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9f beta"
+const VERSION := "v0.9g beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -759,6 +759,20 @@ func pen_by_id(id: int) -> Dictionary:
 		if int(q.id) == id:
 			return q
 	return {}
+
+
+## build-9g (Marlon): a pen's gate. auto = opens for you and shuts behind you, open = stays open,
+## closed = nobody gets through, you included.
+const GATE_MODES := ["auto", "open", "closed"]
+const GATE_TEXT := {"auto": "Auto: opens for you, shuts behind you", "open": "Open: stays open", "closed": "Closed: nobody gets through, not even you"}
+
+
+static func gate_mode(q: Dictionary) -> String:
+	return str(q.get("gate_mode", "auto"))
+
+
+static func next_gate_mode(q: Dictionary) -> String:
+	return GATE_MODES[(GATE_MODES.find(gate_mode(q)) + 1) % 3]
 
 
 ## The state of one pen's feeder, trough and eggs.
@@ -1664,6 +1678,8 @@ func forecast() -> Array:
 func start_next_day(energy_share := 1.0) -> void:
 	write_diary(energy_share < 1.0)
 	day += 1
+	for id in animals: # build-9g: wherever a horse was left, it's home in the morning
+		animals[id].erase("out")
 	weather = weather_tomorrow if weather_tomorrow != "" else roll_weather(day)
 	if day_of_season() == 1:
 		weather = "sunny"
@@ -2273,7 +2289,7 @@ func hopper_add(id: String) -> bool:
 func hopper_to_truck() -> int:
 	var moved := 0
 	for id in tractor.hopper.keys():
-		var n := mini(int(tractor.hopper[id]), cargo_free())
+		var n := mini(int(tractor.hopper[id]), cargo_room(str(id)))
 		if n <= 0:
 			continue
 		cargo[id] = cargo_count(id) + n
@@ -2413,11 +2429,40 @@ func cargo_count(id: String) -> int:
 	return int(cargo.get(id, 0))
 
 
+## build-9g (Marlon): room in the truck goes by the size of the thing. How many share one space
+## (everything else takes one each). Seeds ride in sacks of 10, and a part-filled sack takes a
+## whole space. Only the truck counts this way. (Draft numbers: check in the balance pass, with
+## how seeds count in the bag at home.)
+const SEED_SACK := 10
+const PER_SPACE := {"glass": 4, "sapling": 4, "lumber": 2, "planks": 2, "stone": 2, "fuel": 2, "fertilizer": 2, "sprinkler": 2, "sprinkler_q": 2}
+
+
+static func per_space(id: String) -> int:
+	return SEED_SACK if id.begins_with("seed_") else int(PER_SPACE.get(id, 1))
+
+
+## Truck spaces n of a thing take.
+static func spaces(id: String, n: int) -> int:
+	return ceili(float(n) / per_space(id))
+
+
 func cargo_used() -> int:
 	var n := 0
 	for k in cargo:
-		n += int(cargo[k])
+		n += spaces(str(k), int(cargo[k]))
 	return n
+
+
+## How many more of a thing fit in the truck, with `extra` (id -> how many) going in as well.
+func cargo_room(id: String, extra := {}) -> int:
+	var others := 0
+	for k in cargo:
+		if k != id:
+			others += spaces(str(k), int(cargo[k]) + int(extra.get(k, 0)))
+	for k in extra:
+		if k != id and not cargo.has(k):
+			others += spaces(str(k), int(extra[k]))
+	return maxi(0, (truck_capacity - others) * per_space(id) - cargo_count(id))
 
 
 func cargo_free() -> int:
@@ -2426,7 +2471,7 @@ func cargo_free() -> int:
 
 ## Moves up to n items basket -> truck. Returns how many moved.
 func load_cargo(id: String, n: int) -> int:
-	n = mini(n, mini(count(id), cargo_free()))
+	n = mini(n, mini(count(id), cargo_room(id)))
 	if n <= 0:
 		return 0
 	remove_item(id, n)
@@ -2990,7 +3035,7 @@ func buy_to_cargo(id: String, n: int) -> int:
 	var price: int = ITEMS.get(id, {}).get("buy", 0)
 	if price <= 0:
 		return 0
-	n = mini(n, mini(cargo_free(), coins / price))
+	n = mini(n, mini(cargo_room(id), coins / price))
 	if n <= 0:
 		return 0
 	add_coins(-price * n)
@@ -3583,6 +3628,8 @@ func load_game() -> Dictionary:
 			var a: Dictionary = saved_animals[id]
 			if a.has("baby"):
 				animals[id]["baby"] = int(a.baby)
+			if (a.get("out", {}) as Dictionary).has("x"): # build-9g: a horse waiting outside its pen
+				animals[id]["out"] = {"x": float(a.out.x), "z": float(a.out.z), "rot": float(a.out.get("rot", 0.0))}
 			if a.has("grow"):
 				animals[id]["grow"] = int(a.grow)
 			if a.has("meal"):
@@ -3968,8 +4015,8 @@ static func _clean_layout(d) -> Dictionary:
 		for f in ["trough_at", "feeder_at"]:
 			if (q.get(f, []) as Array).size() == 3:
 				cq[f] = (q[f] as Array).map(func(x): return int(x))
-		if bool(q.get("shut", false)):
-			cq["shut"] = true
+		if str(q.get("gate_mode", "auto")) in ["open", "closed"]: # build-9g (auto isn't stored)
+			cq["gate_mode"] = str(q.gate_mode)
 		# build-9b: animals living loose in it, and a moved pen that isn't back up yet.
 		for f in ["loose", "loose_inc"]:
 			if not (q.get(f, {}) as Dictionary).is_empty():
@@ -4380,11 +4427,11 @@ func pick_apples(key: String) -> int:
 
 
 ## Put up to the batch size of an item in. Returns how many went in.
-func machine_load(p: Dictionary, input: String) -> int:
+func machine_load(p: Dictionary, input: String, want := 999) -> int:
 	var m: Dictionary = MACHINES.get(p.kind, {})
 	if m.is_empty() or not input in m["in"] or not p.get("job", {}).is_empty():
 		return 0
-	var n := mini(stock_count(input), int(m.batch))
+	var n := mini(want, mini(stock_count(input), int(m.batch)))
 	if n <= 0:
 		return 0
 	var hand := mini(n, count(input)) # what you carry first, then the granary
@@ -4712,7 +4759,7 @@ func granary_take(id: String, n: int) -> int:
 
 
 func granary_to_truck(id: String, n: int) -> int:
-	n = _granary_remove(id, mini(n, cargo_free()))
+	n = _granary_remove(id, mini(n, cargo_room(id)))
 	if n > 0:
 		cargo[id] = int(cargo.get(id, 0)) + n
 		cargo_changed.emit()

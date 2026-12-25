@@ -667,9 +667,10 @@ func _run_build() -> void:
 	_log("market open=%s truck_visible=%s" % [main.hud.is_modal_open(), main.truck.visible])
 	var mk = main.hud.modal
 	var lumber_before := Game.count("lumber")
-	if mk and mk.buttons.has("buy10:lumber"):
+	if mk and mk.buttons.has("qty:lumber"):
 		Game.add_coins(500)
-		mk.buttons["buy10:lumber"].pressed.emit()
+		_type_qty(mk, "qty:lumber", 10)
+		mk.buttons["purchase"].pressed.emit()
 		await _frames(5)
 		if mk.buttons.has("upgrade:hoe"):
 			Game.add_coins(500)
@@ -1208,6 +1209,7 @@ func _run_build() -> void:
 	await _test_9c()
 	await _test_9d()
 	await _test_9e()
+	await _test_9g()
 	await _test_fields_7j(b)
 	await _test_tools_7m(b)
 	await _test_motions_7n()
@@ -3862,6 +3864,225 @@ func _test_9b() -> void:
 	await _stage_out(keep)
 
 
+## Type a number into a panel's quantity box, as a player would.
+func _type_qty(panel, key: String, n: int) -> void:
+	var f: LineEdit = panel.buttons[key]
+	f.text = str(n)
+	f.text_changed.emit(f.text)
+
+
+## build-9g: gate settings, the horse that waits, quantity boxes, the market's one Purchase.
+func _test_9g() -> void:
+	if not Game.is_blank() or main.build == null:
+		return
+	var st := _new_piece(951, "stable", 3, 11, PI / 2.0)
+	st.others = {"horse": 2}
+	var keep: Dictionary = await _stage_in({"pieces": [st], "pens": [{"id": 5, "x": 5, "z": 10, "w": 5, "h": 5}]})
+	Game.pen("5").hay = 9
+	Game.pen("5").water = 9
+	main.refresh_herds()
+	var q: Dictionary = Game.pens()[0]
+	var g: Dictionary = main.world.gates[5]
+	var pp: Dictionary = main.world.pen_parts(q)
+	var outside: Vector3 = Game.tile_world(pp.gate_out.x, pp.gate_out.y)
+	var inside: Vector3 = Game.tile_world(pp.gate_in.x, pp.gate_in.y)
+	if main.pet:
+		main.pet.position = Vector3(-9, 0, -9)
+	# 1. Clicks step the gate on, from across the farm, without walking there.
+	Game.put_away()
+	main.player.global_position = Game.tile_world(15, 5) + Vector3(0, 0.05, 0)
+	var was: Vector3 = main.player.global_position
+	var seen := [Game.gate_mode(q)]
+	for k in 3:
+		_focus(g.mid, 4.0)
+		await _frames(12)
+		await _click_world(g.mid)
+		await _frames(8)
+		seen.append(Game.gate_mode(q))
+		await _shot("9g_gate_%s" % seen[-1])
+	_log("9g gate clicks: %s, farmer moved %.2f, prompt '%s'" % [seen, _flat_d(was, main.player.global_position), main._thing_prompt({"kind": "gate", "id": 5})])
+	# 2. Each setting: can the farmer walk in, by click and by pushing at it?
+	var res := {}
+	for m in ["auto", "open", "closed"]:
+		while Game.gate_mode(q) != m:
+			main.toggle_gate(5)
+		main.player.global_position = outside + Vector3(pp.gate_dir.x, 0, pp.gate_dir.y) * 1.2 + Vector3(0, 0.05, 0)
+		await _frames(40)
+		var away: float = absf(angle_difference(g.leaf.rotation.y, g.open))
+		main.go_to(inside, 0.15)
+		await _wait_walk()
+		var by_click: bool = Game.pen_has(q, Game.world_tile(main.player.global_position))
+		main.player.global_position = outside + Vector3(0, 0.05, 0)
+		await _frames(30)
+		main.player.walk_to(inside, 0.1) # straight at the gate, no path finder
+		await _wait_walk()
+		res[m] = [by_click, Game.pen_has(q, Game.world_tile(main.player.global_position)), "%.1f" % away]
+	_log("9g gate settings [walks in, pushes in, swing off open when away]: %s" % [res])
+	# 3. Shut in: from inside, Auto lets you out.
+	main.player.global_position = inside + Vector3(-pp.gate_dir.x, 0.05, -pp.gate_dir.y)
+	await _frames(5)
+	main.go_to(outside, 0.15)
+	await _wait_walk()
+	var stuck: bool = Game.pen_has(q, Game.world_tile(main.player.global_position))
+	main.toggle_gate(5)
+	main.go_to(outside, 0.15)
+	await _wait_walk()
+	_log("9g closed keeps the farmer in=%s, then %s lets him out=%s" % [stuck, Game.gate_mode(q), not Game.pen_has(q, Game.world_tile(main.player.global_position))])
+	# 4. Ride out and hop off: the horse stays.
+	var hid := ""
+	for id in main.animals.critters if main.animals.active else main.herd_by_key("5").critters:
+		if Game.animals[id].kind == "horse":
+			hid = id
+			break
+	main.player.global_position = inside + Vector3(0, 0.05, 0)
+	main.ride_horse(hid)
+	main.go_to(Game.tile_world(16, 6), 0.2)
+	await _wait_walk()
+	main.hop_off()
+	await _frames(10)
+	var hh = main.herd_of(hid)
+	var at: Vector3 = hh.position_of(hid)
+	await get_tree().create_timer(1.5).timeout
+	_log("9g hopped off: horse %.2f from the farmer, moved since %.2f, visible=%s out=%s button='%s'" % [_flat_d(at, main.player.global_position), _flat_d(at, hh.position_of(hid)), hh.critters[hid].node.visible, Game.animals[hid].has("out"), main.hud.horse_btn.text if main.hud.horse_btn and main.hud.horse_btn.visible else ""])
+	_focus(at, 3.2)
+	await _frames(20)
+	await _shot("9g_horse_waits")
+	# It's in the save, and a rebuilt pen leaves it where it is.
+	var d: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
+	main._animal_sig = ""
+	main._sync_animals()
+	await _frames(5)
+	hh = main.herd_of(hid)
+	_log("9g saved out=%s, after a rebuild %.2f away from its spot" % [d.animals[hid].has("out"), _flat_d(at, hh.position_of(hid))])
+	# Click it: ride again.
+	Game.put_away()
+	await _click_world(at)
+	await _wait_interact()
+	await _frames(5)
+	_log("9g clicked the waiting horse: riding=%s out=%s" % [main.ride_kind, Game.animals[hid].has("out")])
+	main.hop_off()
+	await _frames(5)
+	# 5. A closed gate holds it up; Auto lets it in.
+	while Game.gate_mode(q) != "closed":
+		main.toggle_gate(5)
+	main.hud.horse_btn.pressed.emit()
+	for k in 1500:
+		await _frames(1)
+		if main._away.has(hid) and main._away[hid].told:
+			break
+	var wait_at: float = _flat_d(hh.position_of(hid), g.mid)
+	main.toggle_gate(5)
+	var opened := 9.0
+	for k in 1500:
+		await _frames(1)
+		opened = minf(opened, absf(angle_difference(g.leaf.rotation.y, g.open)))
+		if not main._away.has(hid):
+			break
+	_log("9g sent home: waited %.2f from the closed gate; on auto the gate opened to within %.2f and it is home=%s" % [wait_at, opened, hh.in_pen(hh.position_of(hid)) and not Game.animals[hid].has("out")])
+	# 6. Evening: it goes by itself. Next morning: home, wherever it was.
+	main.player.global_position = Game.tile_world(12, 8) + Vector3(0, 0.05, 0)
+	main.ride_horse(hid)
+	main.hop_off()
+	Game.minutes = 19 * 60 + 5
+	await _frames(30)
+	var goes: bool = main._away.has(hid) and main._away[hid].go
+	Game.animals[hid].erase("out")
+	await _frames(5)
+	_log("9g evening: heading home=%s; morning: in its pen=%s" % [goes, hh.in_pen(hh.position_of(hid))])
+	Game.minutes = 10 * 60
+
+	# 7. Truck space by size.
+	var cargo0: Dictionary = Game.cargo.duplicate()
+	var cap0 := Game.truck_capacity
+	Game.truck_capacity = 30
+	Game.cargo = {"seed_turnip": 11, "glass": 5, "hay": 3}
+	_log("9g truck: 11 seeds + 5 glass + 3 hay = %d spaces; room for %d turnip seeds, %d hay, %d lumber" % [Game.cargo_used(), Game.cargo_room("seed_turnip"), Game.cargo_room("hay"), Game.cargo_room("lumber")])
+	# 8. The market: several things, one Purchase.
+	Game.cargo = {"turnip": 12}
+	Game.season_days = Game.season_days
+	Game.add_coins(3000 - Game.coins)
+	var mk = load("res://scripts/market_panel.gd").new()
+	main.hud.open_modal(mk)
+	await _frames(8)
+	var seed_id: String = Game.season_seeds()[0]
+	var price: int = Game.ITEMS[seed_id].buy
+	_type_qty(mk, "qty:" + seed_id, 99999)
+	var top: int = mk.want.get(seed_id, 0)
+	_type_qty(mk, "qty:" + seed_id, 25)
+	_type_qty(mk, "qty:hay", 4)
+	mk.buttons["plus:hay"].pressed.emit()
+	mk.show_tab("hardware")
+	await _frames(3)
+	_type_qty(mk, "qty:lumber", 7)
+	mk.show_tab("seeds")
+	await _frames(10)
+	await _shot("9g_market_basket")
+	_log("9g market: typed 99999 -> %d (coins 3000 at %d); want=%s '%s' / '%s' coins still %d" % [top, price, mk.want, mk._want_label.text, mk._want_sub.text, Game.coins])
+	mk.buttons["cancel"].pressed.emit()
+	await _frames(3)
+	var cancelled: bool = mk.want.is_empty() and Game.coins == 3000
+	_type_qty(mk, "qty:" + seed_id, 25)
+	_type_qty(mk, "qty:hay", 5)
+	mk.buttons["purchase"].pressed.emit()
+	await _frames(3)
+	_log("9g cancel clears=%s; purchase: coins %d (expected %d) cargo=%s" % [cancelled, Game.coins, 3000 - 25 * price - 5 * int(Game.ITEMS.hay.buy), Game.cargo])
+	_type_qty(mk, "qtysell:turnip", 5)
+	mk.buttons["sell:turnip"].pressed.emit()
+	await _frames(3)
+	_log("9g sold 5 of 12 turnips: %d left" % Game.cargo_count("turnip"))
+	# Holding + counts up, and letting go doesn't add one more.
+	await get_tree().create_timer(2.5).timeout # (a first-sale bonus refreshes the shop)
+	var pk: QtyPicker = mk.buttons["qty:hay"].get_parent()
+	pk.plus.button_down.emit()
+	await get_tree().create_timer(1.0).timeout
+	var held := pk.value
+	pk.plus.button_up.emit()
+	pk.plus.pressed.emit()
+	_log("9g held + for a second: %d, after letting go %d; letters typed: %s" % [held, pk.value, _letters(pk)])
+	Settings.skip_ask = false
+	mk._go_home()
+	await _frames(3)
+	_log("9g driving off with things picked asks=%s" % (mk.ask != null))
+	Settings.skip_ask = true
+	main.close_panels()
+	# 9. The other windows.
+	Game.inventory = {"turnip": 9, "egg": 6, "wheat": 8, "lumber": 12, "milk": 4}
+	Game.cargo = {"turnip": 6}
+	main.open_truck()
+	await _frames(12)
+	await _shot("9g_truck")
+	main.close_panels()
+	Game.shed = {"turnip": 4, "carrot": 20}
+	for w in [["shed_panel", {}], ["stall_panel", {}], ["machine_panel", {"piece": _new_piece(960, "mill", 0, 0)}], ["machine_panel", {"piece": _new_piece(961, "oven", 0, 0)}], ["granary_panel", {"piece": _new_piece(962, "granary", 0, 0)}]]:
+		if w[0] == "granary_panel":
+			Game.granary = {"wheat": 90, "corn": 14}
+		if w[1].has("piece") and w[1].piece.kind == "oven":
+			Game.inventory = {"flour": 9, "egg": 6, "butter": 3, "milk": 6, "honey": 3, "apple": 8}
+		var p = load("res://scripts/%s.gd" % w[0]).new()
+		for f in w[1]:
+			p.set(f, w[1][f])
+		main.hud.open_modal(p)
+		await _frames(14)
+		await _shot("9g_%s%s" % [w[0], "_" + w[1].piece.kind if w[1].has("piece") else ""])
+		_log("9g %s boxes: %s" % [w[0], p.buttons.keys().filter(func(k): return str(k).begins_with("qty"))])
+		main.close_panels()
+		await _frames(3)
+	Game.granary = {}
+	var mill := _new_piece(963, "mill", 0, 0)
+	Game.inventory = {"wheat": 8}
+	_log("9g mill takes 3 of 8: %d in, %d left" % [Game.machine_load(mill, "wheat", 3), Game.count("wheat")])
+	Game.cargo = cargo0
+	Game.truck_capacity = cap0
+	_log("9g save differences=%s" % [_round_trip()])
+	await _stage_out(keep)
+
+
+func _letters(pk: QtyPicker) -> int:
+	pk.field.text = "1a2"
+	pk.field.text_changed.emit("1a2")
+	return pk.value
+
+
 ## build-9f: the modelled weather clothes, front and back, on two farmers.
 func _test_9f() -> void:
 	if not Game.is_blank() or main.player.chibi == null:
@@ -4027,7 +4248,7 @@ func _test_9d() -> void:
 	main.use_machine(by.oven)
 	await _frames(20)
 	await _shot("9d_oven_panel")
-	_log("9d oven offers: %s" % [main.hud.modal.buttons.keys().filter(func(q): return not main.hud.modal.buttons[q].disabled)])
+	_log("9d oven offers: %s" % [main.hud.modal.buttons.keys().filter(func(q): return str(q).begins_with("make:") and not main.hud.modal.buttons[q].disabled)])
 	main.hud.modal.buttons["make:cake:flour"].pressed.emit()
 	await _frames(5)
 	_log("9d baking %s, left over %s, sign '%s'" % [by.oven.job, Game.inventory, main._thing_prompt({"kind": "machine", "id": by.oven.id})])
@@ -4385,7 +4606,7 @@ func _test_9a() -> void:
 	Engine.time_scale = 1.0
 	_log("9a hens outside the pen: %d checks" % outside)
 
-	# 6. Close the gate with a click; it lets the farmer through and shuts again.
+	# 6. On Auto (9g: the setting a gate starts on) it lets the farmer through and shuts again.
 	var g: Dictionary = main.world.gates[77]
 	main.player.global_position = g.mid + Vector3(0, 0.05, 1.6)
 	Game.put_away()
@@ -4393,10 +4614,7 @@ func _test_9a() -> void:
 		main.pet.position = g.mid + Vector3(4.0, 0, 2.0)
 	await _frames(5)
 	_log("9a gate: thing there=%s reach=%s" % [main._thing_at(g.mid), main.world.reaches(main.player.global_position, Game.tile_world(6, 13))])
-	await _click_world(g.mid)
-	await _wait_interact()
-	await _frames(5)
-	var shut: bool = L.pens[0].get("shut", false)
+	var shut: bool = Game.gate_mode(L.pens[0]) == "auto"
 	main.player.global_position = g.mid + Vector3(0, 0.05, 2.5)
 	await _frames(60)
 	var a_far: float = absf(angle_difference(g.leaf.rotation.y, g.shut))
@@ -4410,7 +4628,7 @@ func _test_9a() -> void:
 		if not main.player.is_auto_walking():
 			break
 	await _frames(60)
-	_log("9a gate: shut=%s angle off when away %.2f, off open while walking through %.2f, inside now=%s, shut behind %.2f" % [shut, a_far, a_near,
+	_log("9a gate: auto=%s angle off when away %.2f, off open while walking through %.2f, inside now=%s, shut behind %.2f" % [shut, a_far, a_near,
 		Game.pen_has(L.pens[0], Game.world_tile(main.player.global_position)), absf(angle_difference(g.leaf.rotation.y, g.shut))])
 
 	# 7. The dog on a field tile: the click works the field, and the dog moves off.
@@ -4470,31 +4688,25 @@ func _test_9a() -> void:
 		await _frames(20)
 		await _shot("9a_%s" % id)
 
-	# 10. The market asks before it takes your coins.
+	# 10. The market asks before a big purchase (9g: seeds and materials have Purchase instead).
 	var mk = load("res://scripts/market_panel.gd").new()
 	main.hud.add_child(mk)
 	await _frames(5)
 	Settings.skip_ask = false
-	Game.add_coins(500)
-	var coins0 := Game.coins
-	var key := "buy1:hay"
-	mk.buttons[key].pressed.emit()
-	await _frames(6)
-	var asked: bool = mk.ask != null
-	await _shot("9a_market_ask")
-	if asked:
-		mk.ask.buttons.no.pressed.emit()
+	var yes := [0]
+	mk._confirm("A test", 5, "cow", func(): yes[0] += 1)
 	await _frames(3)
-	var after_no := Game.coins
-	mk.buttons[key].pressed.emit()
+	var asked: bool = mk.ask != null
+	mk.ask.buttons.no.pressed.emit()
+	await _frames(3)
+	var after_no: int = yes[0]
+	mk._confirm("A test", 5, "cow", func(): yes[0] += 1)
 	await _frames(3)
 	mk.ask.buttons.yes.pressed.emit()
 	await _frames(3)
-	_log("9a market: asked=%s, No: coins %+d, Yes: coins %+d (hay is %d), closed=%s" % [asked, after_no - coins0, Game.coins - coins0, Game.ITEMS.hay.buy, mk.ask == null])
+	_log("9a market: asked=%s, No: %d, Yes: %d, closed=%s" % [asked, after_no, yes[0], mk.ask == null])
 	Settings.skip_ask = true
-	Game.remove_cargo("hay", 1) if Game.has_method("remove_cargo") else null
 	mk.queue_free()
-	Game.add_coins(coins0 - 500 - Game.coins)
 
 	# 11. Everything new survives a save.
 	var j1 := JSON.stringify([L.pens, L.path_rot, L.roads], "", true)
@@ -5549,18 +5761,17 @@ func _test_inbox_7i(b) -> void:
 	var tp = main.hud.modal
 	var want := ["minus:turnip", "plus:turnip", "all:turnip", "load:turnip", "unload:turnip"]
 	_log("truck buttons (8f picker): %s" % [want.filter(func(k): return tp.buttons.has(k))])
-	tp.buttons["plus:turnip"].pressed.emit() # All -> 1
-	tp.buttons["plus:turnip"].pressed.emit() # 1 -> 5
+	_type_qty(tp, "qty:turnip", 5)
 	await _frames(2)
 	tp.buttons["load:turnip"].pressed.emit()
 	await _frames(3)
 	var a := Game.cargo_count("turnip")
-	tp.buttons["minus:turnip"].pressed.emit() # 5 -> 1
+	_type_qty(tp, "qty:turnip", 1)
 	await _frames(2)
 	tp.buttons["load:turnip"].pressed.emit()
 	await _frames(3)
 	var c := Game.cargo_count("turnip")
-	tp.buttons["plus:turnip"].pressed.emit() # 1 -> 5
+	_type_qty(tp, "qty:turnip", 5)
 	await _frames(2)
 	tp.buttons["unload:turnip"].pressed.emit()
 	await _frames(3)

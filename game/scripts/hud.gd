@@ -823,6 +823,30 @@ func _update_hotbar() -> void:
 	item_name_label.text = Game.item_name(Game.selected_item())
 
 
+## build-9g: a button over the hotbar while a waiting horse is near ("" hides it).
+var horse_btn: Button
+var _horse_go := Callable()
+
+
+func set_horse_button(text: String, go := Callable()) -> void:
+	_horse_go = go
+	if horse_btn == null:
+		if text == "":
+			return
+		horse_btn = UiKit.button("", "tan", 20, "horse")
+		horse_btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+		horse_btn.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		horse_btn.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		horse_btn.offset_top = -280
+		horse_btn.offset_bottom = -280
+		horse_btn.pressed.connect(func(): _horse_go.call())
+		_root.add_child(horse_btn)
+		_root.move_child(horse_btn, prompt.get_index())
+	horse_btn.visible = text != ""
+	if text != "" and horse_btn.text != text:
+		horse_btn.text = text
+
+
 func set_prompt(text: String, key: String = "E") -> void:
 	prompt.visible = text != ""
 	prompt_label.text = text

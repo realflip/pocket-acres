@@ -138,6 +138,11 @@ func _ready() -> void:
 			c.model.scale *= 0.55
 			c.speed *= 1.2
 		c.node.position = _random_spot()
+		var out: Dictionary = Game.animals[id].get("out", {})
+		if not out.is_empty(): # build-9g: a horse left outside
+			c.node.position = Vector3(float(out.x), 0, float(out.z))
+			c.node.rotation.y = float(out.rot)
+			_play(c, "Eating")
 		c.wait = _rng.randf_range(0.0, 2.0)
 		c.bubble = _make_bubble()
 		c.bubble.position.y = {"cow": 1.25, "sheep": 0.95, "horse": 1.6}.get(kind, 0.55)
@@ -674,6 +679,8 @@ func _process(delta: float) -> void:
 		c.t += delta
 		if not c.node.visible and not c.asleep:
 			continue # being ridden
+		if Game.animals.has(id) and Game.animals[id].has("out"):
+			continue # build-9g: outside its pen (main._update_horses walks it home)
 		if _update_sleep(c, delta):
 			continue
 		_react(c, delta)

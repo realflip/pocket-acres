@@ -5,7 +5,9 @@ extends Control
 
 signal closed
 
-var buttons := {} # for tests: "put:<id>", "putall:<id>", "take:<id>", "close"
+var buttons := {} # for tests: "put:<id>", "take:<id>", "qty:<id>", "qtyback:<id>", "close"
+var _amt := {}
+var _back := {}
 var _left: VBoxContainer
 var _right: VBoxContainer
 var _note: Label
@@ -13,13 +15,13 @@ var _note: Label
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var parts := UiKit.modal("Roadside stall", 980)
+	var parts := UiKit.modal("Roadside stall", 1180)
 	var root: Control = parts[0]
 	var body: VBoxContainer = parts[1]
 	add_child(root)
 	var l := UiKit.label("Passers-by buy now and then from 7 AM to 7 PM, at 70%% of the market price. Up to %d kinds; what's left stays out for tomorrow." % Game.STALL_KINDS, 18, UiKit.MUTED, false)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	l.custom_minimum_size.x = 920
+	l.custom_minimum_size.x = 1120
 	body.add_child(l)
 	_note = UiKit.label("", 19, UiKit.DARK)
 	body.add_child(_note)
@@ -27,14 +29,14 @@ func _ready() -> void:
 	cols.add_theme_constant_override("separation", 24)
 	body.add_child(cols)
 	var a := VBoxContainer.new()
-	a.custom_minimum_size.x = 450
+	a.custom_minimum_size.x = 550
 	a.add_child(UiKit.label("YOU'RE CARRYING", 17, UiKit.MUTED))
 	_left = VBoxContainer.new()
 	_left.add_theme_constant_override("separation", 6)
 	a.add_child(_left)
 	cols.add_child(a)
 	var b := VBoxContainer.new()
-	b.custom_minimum_size.x = 450
+	b.custom_minimum_size.x = 550
 	b.add_child(UiKit.label("ON THE STALL", 17, UiKit.MUTED))
 	_right = VBoxContainer.new()
 	_right.add_theme_constant_override("separation", 6)
@@ -56,7 +58,7 @@ func _row(id: String, n: int) -> HBoxContainer:
 	v.add_theme_constant_override("separation", 0)
 	v.add_child(UiKit.label("%s  ×%d" % [Game.item_name(id), n], 19))
 	v.add_child(UiKit.label("%d each here" % Game.stall_price(id), 14, UiKit.MUTED, false))
-	v.custom_minimum_size.x = 230
+	v.custom_minimum_size.x = 180
 	row.add_child(v)
 	return row
 
@@ -70,23 +72,34 @@ func _refresh() -> void:
 	for id in offer:
 		var row := _row(id, Game.count(id))
 		var full: bool = not Game.stall.has(id) and Game.stall.size() >= Game.STALL_KINDS
-		for amt in [1, 0]:
-			var bt := UiKit.button("Put 1" if amt == 1 else "All", "tan", 16)
-			bt.disabled = full
-			bt.pressed.connect(func():
-				Game.stall_put(id, 1 if amt == 1 else Game.count(id))
-				Sfx.play("click", -6.0)
-				_refresh())
-			row.add_child(bt)
-			buttons[("put:" if amt == 1 else "putall:") + id] = bt
+		var have := Game.count(id)
+		_amt[id] = clampi(int(_amt.get(id, have)), 1, have)
+		var q := QtyPicker.make(_amt[id], 1, func(): return have, func(n): _amt[id] = n)
+		row.add_child(q)
+		buttons["qty:" + id] = q.field
+		var bt := UiKit.button("Put out", "green", 16)
+		bt.disabled = full
+		bt.pressed.connect(func():
+			Game.stall_put(id, int(_amt[id]))
+			_amt.erase(id)
+			_refresh())
+		row.add_child(bt)
+		buttons["put:" + id] = bt
 		_left.add_child(row)
 	if offer.is_empty():
 		_left.add_child(UiKit.label("Nothing to sell in your hands. Bring crops, eggs, fish or wild finds.", 16, UiKit.MUTED, false))
 	for id in Game.stall:
 		var row := _row(id, int(Game.stall[id]))
+		var out := int(Game.stall[id])
+		_back[id] = clampi(int(_back.get(id, out)), 1, out)
+		var q := QtyPicker.make(_back[id], 1, func(): return out, func(n): _back[id] = n)
+		row.add_child(q)
+		buttons["qtyback:" + id] = q.field
 		var bt := UiKit.button("Take back", "tan", 16)
 		bt.pressed.connect(func():
-			if Game.stall_take(id, int(Game.stall.get(id, 0))) == 0:
+			var n := int(_back[id])
+			_back.erase(id)
+			if Game.stall_take(id, n) == 0:
 				Game.toast.emit("Your hands are full", "bag")
 			Sfx.play("click", -6.0)
 			_refresh())
