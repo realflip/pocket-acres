@@ -4,6 +4,15 @@ class_name WhatsNew
 ## plain words, what a player would notice.
 
 const NOTES := {
+	"v0.9j beta": [ # (testers had 0.9f last, so this sums up 9g to 9j)
+		"A new market: Rosa, Walt, Dale and June each run a stall of big cards, and Today's deal adds up everything you sell and buy. Nothing changes hands until you press Make the deal; then the card is your receipt.",
+		"Seeds show how long they take, what they sell for and how many you have. Fill matches your empty tiles, and a seed that can't ripen in time says so.",
+		"Selling: a heart marks what a neighbour asked for, Keep locks what you don't want to sell, and Sell everything leaves both alone.",
+		"Prices move a little: each day two or three things pay about 20% more or less, and the market tells you tomorrow's.",
+		"Pen gates: click one to step through Auto (opens for you, shuts behind you), Open and Closed (nobody gets through, not even you).",
+		"Your horse waits where you get off. Click it to ride again, or press Send home. In the evening it walks home by itself.",
+		"One quantity box everywhere: type a number, or hold + to count fast. The truck counts by size: 10 seeds share one space.",
+	],
 	"v0.9i beta": [
 		"Market prices move a little: each day two or three things pay about 20% more or less than usual. The market shows today's and tomorrow's, so you can hold a crop back or sell it now. The truck window shows today's too.",
 	],

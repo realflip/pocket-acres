@@ -16,6 +16,16 @@ const LATE := Color("fbe6dc")
 const RED := Color("a02c2c")
 const UP := Color("1f6b2a")
 const INK2 := Color("7a4f2c") # second line of text
+## build-9j: who runs each stall (tools/make_portraits.py), and what they say when there's nothing
+## more useful to tell you: one line a season.
+const KEEPERS := {
+	"hardware": {"name": "Walt", "chat": {"spring": "Good tools save you energy every single day.", "summer": "Hot one. A better watering can earns its keep this time of year.",
+		"autumn": "Stock up on lumber before the snow, I always say.", "winter": "Quiet months are for building. What are you putting up?"}},
+	"depot": {"name": "Dale", "chat": {"spring": "Have a look round. I buy trailers and sprinklers back at half price.", "summer": "She'll run all summer if you keep her fuelled.",
+		"autumn": "Big harvest? A bigger truck saves you a trip.", "winter": "Good time for a coat of paint, with the fields asleep."}},
+	"ranch": {"name": "June", "chat": {"spring": "Everybody's lively in spring.", "summer": "Keep those troughs full in this heat.", "autumn": "Put some hay by for the winter, won't you?", "winter": "They're all snug in the barn today."}},
+	"seeds": {"name": "Rosa", "chat": {}},
+}
 ## Tests set this to look at the phone version on a PC.
 static var force_compact := false
 const PHONE := 2.77 # the phone version is drawn for a screen 390 high
@@ -692,12 +702,29 @@ func _fill_bars() -> void:
 		p.add_theme_stylebox_override("panel", UiKit.box(PAPER, EDGE, 16, 0 if compact else 3, false, z(16, 4)))
 		if compact:
 			p.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
+		var who: Dictionary = KEEPERS.get(t[0], {})
 		var l := _wrap(UiKit.label(stall_line(t[0]), z(20, 14), UiKit.DARK, false))
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.max_lines_visible = 2
 		l.custom_minimum_size.y = z(46, 20)
 		p.add_child(l)
-		bar.add_child(p)
+		if who.is_empty():
+			bar.add_child(p)
+		else:
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", z(10, 5))
+			var face := UiKit.icon("portrait_" + str(who.name).to_lower(), z(92, 36))
+			face.tooltip_text = who.name
+			h.add_child(face)
+			var said := VBoxContainer.new()
+			said.add_theme_constant_override("separation", 0)
+			said.alignment = BoxContainer.ALIGNMENT_CENTER
+			said.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			if not compact:
+				said.add_child(UiKit.label(who.name, 18, INK2))
+			said.add_child(p)
+			h.add_child(said)
+			bar.add_child(h)
 		if t[0] == "sell" and Game.dlc:
 			bar.add_child(_stall_row())
 
@@ -750,17 +777,17 @@ func stall_line(which: String) -> String:
 				for id in need:
 					if int(need[id]) > Game.material_count(id) + Game.cargo_count(id):
 						return "Your shed's next upgrade still takes %d %s. You have %d." % [int(need[id]), Game.item_name(id).to_lower(), Game.material_count(id) + Game.cargo_count(id)]
-			return "Good tools save you energy every single day."
+			return KEEPERS.hardware.chat[Game.season()]
 		"depot":
 			if _offers.has("van") and _offers.van.get("lock", "") == "" and Game.trade_in_value() > 0:
 				return "That pickup's bed and trailer are worth %s to me if you want the van." % num(Game.trade_in_value())
 			if Game.has_tractor() and int(Game.tractor.fuel) < 30:
 				return "Your tractor's down to %d fuel. Take a can or two." % int(Game.tractor.fuel)
-			return "Have a look round. I buy trailers and sprinklers back at half price."
+			return KEEPERS.depot.chat[Game.season()]
 		"ranch":
 			var can: Array = Game.RANCH.keys().filter(func(k): return Game.ranch_no_room(k) == "")
 			if can.is_empty():
-				return "You've no room at home for more just now."
+				return KEEPERS.ranch.chat[Game.season()] + " You've no room at home for more just now."
 			var nm: Array = can.map(func(k): return "a " + str(Game.RANCH[k].name).to_lower())
 			return "You've room for %s. Whoever you pick moves in tomorrow." % (nm[0] if nm.size() == 1 else ", ".join(nm.slice(0, -1)) + " or " + nm[-1])
 	return ""
@@ -1262,7 +1289,7 @@ func _stamp() -> void:
 	p.add_child(UiKit.label("DEAL!", z(24, 17), UP))
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_deal_top.add_child(p)
-	p.position = Vector2(z(272, 200), z(4, 4))
+	p.position = Vector2(z(286, 200), z(2, 4))
 	p.rotation = 0.17
 	if _stamped:
 		return

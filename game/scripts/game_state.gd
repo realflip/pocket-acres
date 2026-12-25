@@ -683,7 +683,7 @@ var save_path := "user://pocket_acres_save.json"
 ## build-8k: named save slots, one file each in SAVE_DIR. save_path points at the slot in use.
 const SAVE_DIR := "user://saves/"
 ## build-8k: shown on the title screen and written at the top of the log (user://logs/godot.log).
-const VERSION := "v0.9i beta"
+const VERSION := "v0.9j beta"
 ## build-8z (Marlon, Dec 20-21): the house interior and the market day stall are kept for the DLC,
 ## after v1.0. false hides every way in; their code and saved data stay. The autotest turns it on
 ## for their own tests.
@@ -2543,17 +2543,16 @@ func price_moves(d: int) -> Dictionary:
 	return out
 
 
-## "Turnips pay 42 today, not 35. Pumpkins pay 96, not 120. Tomorrow: soybeans up, eggs down."
+## "Today: turnips 42 (usually 35), pumpkins 96 (usually 120). Tomorrow: soybeans up."
 func price_line() -> String:
 	var now := PackedStringArray()
-	var today := price_moves(day)
-	for it in today:
-		now.append("%s %d%s, not %d" % [many_name(it).capitalize() if now.is_empty() else many_name(it), sell_price(it), " today" if now.is_empty() else "", int(ITEMS[it].sell)])
+	for it in price_moves(day):
+		now.append("%s %d (usually %d)" % [many_name(it), sell_price(it), int(ITEMS[it].sell)])
 	var next := PackedStringArray()
 	var tom := price_moves(day + 1)
 	for it in tom:
 		next.append("%s %s" % [many_name(it), "up" if int(tom[it]) > 0 else "down"])
-	return "%s. Tomorrow: %s." % [", ".join(now), ", ".join(next)]
+	return "Today: %s. Tomorrow: %s." % [", ".join(now), ", ".join(next)]
 
 
 ## "turnips", "corn", "eggs": what you'd call a pile of it.

@@ -3930,6 +3930,7 @@ func _test_9h() -> void:
 	var hold := {"day": Game.day, "cargo": Game.cargo.duplicate(), "cap": Game.truck_capacity, "kind": Game.truck_kind, "up": Game.tools_up.duplicate(), "vil": Game.village.duplicate(true), "hana": Game.hana.duplicate(true), "rod": Game.has_rod, "keep": Game.market_keep.duplicate(),
 		"ship": Game.shipped.duplicate(), "mile": Game.milestones_done.duplicate(), "style": Game.truck_style.duplicate(), "paint": Game.truck_paint}
 	Game.milestones_done = Game.MILESTONES.map(func(m): return m[0]) # (no bonuses in the middle of the sums)
+	hold["price"] = Game.price_seed
 	Game.price_seed = 5
 	Game.day = Game.season_days * 2 + Game.season_days - 5 # autumn, 5 days left
 	Game.time_changed.emit(Game.day, Game.minutes)
@@ -4038,6 +4039,19 @@ func _test_9h() -> void:
 	# 8. Saved: the kept list.
 	var d: Dictionary = JSON.parse_string(JSON.stringify(Game.to_dict(main.plot.to_dict())))
 	_log("9h kept in the save: %s; pens etc. %s" % [d.market_keep, _round_trip()])
+	# 8b. (9j) every stall has its keeper, and something to say in every season.
+	var said := []
+	for si in 4:
+		Game.day = Game.season_days * si + 3
+		var kp = load("res://scripts/market_panel.gd").new()
+		main.hud.open_modal(kp)
+		await _frames(2)
+		for w in ["seeds", "hardware", "depot", "ranch"]:
+			if str(kp.stall_line(w)) == "":
+				said.append("%d %s silent" % [si, w])
+		main.close_panels()
+		await _frames(2)
+	_log("9j portraits %s, silent: %s" % [["rosa", "walt", "dale", "june"].map(func(p): return ResourceLoader.exists("res://ui/icons/portrait_%s.png" % p)), said])
 	# 9. Winter, and the phone version.
 	Game.day = Game.season_days * 3 + 4
 	var win = load("res://scripts/market_panel.gd").new()
@@ -4083,6 +4097,7 @@ func _test_9h() -> void:
 	Game.hana = hold.hana
 	Game.has_rod = hold.rod
 	Game.market_keep = hold.keep
+	Game.price_seed = hold.price
 	Game.shipped = hold.ship
 	Game.milestones_done = hold.mile
 	await _stage_out(keep)
